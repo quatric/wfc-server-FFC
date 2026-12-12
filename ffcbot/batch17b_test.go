@@ -71,7 +71,7 @@ func TestComputeAchievements(t *testing.T) {
 	for k := 1; k <= 5; k++ {
 		next("top", "p"+strconv.Itoa(k), 2, 0, start.Add(time.Duration(k)*time.Hour), true, 1100+float64(k)*20, 980)
 	}
-	// "kid" beats "top" (on the board, in the top 10) after losing once, then plays 9 more opponents.
+	// "kid" beats "top" (on the board, #1) after losing once, then plays 9 more opponents.
 	next("kid", "top", 0, 1, start.Add(10*time.Hour), true, 990, 1210) // top's streak: 6 wins
 	next("kid", "top", 3, 1, start.Add(11*time.Hour), true, 1010, 1190)
 	for k := 1; k <= 9; k++ {
@@ -95,11 +95,11 @@ func TestComputeAchievements(t *testing.T) {
 		id, badge string
 		want      bool
 	}{
-		{"top", BadgeFirstMatch, true}, {"top", BadgeStreak5, true}, {"top", BadgeBeatTop10, false}, {"top", BadgeFinalist, true},
+		{"top", BadgeFirstMatch, true}, {"top", BadgeStreak5, true}, {"top", BadgeBeatNo1, false}, {"top", BadgeFinalist, true},
 		{"top", BadgeChampion, false},
-		{"kid", BadgeBeatTop10, true}, {"kid", BadgeMatches10, true}, {"kid", BadgeOpponents10, true}, {"kid", BadgeStreak5, false},
+		{"kid", BadgeBeatNo1, true}, {"kid", BadgeMatches10, true}, {"kid", BadgeOpponents10, true}, {"kid", BadgeStreak5, false},
 		{"kid", BadgeFirstLink, true}, {"kid", BadgeChampion, true}, {"kid", BadgeFinalist, true}, {"kid", BadgeMatches50, false},
-		{"p1", BadgeFirstMatch, true}, {"p1", BadgeBeatTop10, false},
+		{"p1", BadgeFirstMatch, true}, {"p1", BadgeBeatNo1, false},
 		{"wk", BadgeEveryWeek, true}, {"wk2", BadgeEveryWeek, true}, {"wk3", BadgeEveryWeek, false},
 		{"zz", BadgeFirstMatch, false},
 	} {
@@ -115,8 +115,27 @@ func TestComputeAchievements(t *testing.T) {
 		t.Fatal(got)
 	}
 	// Same history, same badges (the run is repeatable).
-	if again := ComputeAchievements(AchInputs{Finals: ms, Seasons: []Season{season}}); len(again["kid"]) == 0 || !again["kid"][BadgeBeatTop10].Equal(e["kid"][BadgeBeatTop10]) {
+	if again := ComputeAchievements(AchInputs{Finals: ms, Seasons: []Season{season}}); len(again["kid"]) == 0 || !again["kid"][BadgeBeatNo1].Equal(e["kid"][BadgeBeatNo1]) {
 		t.Fatal("not repeatable")
+	}
+	// Owner: "beat the top player": only the #1 just before the match counts, not #2.
+	var hs []*Match
+	for k := 1; k <= 5; k++ {
+		at := start.Add(time.Duration(k) * time.Hour)
+		hs = append(hs, achM(int64(100+k), "one", "x"+strconv.Itoa(k), 1, 0, at, true, 1200+float64(k)*20, 990),
+			achM(int64(200+k), "two", "y"+strconv.Itoa(k), 1, 0, at.Add(time.Minute), true, 1150+float64(k)*20, 990))
+	}
+	hs = append(hs, achM(301, "c", "two", 2, 1, start.Add(10*time.Hour), false, 0, 0), achM(302, "d", "one", 2, 1, start.Add(11*time.Hour), false, 0, 0),
+		achM(303, "x1", "two", 0, 1, start.Add(12*time.Hour), false, 0, 0)) // a loss to #2 earns nothing either
+	h := ComputeAchievements(AchInputs{Finals: hs})
+	if _, ok := h["d"][BadgeBeatNo1]; !ok {
+		t.Fatal("beat #1: no badge", h["d"])
+	}
+	if _, ok := h["c"][BadgeBeatNo1]; ok {
+		t.Fatal("beat #2: badge")
+	}
+	if b, _ := BadgeByID(BadgeBeatNo1); b.Name != "Beat the #1 player" {
+		t.Fatal(b)
 	}
 	if l := BadgesLine(map[string]bool{BadgeChampion: true, BadgeFirstMatch: true}); l != "Badges: 🎉 First match · 🏆 Tournament champion" {
 		t.Fatal(l)

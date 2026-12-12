@@ -434,8 +434,8 @@ No DMs; nothing reads chat.
   weekly post. Once earned a badge stays (a later void doesn't take it back). "Match" = a final match with a score
   (not "didn't finish"; tournament and over-the-cap matches count). Badges: 🔗 Linked a friend code; 🎉 First match;
   🔟 10, 🎖️ 50, 💯 100 matches; 🤝 10 different opponents; 🔥 5 wins in a row (a loss or drawn match resets it);
-  ⚔️ Beat a top-10 player (the opponent was in the top 10 of players with 5+ rated matches, by rating, just before
-  that match); 📅 Played every week of a season (ended seasons, 7-day weeks from the season start, the last may be
+  ⚔️ Beat the #1 player (owner 2026-12-12, was "Beat a top-10 player": the opponent held the #1 rating among
+  players with 5+ rated matches just before that match; ties by id); 📅 Played every week of a season (ended seasons, 7-day weeks from the season start, the last may be
   shorter; Season 1 from the first match); 🥈 Tournament finalist (double elimination: the grand final's two players;
   Swiss/round robin: the top two who didn't drop); 🏆 Tournament champion. `/profile` shows them as emoji + name
   (standard Unicode emoji; application emojis would need uploaded images). Announced only in the weekly post (below),

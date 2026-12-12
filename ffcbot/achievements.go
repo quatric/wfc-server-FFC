@@ -26,7 +26,7 @@ const (
 	BadgeMatches10   = "matches_10"
 	BadgeMatches50   = "matches_50"
 	BadgeMatches100  = "matches_100"
-	BadgeBeatTop10   = "beat_top10"
+	BadgeBeatNo1     = "beat_no1" // owner 2026-12-12: replaces "beat_top10" (never released)
 	BadgeStreak5     = "streak_5"
 	BadgeEveryWeek   = "every_week"
 	BadgeFinalist    = "t_finalist"
@@ -49,7 +49,7 @@ var Badges = []Badge{
 	{BadgeMatches100, "💯", "100 matches"},
 	{BadgeOpponents10, "🤝", "10 different opponents"},
 	{BadgeStreak5, "🔥", "5 wins in a row"},
-	{BadgeBeatTop10, "⚔️", "Beat a top-10 player"},
+	{BadgeBeatNo1, "⚔️", "Beat the #1 player"},
 	{BadgeEveryWeek, "📅", "Played every week of a season"},
 	{BadgeFinalist, "🥈", "Tournament finalist"},
 	{BadgeChampion, "🏆", "Tournament champion"},
@@ -126,8 +126,8 @@ func ComputeAchievements(in AchInputs) Earned {
 	for _, m := range ms {
 		sc, _ := ParseClaim(m.Report.Outcome)
 		at := m.EndedAt
-		// Top 10 BEFORE this match: players on the leaderboard (LeaderboardMinN rated matches) by rating.
-		top := topTen(rating, rated)
+		// The #1 BEFORE this match: the highest rating among players with LeaderboardMinN rated matches.
+		no1 := numberOne(rating, rated)
 		for _, side := range []struct {
 			me, other string
 			won, lost int
@@ -158,8 +158,8 @@ func ComputeAchievements(in AchInputs) Earned {
 				if streak[side.me] == 5 {
 					out.add(side.me, BadgeStreak5, at)
 				}
-				if top[side.other] {
-					out.add(side.me, BadgeBeatTop10, at)
+				if no1 != "" && side.other == no1 {
+					out.add(side.me, BadgeBeatNo1, at)
 				}
 			default: // a loss or a drawn match ends a streak
 				streak[side.me] = 0
@@ -217,28 +217,19 @@ func ComputeAchievements(in AchInputs) Earned {
 	return out
 }
 
-// topTen: the ids in the top 10 of the players with LeaderboardMinN rated matches, by rating (ties by id).
-func topTen(rating map[string]float64, rated map[string]int) map[string]bool {
-	var ids []string
+// numberOne: the id holding the #1 rating among the players with LeaderboardMinN rated matches (ties by id; "" when
+// nobody has that many yet).
+func numberOne(rating map[string]float64, rated map[string]int) string {
+	best := ""
 	for id, n := range rated {
-		if n >= LeaderboardMinN {
-			ids = append(ids, id)
+		if n < LeaderboardMinN {
+			continue
+		}
+		if best == "" || rating[id] > rating[best] || (rating[id] == rating[best] && id < best) {
+			best = id
 		}
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		if rating[ids[i]] != rating[ids[j]] {
-			return rating[ids[i]] > rating[ids[j]]
-		}
-		return ids[i] < ids[j]
-	})
-	out := map[string]bool{}
-	for k, id := range ids {
-		if k == 10 {
-			break
-		}
-		out[id] = true
-	}
-	return out
+	return best
 }
 
 // TournamentFinalists: the two players of the final of a finished tournament: double elimination = the grand

@@ -376,7 +376,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			fmt.Sprintf("Leaderboard: %d matches that counted for rating, and one in the last 30 days. Play again and you're back. Its buttons turn the page, jump to you, or sort by level or activity.", LeaderboardMinN),
 			fmt.Sprintf("**Levels** 1–10 from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d XP per rated match, whatever the result.", XPMatch),
 			"Seasons last three months: levels start again at 1, your rating stays.",
-			"**Badges** (first match, 10/50/100 matches, 5 wins in a row, tournament finalist and more) show on `/profile`; new ones are listed in the weekly post."}, "\n")
+			"**Badges** (first match, 10/50/100 matches, 5 wins in a row, beating the #1 player, tournament finalist and more) show on `/profile`; new ones are listed in the weekly post."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"`/tournament join` (or **Sign up** on the tournament post) when one is open, `/tournament leave` (**Withdraw**) before it starts, `/tournament drop` to stop playing, `/tournament bracket` to see it.",
