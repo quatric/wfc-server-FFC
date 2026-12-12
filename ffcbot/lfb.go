@@ -44,12 +44,12 @@ func LFBBoardText(es []LFBEntry, names map[string]string, online int) string {
 	var sb strings.Builder
 	sb.WriteString("## 🎮 Looking for a battle\n")
 	if online >= 0 {
-		fmt.Fprintf(&sb, "🟢 **%d online** on the game server right now\n", online)
+		fmt.Fprintf(&sb, "🟢 **%d online** in the game right now\n", online)
 	} else {
-		sb.WriteString("⚪ Online count: the game server isn't answering right now\n")
+		sb.WriteString("⚪ Online count unavailable right now\n")
 	}
 	if len(es) == 0 {
-		sb.WriteString("Nobody is looking right now. Press **I want to battle** to be the first!\n")
+		sb.WriteString("Nobody is looking. Press **I want to battle** to be the first!\n")
 	} else {
 		fmt.Fprintf(&sb, "**%s:**\n", plural(len(es), "player looking", "players looking"))
 		for k, e := range es {
@@ -61,11 +61,10 @@ func LFBBoardText(es []LFBEntry, names map[string]string, online int) string {
 			if ign := strings.TrimSpace(e.Name); ign != "" && !strings.EqualFold(ign, strings.TrimSpace(names[e.DiscordID])) {
 				name += " (" + escapeName(ign) + ")"
 			}
-			fmt.Fprintf(&sb, "• **%s** · `%s` · waiting since %s\n", name, fmtFC(e.FriendCode), ts(e.Since, "R"))
+			fmt.Fprintf(&sb, "• **%s** · `%s` · since %s\n", name, fmtFC(e.FriendCode), ts(e.Since, "R"))
 		}
 	}
-	fmt.Fprintf(&sb, "-# Press **I want to battle** to be listed with your friend code for %d minutes. You leave the list "+
-		"when you press **Stop looking** or when your next battle is posted.", int(LFBFor/time.Minute))
+	sb.WriteString("-# Add a friend code in the game, then battle online. More: " + HelpRef(HelpFinding)) // batch 20
 	return truncRunes(sb.String(), 1990)
 }
 
@@ -83,7 +82,7 @@ func LFBButtons(pings bool) []discordgo.MessageComponent {
 
 // LFBPingText: the short message that pings the role when someone starts looking.
 func LFBPingText(name, roleID string) string {
-	return fmt.Sprintf("🎮 **%s** is looking for a battle! <@&%s> · friend code on the board above", escapeName(name), roleID)
+	return fmt.Sprintf("🎮 **%s** wants to battle! <@&%s> · friend code on the board", escapeName(name), roleID)
 }
 
 // ---------------------------------------------------------------- board messages
@@ -362,7 +361,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		ctx, cancel := b.ctx()
 		defer cancel()
 		if b.bannedSet(ctx)[user] {
-			b.editReply(i, "You can't use the board while your profile is banned.")
+			b.editReply(i, "You can't use the board while your game is banned.")
 			return
 		}
 		ps, err := b.api.Profiles(ctx, user)
@@ -372,7 +371,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		switch len(ps) {
 		case 0:
-			b.editReply(i, "Link your game first: "+linkWhere(g)+" with your friend code. Then press **I want to battle** again.")
+			b.editReply(i, "Link your game first ("+linkWhere(g)+"), then press **I want to battle** again.")
 		case 1:
 			b.editReply(i, b.lfbAdd(ctx, user, ps[0]))
 		default:
@@ -384,9 +383,9 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 				opts = append(opts, discordgo.SelectMenuOption{Label: label(p.Name), Description: fmtFC(p.FriendCode),
 					Value: strconv.FormatUint(uint64(p.ProfileID), 10)})
 			}
-			b.editReplyComps(i, "Which profile do you want to battle with? Its friend code goes on the board.",
+			b.editReplyComps(i, "Which game do you want to battle with? Its friend code goes on the board.",
 				[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-					discordgo.SelectMenu{CustomID: lfbPrefix + "pick", Placeholder: "Pick a profile", Options: opts}}}})
+					discordgo.SelectMenu{CustomID: lfbPrefix + "pick", Placeholder: "Pick a game", Options: opts}}}})
 		}
 	case "pick":
 		b.ackUpdate(i)
@@ -404,7 +403,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 				return
 			}
 		}
-		b.editReplyComps(i, "That profile isn't linked to you any more.", []discordgo.MessageComponent{})
+		b.editReplyComps(i, "That game isn't linked to you any more.", []discordgo.MessageComponent{})
 	case "off":
 		ctx, cancel := b.ctx()
 		defer cancel()
@@ -438,7 +437,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 			}
 		}
 		var err error
-		text := "🔔 Battle pings **on**: you'll be pinged here when someone starts looking for a battle (at most once every 15 minutes). Press again to turn them off."
+		text := "🔔 Battle pings **on**: you get pinged here when someone starts looking. Press again to turn them off."
 		if has {
 			err = b.s.GuildMemberRoleRemove(g.GuildID, user, role)
 			text = "🔕 Battle pings **off**."
@@ -466,6 +465,6 @@ func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile) string {
 	if fresh {
 		b.lfbPing(ctx, user)
 	}
-	return fmt.Sprintf("You're on the board for %d minutes with **%s** (`%s`). Press **Stop looking** when you're done; "+
-		"you also leave the list when your next battle is posted.", int(LFBFor/time.Minute), escapeName(p.Name), fmtFC(p.FriendCode))
+	return fmt.Sprintf("✅ You're on the board with **%s** (`%s`) for %d minutes.\nDone early? Press **Stop looking**. Your next battle also takes you off.",
+		escapeName(p.Name), fmtFC(p.FriendCode), int(LFBFor/time.Minute))
 }

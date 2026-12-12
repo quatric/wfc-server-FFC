@@ -71,7 +71,7 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 		b.replyEphemeral(i, "Only the two players can ask for a rematch.")
 		return
 	case !RematchOffered(m, b.now()):
-		b.replyEphemeral(i, "This match is too old for the rematch button. Ask in the chat instead!")
+		b.replyEphemeral(i, "Too old for the rematch button. Ask in the chat!")
 		return
 	}
 	ok, err := b.store.AddRematch(ctx, m.ID, g.GuildID, user, b.now())
@@ -80,7 +80,7 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 		return
 	}
 	if !ok {
-		b.replyEphemeral(i, "A rematch was already asked for on this post.")
+		b.replyEphemeral(i, "Someone already asked for a rematch on this post.")
 		return
 	}
 	b.ackUpdate(i)

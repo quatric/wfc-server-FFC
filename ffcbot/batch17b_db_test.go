@@ -373,7 +373,7 @@ func TestRematchPostgres(t *testing.T) {
 	b.now = func() time.Time { return now.Add(RematchFor) }
 	_, _ = s.pool.Exec(ctx, `DELETE FROM rematches`)
 	b.onInteraction(b.s, button(testMain, member("111"), "rematch:41"))
-	if out := sentText(rd.take()); !strings.Contains(out, "too old") {
+	if out := sentText(rd.take()); !strings.Contains(out, "Too old") {
 		t.Fatal(out)
 	}
 }

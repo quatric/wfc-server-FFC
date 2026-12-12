@@ -427,7 +427,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• 🏅 Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
-			"• Press **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes.",
+			"• Press **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes, until **Stop looking** or your next battle.",
 			"• 🔔 **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
 			"• After a match, press **🔁 Rematch?** on its post.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
