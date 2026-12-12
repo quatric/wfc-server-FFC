@@ -52,6 +52,7 @@ type Bot struct {
 	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
 
 	cool cooldowns // batch 16: per-user cooldowns on public answers (cooldown.go)
+	ux   uxState   // batch 17a: player UX (ux.go)
 }
 
 type nameEntry struct {
@@ -463,6 +464,9 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 		b.editReply(i, "Couldn't unlink that profile. Try again in a minute.")
 		return
 	}
+	if len(ps) == 1 {
+		b.dropLinkedRole(ctx, user) // batch 17a: the last profile went
+	}
 	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
 }
 
@@ -499,6 +503,9 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		if ok, err := b.api.Unlink(ctx, i.Member.User.ID, p.ProfileID, true); err == nil && ok {
 			n++
 		}
+	}
+	if n == len(ps) {
+		b.dropLinkedRole(ctx, u.ID) // batch 17a: nothing linked any more
 	}
 	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
 	b.modLogMain(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s.", mention(i.Member.User.ID), n, mention(u.ID)))
@@ -1574,6 +1581,7 @@ func (b *Bot) pollLinks() {
 			continue
 		case "linked":
 			b.event(ctx, EventLinkDone, 0, r.GuildID)
+			b.giveLinkedRole(ctx, r.DiscordID) // batch 17a: linkedrole.go
 			if b.cfg().AnnounceLinks {
 				b.announceLink(ctx, r)
 			}

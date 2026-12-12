@@ -2,6 +2,8 @@ package main
 
 import (
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -56,4 +58,43 @@ func (b *Bot) deferPrivate(i *discordgo.InteractionCreate) {
 		return
 	}
 	b.defer_(i, true)
+}
+
+// uxState: batch 17a's in-memory state (the ids it keeps are in the meta table).
+type uxState struct {
+	postMu   sync.Mutex // one panel / live-leaderboard post or linked-role creation at a time (no doubles)
+	mu       sync.Mutex
+	meta     kv              // nil = b.store (tests: a map)
+	linkedOK map[string]bool // "guild:user" already holds the linked role (linkedrole.go)
+	linkedAt time.Time       // last linked-role sync
+	fullAt   time.Time       // last full linked-role sync (also members already seen)
+}
+
+// uxKV: the meta table (nil without a database).
+func (b *Bot) uxKV() kv {
+	if b.ux.meta != nil {
+		return b.ux.meta
+	}
+	if b.store == nil {
+		return nil
+	}
+	return b.store
+}
+
+// uxTick: batch 17a's minute loop (main.go): the linked-role sync every linkedSyncEvery.
+func (b *Bot) uxTick() {
+	now := b.now()
+	b.ux.mu.Lock()
+	due := now.Sub(b.ux.linkedAt) >= linkedSyncEvery
+	full := now.Sub(b.ux.fullAt) >= linkedFullEvery
+	if due {
+		b.ux.linkedAt = now
+	}
+	if full {
+		b.ux.fullAt = now
+	}
+	b.ux.mu.Unlock()
+	if due {
+		b.syncLinkedRoles(full)
+	}
 }

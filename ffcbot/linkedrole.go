@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// The "Linked ✅" role (batch 17a, owner): per server, config "linked_role" (a name) in the guild entry. The bot
+// creates the role when it is missing (never mentionable, no permissions, not shown separately), keeps its id in
+// meta (linked_role_id:<guild>) and renames it in place when the name in the config changes. A member gets it after
+// a successful link (pollLinks) and from the sync below (players linked before, rejoins, /mod transfer's new
+// account); it goes on /unlink of their last profile, /mod unlink-player of all of them, /forget-me and a
+// /mod transfer away (removeMemberRoles). The bot has no member list (no privileged intents), so it only removes the
+// role on those events, never by scanning the server. Roles never ping: the role isn't mentionable and every post
+// uses allowed mentions.
+
+const (
+	metaLinkedRole  = "linked_role_id:" // + guild id
+	linkedSyncEvery = 15 * time.Minute
+	linkedFullEvery = time.Hour
+)
+
+// ensureLinkedRole: the id of guild g's linked role, created or renamed as needed ("" when none is configured).
+func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, error) {
+	name := g.LinkedRole
+	store := b.uxKV()
+	if name == "" || store == nil {
+		return "", nil
+	}
+	b.ux.postMu.Lock() // the link poll and the sync may both get here: create the role once
+	defer b.ux.postMu.Unlock()
+	stored, err := store.Meta(ctx, metaLinkedRole+g.GuildID)
+	if err != nil {
+		return "", err
+	}
+	roles, err := b.s.GuildRoles(g.GuildID)
+	if err != nil {
+		return "", err
+	}
+	off := false
+	for _, r := range roles {
+		if r.ID != stored || stored == "" {
+			continue
+		}
+		if r.Name != name || r.Mentionable {
+			if _, err := b.s.GuildRoleEdit(g.GuildID, r.ID, &discordgo.RoleParams{Name: name, Mentionable: &off}); err != nil {
+				log.Printf("linked role %s in %s: %v", r.ID, g.GuildID, err)
+			}
+		}
+		return r.ID, nil
+	}
+	var none int64
+	r, err := b.s.GuildRoleCreate(g.GuildID, &discordgo.RoleParams{Name: name, Hoist: &off, Mentionable: &off, Permissions: &none})
+	if err != nil {
+		return "", err
+	}
+	if err := store.SetMeta(ctx, metaLinkedRole+g.GuildID, r.ID); err != nil {
+		return "", err
+	}
+	log.Printf("created the linked role %q in %s", name, g.GuildID)
+	return r.ID, nil
+}
+
+// giveLinkedRole: user gets the linked role in every server that has one and where they are a member.
+func (b *Bot) giveLinkedRole(ctx context.Context, user string) {
+	for _, g := range b.guildList() {
+		if g.LinkedRole == "" {
+			continue
+		}
+		rid, err := b.ensureLinkedRole(ctx, g)
+		if err != nil || rid == "" {
+			if err != nil {
+				log.Printf("linked role in %s: %v", g.GuildID, err)
+			}
+			continue
+		}
+		b.addLinkedRole(g.GuildID, rid, user, false)
+	}
+}
+
+// addLinkedRole gives the role unless the member already has it (or isn't in the server). seen = skip members the
+// last sync already found with it.
+func (b *Bot) addLinkedRole(guildID, roleID, user string, seen bool) {
+	key := guildID + ":" + user
+	if seen {
+		b.ux.mu.Lock()
+		ok := b.ux.linkedOK[key]
+		b.ux.mu.Unlock()
+		if ok {
+			return
+		}
+	}
+	mem, err := b.s.GuildMember(guildID, user)
+	if err != nil || mem == nil || mem.User == nil {
+		return // not a member there
+	}
+	for _, r := range mem.Roles {
+		if r == roleID {
+			b.markLinked(key, true)
+			return
+		}
+	}
+	if err := b.s.GuildMemberRoleAdd(guildID, user, roleID); err != nil {
+		log.Printf("add linked role: %v", err)
+		return
+	}
+	b.markLinked(key, true)
+}
+
+func (b *Bot) markLinked(key string, ok bool) {
+	b.ux.mu.Lock()
+	defer b.ux.mu.Unlock()
+	if b.ux.linkedOK == nil {
+		b.ux.linkedOK = map[string]bool{}
+	}
+	if ok {
+		b.ux.linkedOK[key] = true
+	} else {
+		delete(b.ux.linkedOK, key)
+	}
+}
+
+// dropLinkedRole takes the linked role from user in every server where the bot made one.
+func (b *Bot) dropLinkedRole(ctx context.Context, user string) {
+	store := b.uxKV()
+	if store == nil {
+		return
+	}
+	for _, g := range b.guildList() {
+		rid, err := store.Meta(ctx, metaLinkedRole+g.GuildID)
+		if err != nil || rid == "" {
+			continue
+		}
+		b.markLinked(g.GuildID+":"+user, false)
+		if err := b.s.GuildMemberRoleRemove(g.GuildID, user, rid); err != nil {
+			log.Printf("remove linked role in %s: %v", g.GuildID, err)
+		}
+	}
+}
+
+// syncLinkedRoles gives the linked role to every linked player who lacks it (full = also re-check members the last
+// sync already found with it: someone who left and rejoined). Paced like the level roles.
+func (b *Bot) syncLinkedRoles(full bool) {
+	var gs []GuildConfig
+	for _, g := range b.guildList() {
+		if g.LinkedRole != "" {
+			gs = append(gs, g)
+		}
+	}
+	if len(gs) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	ids, err := b.linkedPlayers(ctx)
+	if err != nil {
+		return
+	}
+	if full {
+		b.ux.mu.Lock()
+		b.ux.linkedOK = map[string]bool{}
+		b.ux.mu.Unlock()
+	}
+	for _, g := range gs {
+		rid, err := b.ensureLinkedRole(ctx, g)
+		if err != nil || rid == "" {
+			if err != nil {
+				log.Printf("linked role in %s: %v", g.GuildID, err)
+			}
+			continue
+		}
+		for _, id := range ids {
+			if ctx.Err() != nil {
+				return
+			}
+			b.addLinkedRole(g.GuildID, rid, id, true)
+		}
+	}
+}

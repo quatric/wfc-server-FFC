@@ -836,7 +836,7 @@ func (b *Bot) rerenderTournamentPosts(ctx context.Context, t *Tournament, id str
 	return n
 }
 
-// removeMemberRoles takes every level role and the champion role from a member in every server.
+// removeMemberRoles takes every level role, the champion role and the linked role from a member in every server.
 func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 	for _, g := range b.guildList() {
 		roles, err := b.store.RankRoles(ctx, g.GuildID)
@@ -849,6 +849,7 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, gs.ChampionRole)
 		}
 	}
+	b.dropLinkedRole(ctx, user) // batch 17a: linkedrole.go
 	b.reloadGuilds(ctx)
 }
 

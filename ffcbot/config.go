@@ -31,6 +31,7 @@ type Config struct {
 	MainInviteURL string `json:"main_invite_url,omitempty"`
 	Batch14              // dns_ip, leaderboard_inactive_days, integrity_summary, watchdog_minutes (config_batch14.go)
 	Batch16              // restore_url (config_batch16.go)
+	Batch17A             // player UX keys (config_batch17a.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
 	seasons SeasonRule // from RatingDay + Seasons, set by Validate
@@ -114,6 +115,7 @@ type GuildConfig struct {
 	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
 	// members). Empty = global in the main server, server in offshoots. /setup can override it.
 	WeeklyScope string `json:"weekly_scope,omitempty"`
+	GuildUX            // linked_role (config_batch17a.go)
 }
 
 const (
@@ -263,6 +265,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateBatch14()...)
 	errs = append(errs, c.validateBatch16()...)
+	errs = append(errs, c.validateBatch17A()...)
 	return errors.Join(errs...)
 }
 

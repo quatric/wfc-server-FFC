@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
@@ -84,4 +88,106 @@ func modal(guild string, m *discordgo.Member, id string, vals map[string]string)
 	}
 	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i4", AppID: "app", Token: "tok4", Type: discordgo.InteractionModalSubmit,
 		GuildID: guild, ChannelID: "public", Member: m, Data: discordgo.ModalSubmitInteractionData{CustomID: id, Components: rows}}}
+}
+
+// routeDiscord: like fakeDiscord (records every call), but answers by "METHOD path suffix" (first match), so role
+// and member lookups get real JSON; anything else gets fakeDiscord's answer. gone: these paths answer 404.
+type routeDiscord struct {
+	fakeDiscord
+	mu     sync.Mutex
+	routes map[string]string
+	gone   map[string]bool
+}
+
+func (r *routeDiscord) set(key, body string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.routes[key] = body
+}
+
+func (r *routeDiscord) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.fakeDiscord.RoundTrip(req)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/api/v9")
+	if r.gone[key] {
+		resp.StatusCode = 404
+		resp.Body = io.NopCloser(strings.NewReader(`{"message":"Unknown Message","code":10008}`))
+		return resp, err
+	}
+	if body, ok := r.routes[key]; ok {
+		resp.Body = io.NopCloser(strings.NewReader(body))
+	}
+	return resp, err
+}
+
+func routedBot(t *testing.T) (*Bot, *routeDiscord, *fakeServer, *memKV) {
+	t.Helper()
+	b, _, fs := b17Bot(t)
+	rd := &routeDiscord{routes: map[string]string{}, gone: map[string]bool{}}
+	b.s.Client = &http.Client{Transport: rd}
+	kv := &memKV{m: map[string]string{}}
+	b.ux.meta = kv
+	return b, rd, fs, kv
+}
+
+// Item 14: the linked role is created when missing (never mentionable, no permissions), renamed in place by its
+// stored id, added after a link, removed when the last profile is unlinked.
+func TestLinkedRole(t *testing.T) {
+	b, rd, fs, kv := routedBot(t)
+	cfg := *b.cfg()
+	cfg.Guilds = append([]GuildConfig(nil), cfg.Guilds...)
+	cfg.Guilds[0].LinkedRole = "Linked ✅"
+	b.cfgp.Store(&cfg)
+	ctx := context.Background()
+	rd.set("GET /guilds/main/roles", `[]`)
+	rd.set("POST /guilds/main/roles", `{"id":"r1","name":"Linked ✅"}`)
+	rd.set("GET /guilds/main/members/1", `{"user":{"id":"1"},"roles":[]}`)
+	b.giveLinkedRole(ctx, "1")
+	out := sentText(rd.take())
+	if !strings.Contains(out, `POST /api/v9/guilds/main/roles {"name":"Linked ✅","hoist":false,"permissions":"0","mentionable":false}`) ||
+		!strings.Contains(out, "PUT /api/v9/guilds/main/members/1/roles/r1") || strings.Contains(out, "/guilds/off/") {
+		t.Fatal(out)
+	}
+	if kv.m[metaLinkedRole+"main"] != "r1" {
+		t.Fatal(kv.m)
+	}
+	// Renamed in the config (or made mentionable by hand): edited in place, never a second role.
+	cfg.Guilds[0].LinkedRole = "Linked"
+	rd.set("GET /guilds/main/roles", `[{"id":"r1","name":"Linked ✅","mentionable":true}]`)
+	rd.set("GET /guilds/main/members/1", `{"user":{"id":"1"},"roles":["r1"]}`)
+	b.giveLinkedRole(ctx, "1")
+	out = sentText(rd.take())
+	if !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r1 {"name":"Linked","mentionable":false}`) || strings.Contains(out, "POST /api/v9/guilds/main/roles") ||
+		strings.Contains(out, "PUT ") {
+		t.Fatal(out)
+	}
+	// /unlink of the last profile takes it away; with a profile left it stays.
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
+	fs.answers["/api/ffc/bot/unlink"] = answer(200, `{"unlinked":true}`)
+	b.onInteraction(b.s, slash(testMain, member("1"), "unlink"))
+	if out := sentText(rd.take()); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/1/roles/r1") {
+		t.Fatal(out)
+	}
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"},
+		{"profile_id":6,"discord_id":"1","name":"Nat2","friend_code":"123456789013"}]}`)
+	b.onInteraction(b.s, slash(testMain, member("1"), "unlink", strOpt("friend_code", "123456789013")))
+	if out := sentText(rd.take()); strings.Contains(out, "/roles/r1") {
+		t.Fatal("removed with a profile left:", out)
+	}
+	// The sync gives it to linked members who lack it.
+	rd.set("GET /guilds/main/members/1", `{"user":{"id":"1"},"roles":[]}`)
+	b.syncLinkedRoles(true)
+	if out := sentText(rd.take()); !strings.Contains(out, "PUT /api/v9/guilds/main/members/1/roles/r1") {
+		t.Fatal(out)
+	}
+	b.syncLinkedRoles(false) // seen: no new lookup
+	if out := sentText(rd.take()); strings.Contains(out, "/members/1") {
+		t.Fatal(out)
+	}
+	// Config: the name can't look like a mention.
+	bad := &Config{Guilds: []GuildConfig{{GuildID: "1579260158918533210", GuildUX: GuildUX{LinkedRole: "@everyone"}}}}
+	if errs := bad.validateBatch17A(); len(errs) != 1 {
+		t.Fatal(errs)
+	}
 }
