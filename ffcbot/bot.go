@@ -120,7 +120,7 @@ var commands = []*discordgo.ApplicationCommand{
 	tournamentAdminCommand,
 	{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
 		Options: []*discordgo.ApplicationCommandOption{
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where /link is used", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where the public ✅ link messages go", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 			{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 			{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 			{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
@@ -365,11 +365,9 @@ var linkErrors = map[string]string{
 	"bad_discord_id":          "Something went wrong with your account id. Please tell a mod.",
 }
 
+// cmdLink works in any channel (batch 17a, owner: no "please use /link in #links"); the answer is private wherever
+// it is used, and the public ✅ still goes to the links channel when one is set (announceLink).
 func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if g.LinksChannel != "" && i.ChannelID != g.LinksChannel {
-		b.replyEphemeral(i, "Please use /link in <#"+g.LinksChannel+">.")
-		return
-	}
 	user := i.Member.User.ID
 	b.defer_(i, true)
 	ctx, cancel := b.ctx()
