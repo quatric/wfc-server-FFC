@@ -137,6 +137,8 @@ var commands = []*discordgo.ApplicationCommand{
 			panelOption,         // batch 17a: panel.go
 			liveBoardOption,     // batch 17a: livelb.go
 			modDashboardOption,  // batch 17c: mod_dashboard.go
+			{Type: discordgo.ApplicationCommandOptionBoolean, Name: "create_channels", // batch 18: setup_channels.go
+				Description: "Create every missing FFC BOT channel with the right privacy (shows a preview first)"},
 		}},
 }
 
@@ -363,6 +365,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onRestoreConfirm(i, g, id)
 		case strings.HasPrefix(id, uxPrefix): // batch 17a: ux.go
 			b.onUXComponent(i, g, id)
+		case strings.HasPrefix(id, createChannelsPrefix): // batch 18: setup_channels.go
+			b.onCreateChannelsButton(i, g, id)
 		case strings.HasPrefix(id, b17Prefix):
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
 		}

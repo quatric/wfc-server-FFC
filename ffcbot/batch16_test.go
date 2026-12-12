@@ -232,9 +232,9 @@ func TestCommandList(t *testing.T) {
 		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
 		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,rating_tier",
 		// batch 17: every /setup option of 17a (panel, leaderboard_live), 17b (lfb_channel, status_channel_name) and
-		// 17c (mod_dashboard), next to the earlier ones.
+		// 17c (mod_dashboard), next to the earlier ones; batch 18: create_channels.
 		"setup": "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,mod_role,weekly_scope," +
-			"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name"} {
+			"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,create_channels,lfb_channel,status_channel_name"} {
 		if got := subs(byName[n]); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}

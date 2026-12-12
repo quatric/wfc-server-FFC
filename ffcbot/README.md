@@ -618,7 +618,8 @@ The three parts were built side by side and applied in the order 17a, 17b, 17c. 
     `/tournament-admin create|start|forfeit|set-result|next-round|cancel|export`.
   - Admins (Manage Server): `/setup`.
   - Context menus (Apps): **View FFC profile** (user), **Explain FFC error** (message).
-- **`/setup` options** (15 of Discord's 25, flat, no restructuring needed): `links_channel`, `battle_channel`,
+- **`/setup` options** (15 of Discord's 25, flat, no restructuring needed; batch 18 adds `create_channels` after
+  `mod_dashboard`, 16 now): `links_channel`, `battle_channel`,
   `leaderboard_channel`, `modqueue_channel`, `tournament_channel`, `mod_role`, `weekly_scope`, `log_channel`,
   `post_rules`, `status_channel` (main server), `panel` (17a, main server), `leaderboard_live` (17a), `mod_dashboard`
   (17c, main server), `lfb_channel` (17b), `status_channel_name` (17b). The reply lists each one's state.
@@ -640,6 +641,55 @@ The three parts were built side by side and applied in the order 17a, 17b, 17c. 
 - Tests: the database tests' fake-Discord helpers of 17b and 17c were renamed (`routeDiscord17b`, `routeDiscord17c`,
   `b17cBot`) because 17a had the same names. `TestForgetMeRerendersPostsPostgres` uses a snowflake-sized id for the
   forgotten player (a tournament id 111 made `trn:111:0` and failed it now and then).
+
+## Batch 18: `/setup create_channels` (owner, 2026-12-12)
+Owner: "So I need to make each channel manually?" Now one command sets up a server (setup_channels.go).
+- `/setup create_channels:True` (Manage Server, the /setup gate; on its own, not mixed with other options) answers
+  privately with a **preview**: every setting this server uses that is NOT set yet, the channel it would get, what
+  stays as it is, and **Create** / **Cancel** buttons that only the asking admin can press, for 15 minutes. Settings
+  already set (in the config file or by `/setup`) are never touched. Pressing Create works the plan out again.
+- Channels go in a category **FFC BOT** (an existing category of that name, any case, is reused; a new one gets no
+  overwrites of its own). Only the channels a server uses are made:
+
+  | Channel | Settings | Main | Offshoot | Overwrites |
+  |---|---|---|---|---|
+  | #links | `links_channel`, `panel` (main) | ✓ | ✓ | public read-only |
+  | #battle-reports | `battle_channel` | ✓ | ✓ | public read-only |
+  | #leaderboard | `leaderboard_channel`, `leaderboard_live` | ✓ | ✓ | public read-only |
+  | #status | `status_channel` | ✓ | | public read-only |
+  | #tournaments | `tournament_channel` | ✓ | ✓ | public read-only + the bot's thread permissions |
+  | #looking-for-battle | `lfb_channel` | ✓ | ✓ | public read-only + the bot's Mention All Roles where the board pings (`lfb.pings`; main server by default) |
+  | #mod-queue | `modqueue_channel` | ✓ | ✓ (tournament notes) | mods only |
+  | #mod-log | `log_channel` | ✓ | ✓ (mod actions) | mods only |
+  | #mod-dashboard | `mod_dashboard` | ✓ | | mods only |
+
+  The panel and the live leaderboard share #links and #leaderboard; when `links_channel` / `leaderboard_channel` is
+  already set, they use that channel instead (the preview says so). `status_channel_name` (the "🟢 N online" rename)
+  is not created: pick a channel for it by hand.
+- **Public read-only**: @everyone denied Send Messages, Create Public Threads and Create Private Threads (viewing is
+  left to the server's own @everyone setting, so verification gates keep working; Send Messages in Threads stays, so
+  players can write in their private set threads); the bot (member overwrite) allowed View Channel, Send Messages,
+  Embed Links, Read Message History, plus Manage Messages (pins) when it has it, in #tournaments Create Private/Public
+  Threads, Send Messages in Threads (and Manage Threads when it has it), in a pinging #looking-for-battle Mention
+  @everyone, @here, and All Roles. **Mods only**: @everyone denied View Channel; the mod role allowed View Channel,
+  Send Messages, Read Message History; the bot as above; admins see them through Administrator. No mod role set: no
+  mod-role overwrite (admins only), and the preview warns.
+- **Permissions**: Manage Channels, Manage Roles, and every bit the bot sets in an overwrite (View Channels, Send
+  Messages, Embed Links, Read Message History, Create Public Threads, Create Private Threads, Send Messages in
+  Threads; Mention All Roles where the board pings): Discord refuses an overwrite with a permission the bot lacks.
+  The bot's server permissions (@everyone + its roles; Administrator = all) are checked at the preview and again at
+  Create; anything missing is named and nothing is created. Without Manage Messages the preview notes the pins.
+- **After Create**: each new channel is assigned through /setup's own code (SetGuildChannels for the channel
+  settings, then the status embed, the panel, the live leaderboard, the mod dashboard and the looking-for-battle
+  board setters, which post as usual), then the normal settings summary. A channel Discord refuses stops the run:
+  what was created is assigned and listed, the rest is listed as not created with Discord's reason and stays unset
+  (no setting points at a channel that doesn't exist; a new category left empty is removed); running the command
+  again creates the rest. A double press creates nothing twice.
+- No pings, no DMs; one mod-log line (after the settings, so a just-created #mod-log gets it).
+- /help For mods names it. Tests: setup_channels_test.go (plans for main and offshoot, only unset settings, the
+  overwrites, missing permissions, the preview), setup_channels_db_test.go (Postgres: preview, only the asker can
+  confirm, Cancel and expiry, main and offshoot runs with their overwrites and settings, existing settings untouched,
+  the missing-permission refusal at the preview and at Create, a partial failure and the second run).
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

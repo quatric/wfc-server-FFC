@@ -208,6 +208,14 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.replyEphemeral(i, "Only people with **Manage Server** can run /setup.")
 		return
 	}
+	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
+		if len(opts) > 1 {
+			b.replyEphemeral(i, "Run `create_channels` on its own (the new channels then get every setting that isn't set yet). Nothing was changed.")
+			return
+		}
+		b.cmdCreateChannels(i, g)
+		return
+	}
 	b.defer_(i, true) // posting the rules and the status embed can take a while
 	set := GuildSettings{GuildID: g.GuildID}
 	for _, o := range opts {
@@ -263,17 +271,23 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	b.reloadGuilds(ctx)
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
 	cur := *b.guild(g.GuildID)
-	text := SetupText(cur) + SetupWarnings(cur)
-	text += b.statusSetupLine(g)    // batch 14: status.go
-	text += b.panelSetupLine(g)     // batch 17a: panel.go
-	text += b.liveSetupLine(g)      // batch 17a: livelb.go
-	text += b.dashboardSetupLine(g) // batch 17c: mod_dashboard.go
-	text += b.setup17b(i, g, opts)  // batch 17b: hooks17b.go
+	text := b.setupSummary(&cur)
+	text += b.setup17b(i, g, opts) // batch 17b: hooks17b.go
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
 	b.modLog(ctx, g.GuildID, "⚙️ "+mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /setup.")
 	b.editReply(i, text)
+}
+
+// setupSummary: /setup's settings summary (also after /setup create_channels).
+func (b *Bot) setupSummary(g *GuildConfig) string {
+	text := SetupText(*g) + SetupWarnings(*g)
+	text += b.statusSetupLine(g)    // batch 14: status.go
+	text += b.panelSetupLine(g)     // batch 17a: panel.go
+	text += b.liveSetupLine(g)      // batch 17a: livelb.go
+	text += b.dashboardSetupLine(g) // batch 17c: mod_dashboard.go
+	return text
 }
 
 // optID: a channel/role option's id.

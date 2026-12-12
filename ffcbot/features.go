@@ -398,7 +398,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel|export` (export: the bracket and results as JSON and CSV files, privately).",
 			"Match numbers, R-codes, profiles, sets, players and dates have pickers: start typing and choose from the list.",
 			"`/match set-score` and `/match void` show how ratings would change first; press **Confirm** to apply.",
-			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server), `leaderboard_live` (a self-updating board), `lfb_channel` (the looking-for-battle board), `status_channel_name` (a \"🟢 N online\" channel name) and, main server, `mod_dashboard` (a self-updating list of disputes, tournament flags, R-codes and integrity alerts, each with a button). Every mod action goes to the mod log."}, "\n")
+			"Server admins (Manage Server): `/setup create_channels:True` creates every bot channel the server still lacks in one go (a private preview first, then **Create**; public ones read-only, mod ones hidden from everyone but the mod role; settings already set are kept). `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server), `leaderboard_live` (a self-updating board), `lfb_channel` (the looking-for-battle board), `status_channel_name` (a \"🟢 N online\" channel name) and, main server, `mod_dashboard` (a self-updating list of disputes, tournament flags, R-codes and integrity alerts, each with a button). Every mod action goes to the mod log."}, "\n")
 	}
 	return ""
 }
