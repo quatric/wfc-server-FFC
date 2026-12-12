@@ -447,6 +447,13 @@ No DMs; nothing reads chat.
   finished link this week) and new badges (stored this week, `announce = true`). Players are mentions inside the
   embed, with the post's allowed_mentions empty: nobody is pinged. Hidden, banned and deleted players are left out; a
   server with `weekly_scope` "server" gets its members only. Nothing to show = no embed.
+- **Season recap** (`recap.go`): at a season rollover, after the top 10, ONE recap message per server with a leaderboard
+  channel: every active player (a final match with a score in that season) with the level reached (`season_results`),
+  their matches and their best moment (the first that applies: won a tournament; tournament finalist; biggest upset
+  won, "beat a player rated N higher"; longest win streak of 3+; battles won; "played this season"). Plain-text names,
+  allowed_mentions empty: no pings. Hidden, banned and deleted players are left out; servers with `weekly_scope`
+  "server" list their members only. The players go in embeds within Discord's limits (the rest as "…and N more
+  players"). A failed post is retried every 10 min for 24 h (meta `season_recap_pending`, `season_recap:<guild>`).
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`.
 - Database (idempotent, on start): table `lfb_entries`.

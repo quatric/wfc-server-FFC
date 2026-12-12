@@ -1748,6 +1748,7 @@ func (b *Bot) seasonRollover() {
 		return
 	}
 	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: b.now()}.String())
+	b.queueSeasonRecap(ctx, ended.N) // batch 17b: recap.go (posted by tick17b, after the top 10)
 	b.seasonEndPosts(ctx)
 	log.Printf("season %d ended, season %d started", ended.N, cur.N)
 	b.modLogAll(ctx, fmt.Sprintf("🗓️ Season %d ended and Season %d started: levels reset to 1, final levels saved.", ended.N, cur.N))
