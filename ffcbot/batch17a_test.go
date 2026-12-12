@@ -236,3 +236,53 @@ func TestHelpCard(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// Item 1: /setup panel (main server only) posts one pinned panel with four buttons; it is posted again when it
+// was deleted; every button answers privately ("Link my game" opens the friend-code form).
+func TestGetStartedPanel(t *testing.T) {
+	b, rd, fs, kv := routedBot(t)
+	ctx := context.Background()
+	if msg := b.setupPanel(b.guild(testOff), "pc"); !strings.Contains(msg, "only for the main") {
+		t.Fatal(msg)
+	}
+	if msg := b.setupPanel(b.guild(testMain), "pc"); msg != "" {
+		t.Fatal(msg)
+	}
+	out := sentText(rd.take())
+	for _, want := range []string{"POST /api/v9/channels/pc/messages", "PUT /api/v9/channels/pc/pins/1", "ux:p:link", "ux:p:code", "ux:p:conn", "ux:p:how",
+		`"allowed_mentions":{"parse":[]`} {
+		if !strings.Contains(out, want) {
+			t.Fatal(want, out)
+		}
+	}
+	if kv.m[metaPanelChannel+testMain] != "pc" || kv.m[metaPanelMsg+testMain] != "1" {
+		t.Fatal(kv.m)
+	}
+	b.checkPanel(ctx)
+	if out := sentText(rd.take()); strings.Contains(out, "POST") {
+		t.Fatal("posted again while it exists:", out)
+	}
+	rd.gone["GET /channels/pc/messages/1"] = true
+	b.checkPanel(ctx)
+	if out := sentText(rd.take()); !strings.Contains(out, "POST /api/v9/channels/pc/messages") || !strings.Contains(out, "/pins/") {
+		t.Fatal(out)
+	}
+	// The buttons: all private.
+	b.onInteraction(b.s, button(testMain, member("1"), "ux:p:link"))
+	if out := sentText(rd.take()); !strings.Contains(out, `"type":9`) || !strings.Contains(out, linkModalID) {
+		t.Fatal(out)
+	}
+	for _, act := range []string{"conn", "how"} {
+		b.onInteraction(b.s, button(testMain, member("1"), "ux:p:"+act))
+		out := sentText(rd.take())
+		if !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) {
+			t.Fatal(act, out)
+		}
+	}
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
+	b.onInteraction(b.s, button(testMain, member("1"), "ux:p:code"))
+	calls := rd.take()
+	if !deferKind(t, calls) || !strings.Contains(sentText(calls), "123456 789012") {
+		t.Fatal(sentText(calls))
+	}
+}

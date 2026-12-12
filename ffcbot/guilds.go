@@ -235,6 +235,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 				b.editReply(i, msg)
 				return
 			}
+		case "panel": // batch 17a: panel.go (main server only; kept in meta)
+			if msg := b.setupPanel(g, optID(o)); msg != "" {
+				b.editReply(i, msg)
+				return
+			}
 		}
 	}
 	postRules, _ := optBool(opts, "post_rules")
@@ -250,6 +255,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	cur := *b.guild(g.GuildID)
 	text := SetupText(cur) + SetupWarnings(cur)
 	text += b.statusSetupLine(g) // batch 14: status.go
+	text += b.panelSetupLine(g)  // batch 17a: panel.go
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}

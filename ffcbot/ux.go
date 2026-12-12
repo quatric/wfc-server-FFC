@@ -22,6 +22,8 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onFCButton(i, g, rest)
 	case "help":
 		b.onHelpSelect(i, g)
+	case "p":
+		b.onPanelButton(i, g, rest)
 	}
 }
 
@@ -70,6 +72,7 @@ type uxState struct {
 	linkedOK map[string]bool // "guild:user" already holds the linked role (linkedrole.go)
 	linkedAt time.Time       // last linked-role sync
 	fullAt   time.Time       // last full linked-role sync (also members already seen)
+	panelAt  time.Time       // last check that the panel exists (panel.go)
 }
 
 // uxKV: the meta table (nil without a database).
@@ -83,7 +86,8 @@ func (b *Bot) uxKV() kv {
 	return b.store
 }
 
-// uxTick: batch 17a's minute loop (main.go): the linked-role sync every linkedSyncEvery.
+// uxTick: batch 17a's minute loop (main.go): the panel check every panelCheckEvery, the linked-role sync every
+// linkedSyncEvery.
 func (b *Bot) uxTick() {
 	now := b.now()
 	b.ux.mu.Lock()
@@ -95,7 +99,16 @@ func (b *Bot) uxTick() {
 	if full {
 		b.ux.fullAt = now
 	}
+	panel := now.Sub(b.ux.panelAt) >= panelCheckEvery
+	if panel {
+		b.ux.panelAt = now
+	}
 	b.ux.mu.Unlock()
+	if panel {
+		ctx, cancel := b.ctx()
+		b.checkPanel(ctx)
+		cancel()
+	}
 	if due {
 		b.syncLinkedRoles(full)
 	}
