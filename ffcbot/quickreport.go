@@ -24,6 +24,7 @@ const (
 	pickEven   = "even"
 	pickDNF    = "dnf"
 	pickCounts = "counts"
+	pickCard   = "card" // /reports: open the card as a new private message (the list stays)
 )
 
 // winner: 1 = A won more, -1 = B won more, 0 = even; ok=false for no score (none, didn't finish).
@@ -104,7 +105,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		return
 	}
 	switch pick {
-	case pickWon, pickLost, pickEven, pickDNF, pickCounts:
+	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard:
 	default:
 		return
 	}
@@ -128,7 +129,16 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	if side == ClaimB {
 		mine, other = other, mine
 	}
-	if pick == pickCounts {
+	if pick == pickCard && m.TID == 0 {
+		text, comps := ResultPicker(m)
+		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
+			Data: &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
+		}); err != nil {
+			log.Printf("who-won card %d: %v", m.ID, err)
+		}
+		return
+	}
+	if pick == pickCounts || pick == pickCard { // a tournament set's card: the form at once
 		prev := mine
 		if _, ok := ParseClaim(prev); !ok {
 			prev = b.moddedSuggestion(m)

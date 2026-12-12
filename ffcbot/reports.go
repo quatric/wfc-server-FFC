@@ -67,13 +67,20 @@ func WaitingText(ms []*Match, links map[int64]string) string {
 
 // waitingLine: WaitingText for player id, linking the posts in guildID (else the main server's).
 func (b *Bot) waitingLine(ctx context.Context, guildID, id string) string {
+	mine, links := b.waitingMatches(ctx, guildID, id)
+	return WaitingText(mine, links)
+}
+
+// waitingMatches: the open matches waiting for player id, with links to their posts in guildID (else the main
+// server's).
+func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match, map[int64]string) {
 	if b.store == nil {
-		return "" // tests without a database
+		return nil, nil // tests without a database
 	}
 	open, err := b.store.OpenMatches(ctx)
 	if err != nil {
 		log.Printf("waiting reports: %v", err)
-		return ""
+		return nil, nil
 	}
 	var mine []*Match
 	links := map[int64]string{}
@@ -92,17 +99,44 @@ func (b *Bot) waitingLine(ctx context.Context, guildID, id string) string {
 			}
 		}
 	}
-	return WaitingText(mine, links)
+	return mine, links
 }
 
-// cmdReports: /reports, privately.
+// ReportButtons (batch 17a, owner): one "Report #n" button per waiting match (the first waitingShown), opening the
+// who-won card of that match directly, as a new private message so the list stays (quickreport.go pickCard).
+func ReportButtons(ms []*Match) []discordgo.MessageComponent {
+	var rows []discordgo.MessageComponent
+	var row []discordgo.MessageComponent
+	for k, m := range ms {
+		if k == waitingShown {
+			break
+		}
+		row = append(row, discordgo.Button{Label: fmt.Sprintf("Report #%d", m.ID), Style: discordgo.PrimaryButton,
+			CustomID: fmt.Sprintf("%sq:%d:%s", uxPrefix, m.ID, pickCard)})
+		if len(row) == 5 {
+			rows = append(rows, discordgo.ActionsRow{Components: row})
+			row = nil
+		}
+	}
+	if len(row) > 0 {
+		rows = append(rows, discordgo.ActionsRow{Components: row})
+	}
+	return rows
+}
+
+// cmdReports: /reports, privately, with a Report button per waiting match.
 func (b *Bot) cmdReports(i *discordgo.InteractionCreate) {
 	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	t := b.waitingLine(ctx, i.GuildID, i.Member.User.ID)
+	mine, links := b.waitingMatches(ctx, i.GuildID, i.Member.User.ID)
+	t := WaitingText(mine, links)
 	if t == "" {
 		t = "Nothing is waiting for your score right now."
 	}
-	b.editReply(i, t)
+	comps := ReportButtons(mine)
+	if comps == nil {
+		comps = []discordgo.MessageComponent{}
+	}
+	b.editReplyComps(i, t, comps)
 }

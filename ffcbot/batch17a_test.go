@@ -337,3 +337,21 @@ func TestQuickClaim(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// Item 10: /reports has a Report button per waiting match (at most waitingShown), opening the who-won card.
+func TestReportButtons(t *testing.T) {
+	var ms []*Match
+	for k := int64(1); k <= 12; k++ {
+		ms = append(ms, &Match{ID: k})
+	}
+	rows := ReportButtons(ms)
+	if len(rows) != 2 || len(rows[1].(discordgo.ActionsRow).Components) != 5 {
+		t.Fatal(rows)
+	}
+	if btn := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); btn.CustomID != "ux:q:1:card" || btn.Label != "Report #1" {
+		t.Fatal(btn)
+	}
+	if ReportButtons(nil) != nil {
+		t.Fatal("buttons without matches")
+	}
+}

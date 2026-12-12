@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // Batch 17a database tests (FFCBOT_TEST_PG, a THROWAWAY database: its tables are wiped).
@@ -77,6 +79,28 @@ func TestWhoWonFlowPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, member("111"), "rep:43:score"))
 	if out := sentText(fd.take()); !strings.Contains(out, `"type":9`) || strings.Contains(out, "ux:q:") {
+		t.Fatal(out)
+	}
+}
+
+// Item 10: /reports lists the waiting matches with a Report button each; the button opens the who-won card.
+func TestReportsButtonsPostgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	now := time.Now()
+	b17Match(t, s, 51, "111", "222", now.Add(-time.Hour))
+	b.onInteraction(b.s, slash(testMain, member("111"), "reports"))
+	if out := sentText(fd.take()); !strings.Contains(out, "ux:q:51:card") || !strings.Contains(out, "Report #51") {
+		t.Fatal(out)
+	}
+	// From the private list: the card is a NEW private message (the list stays).
+	fromList := button(testMain, member("111"), "ux:q:51:card")
+	fromList.Message = &discordgo.Message{Flags: discordgo.MessageFlagsEphemeral}
+	b.onInteraction(b.s, fromList)
+	if out := sentText(fd.take()); !strings.Contains(out, "ux:q:51:won") || !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("333"), "ux:q:51:card"))
+	if out := sentText(fd.take()); !strings.Contains(out, "isn't your match") {
 		t.Fatal(out)
 	}
 }
