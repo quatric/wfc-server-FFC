@@ -509,6 +509,26 @@ first, 12 named, the rest counted; a tournament match says its set is recomputed
 before Confirm, which runs the same checks again (own match, void window) and then does exactly what the command did
 before. A preview can be confirmed for 15 minutes.
 
+Set threads and the tournament role:
+- When a set opens, its pairing post (friend codes, deadline, **Ready**) goes into a new private thread of the
+  tournament channel, "Match 3 · <tournament>" (no player names: `/forget-me` can't rename threads), with only the
+  two players added and pinged (tournaments may ping in the server running them). "Play on" notes of the set go
+  there too. When the set is decided the post shows the result, a closing line (no pings) is posted and the thread
+  is archived; a correction or `/forget-me` that edits the post unarchives it for the edit; a reopened set gets its
+  thread back; when the tournament ends or is cancelled every set thread is archived. Mods with Manage Threads see
+  private threads. Fallbacks: no private threads -> a public thread; no threads at all, or no posting in them -> the
+  pairing post in the channel as before. Each reason goes to that server's mod log once per tournament, and the
+  bot tries threads again after 30 minutes (no restart needed once the permission is given).
+- Players hold a temporary role (`tournament_role`, default "In tournament"; not mentionable, not hoisted, created
+  under the bot's role) from the start until they drop, are forfeited, have no set left in a double elimination, or
+  the tournament ends or is cancelled. The bot only takes it from members it gave it to (`tournament_role_holders`);
+  `/forget-me` takes it too. No Manage Roles: skipped, one mod-log line per tournament.
+- Config (optional): `"tournament_role": "In tournament"` (`"off"` = no role), `"tournament_threads": true`.
+- Database (idempotent, on start): new tables `tournament_threads` (thread id, tournament, set, private, archived)
+  and `tournament_role_holders` (server, member, tournament); the role id is in meta `tournament_role:<guild>`.
+- Discord permissions in the tournament channel: Create Private Threads (else Create Public Threads), Send Messages
+  in Threads, Manage Threads (archiving); server-wide Manage Roles for the tournament role.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

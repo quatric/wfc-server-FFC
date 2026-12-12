@@ -14,6 +14,8 @@
   "leaderboard_inactive_days": 30,
   "integrity_summary": {"enabled": true},
   "watchdog_minutes": 5,
+  "tournament_role": "In tournament",
+  "tournament_threads": true,
   "guilds": [
     {
       "guild_id": "1579260158918533210",

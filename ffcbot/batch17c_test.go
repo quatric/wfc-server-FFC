@@ -330,3 +330,47 @@ func TestCorrectionEffect(t *testing.T) {
 		}
 	}
 }
+
+func TestBatch17cConfigAndStillIn(t *testing.T) {
+	var c Config
+	if c.TournamentRoleName() != DefaultTournamentRole || !c.ThreadsOn() || len(c.validateBatch17C()) != 0 {
+		t.Fatal("defaults")
+	}
+	off := false
+	c.TournamentRole, c.TournamentThreads = "OFF", &off
+	if c.TournamentRoleName() != "" || c.ThreadsOn() {
+		t.Fatal("off")
+	}
+	for _, bad := range []string{"@everyone", "FFC Level 3", ChampionRoleName, strings.Repeat("x", 101)} {
+		c.TournamentRole = bad
+		if len(c.validateBatch17C()) != 1 {
+			t.Fatal(bad)
+		}
+	}
+	c.TournamentRole = "Playing now"
+	if c.TournamentRoleName() != "Playing now" {
+		t.Fatal(c.TournamentRoleName())
+	}
+	ps := []TPlayer{{ID: "1"}, {ID: "2"}, {ID: "3"}, {ID: "4", Dropped: true}, {ID: tombstonePrefix + "x"}}
+	tr := &Tournament{State: TStateRunning, Format: FormatSwiss}
+	if got := StillIn(tr, ps, nil); len(got) != 3 || got["4"] {
+		t.Fatal(got)
+	}
+	tr.Format = FormatDoubleElim
+	ms := []*TMatch{{A: "1", B: "2", State: TMDone, Winner: "1"}, {A: "1", B: "3", State: TMPlayable}, {A: "2", B: "", State: TMWaiting},
+		{A: "3", B: "2", State: TMDone, NotNeeded: true}}
+	if got := StillIn(tr, ps, ms); len(got) != 3 || !got["1"] || !got["2"] || !got["3"] {
+		t.Fatal(got)
+	}
+	ms[2].State = TMDone // 2 lost in the losers bracket too
+	if got := StillIn(tr, ps, ms); len(got) != 2 || got["2"] {
+		t.Fatal(got)
+	}
+	tr.State = TStateFinished
+	if got := StillIn(tr, ps, ms); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if got := ThreadName(&Tournament{Name: strings.Repeat("Cup ", 40)}, &TMatch{Key: 2}); len([]rune(got)) != 100 || !strings.HasPrefix(got, "Match 3 · Cup") {
+		t.Fatal(got)
+	}
+}

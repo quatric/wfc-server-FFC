@@ -648,19 +648,20 @@ func (b *Bot) postPairings(ctx context.Context, t *Tournament, ms []*TMatch) {
 		hash := pairingHash(text, comps)
 		switch {
 		case m.MsgID == "" && m.State == TMPlayable:
-			msg, err := b.sendTo(ch, text, comps, []string{m.A, m.B})
+			msg, err := b.sendPairing(ctx, t, m, ch, text, comps) // batch 17c: in a set thread when possible (tournament_threads.go)
 			if err != nil {
 				log.Printf("pairing post %d/%d: %v", t.ID, m.Key, err)
 				continue
 			}
 			m.MsgChannel, m.MsgID, m.MsgHash, dirty = msg.ChannelID, msg.ID, hash, true
 		case m.MsgID != "" && m.MsgHash != hash:
-			if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text,
-				Components: &comps, AllowedMentions: noMentions()}); err != nil {
+			if err := b.editPairingPost(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text,
+				Components: &comps, AllowedMentions: noMentions()}, false); err != nil {
 				log.Printf("pairing edit %d/%d: %v", t.ID, m.Key, err)
 				continue
 			}
 			m.MsgHash, dirty = hash, true
+			b.syncThread(ctx, t, m) // batch 17c: archive the set thread once decided
 		}
 	}
 	if dirty {
@@ -687,6 +688,7 @@ func (b *Bot) codeMap(ctx context.Context) map[string]string {
 
 // renderTournament posts or edits the bracket message.
 func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
+	defer b.afterTournamentChange(ctx, t) // batch 17c: role, threads (tournament17c.go)
 	text := b.tournamentText(ctx, t)
 	if t.BracketMsg != "" {
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.BracketMsg, Channel: t.BracketChannel, Content: &text,
@@ -870,8 +872,9 @@ func (b *Bot) markChanged(refs []PostRef) {
 	for _, r := range refs {
 		text := "↩️ This pairing changed after a result correction; see the new pairing post."
 		empty := []discordgo.MessageComponent{}
-		_, _ = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: r.ID, Channel: r.Channel, Content: &text, Components: &empty,
-			AllowedMentions: noMentions()})
+		_ = b.editPairingPost(&discordgo.MessageEdit{ID: r.ID, Channel: r.Channel, Content: &text, Components: &empty,
+			AllowedMentions: noMentions()}, true) // batch 17c: an archived set thread is reopened for the edit
+		b.closeStaleThread(r.Channel)
 	}
 }
 
@@ -1186,7 +1189,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 		return
 	}
 	for _, n := range notes {
-		_, _ = b.sendTo(b.tChannel(t), n, nil, []string{set.A, set.B})
+		_, _ = b.sendTo(b.setChannel(ctx, t, set), n, nil, []string{set.A, set.B}) // batch 17c: the set's thread while open
 	}
 	if modNote != "" {
 		b.modQueueNote(ctx, t.GuildID, modNote)

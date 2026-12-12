@@ -380,7 +380,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"`/tournament join` when one is open, `/tournament leave` before it starts, `/tournament drop` to stop playing, `/tournament bracket` to see it.",
-			"Play your set as a normal friend battle and report it as usual; the first to the needed wins (best of 1, 3 or 5) takes the set. Press **Ready** on your pairing post. If the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set.",
+			"Play your set as a normal friend battle and report it as usual; the first to the needed wins (best of 1, 3 or 5) takes the set. Your pairing post is in a private thread with your opponent; press **Ready** there. If the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set.",
 			"Tournament matches never change your rating."}, "\n")
 	case HelpConnection:
 		return strings.Join([]string{"**Connection help**",
@@ -814,8 +814,8 @@ func (b *Bot) rerenderTournamentPosts(ctx context.Context, t *Tournament, id str
 			continue
 		}
 		text, comps := PairingText(t, m, codes), PairingButtons(t, m)
-		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text,
-			Components: &comps, AllowedMentions: noMentions()}); err != nil {
+		if err := b.editPairingPost(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text,
+			Components: &comps, AllowedMentions: noMentions()}, m.State == TMDone); err != nil { // batch 17c: archived set threads
 			log.Printf("pairing edit %d/%d: %v", t.ID, m.Key, err)
 			continue
 		}
@@ -842,7 +842,8 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, gs.ChampionRole)
 		}
 	}
-	b.dropLinkedRole(ctx, user) // batch 17a: linkedrole.go
+	b.dropLinkedRole(ctx, user)      // batch 17a: linkedrole.go
+	b.dropTournamentRoles(ctx, user) // batch 17c: tournament_threads.go
 	b.reloadGuilds(ctx)
 }
 

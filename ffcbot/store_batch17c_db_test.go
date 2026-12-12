@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -194,5 +198,232 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	}
 	if m, _ := s.Match(ctx, 21); m.Report.Outcome != sc(0, 2, 0) {
 		t.Fatal(m.Report.Outcome)
+	}
+}
+
+// routeDiscord17c: a fake Discord that records like fakeDiscord, answers a new id for every thread or message it
+// creates, and refuses (403) requests whose "METHOD path" contains one of fail's keys (privateFail: private threads).
+type routeDiscord17c struct {
+	*fakeDiscord
+	mu          sync.Mutex
+	next        int
+	fail        map[string]bool
+	privateFail bool
+}
+
+func (f *routeDiscord17c) RoundTrip(r *http.Request) (*http.Response, error) {
+	var body []byte
+	if r.Body != nil {
+		body, _ = io.ReadAll(r.Body)
+	}
+	f.fakeDiscord.mu.Lock()
+	f.fakeDiscord.calls = append(f.fakeDiscord.calls, discordCall{r.Method, r.URL.Path, string(body)})
+	f.fakeDiscord.mu.Unlock()
+	key := r.Method + " " + r.URL.Path
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	refuse := f.privateFail && strings.HasSuffix(r.URL.Path, "/threads") && strings.Contains(string(body), `"type":12`)
+	for k := range f.fail {
+		refuse = refuse || strings.Contains(key, k)
+	}
+	if refuse {
+		return &http.Response{StatusCode: 403, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"message":"Missing Permissions","code":50013}`)), Request: r}, nil
+	}
+	out := `{"id":"1","channel_id":"c"}`
+	switch {
+	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/threads"):
+		f.next++
+		out = fmt.Sprintf(`{"id":"th%d","type":12}`, f.next)
+	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/roles"):
+		out = `{"id":"role17","name":"In tournament"}`
+	case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/roles"):
+		out = `[{"id":"role17","name":"In tournament"}]`
+	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/messages"):
+		f.next++
+		ch := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v9/channels/"), "/messages")
+		out = fmt.Sprintf(`{"id":"m%d","channel_id":"%s"}`, f.next, ch)
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(out)), Request: r}, nil
+}
+
+// b17cBot: the database bot with a routing fake Discord and a tournament channel in the offshoot.
+func b17cBot(t *testing.T, fail ...string) (*Bot, *routeDiscord17c, *fakeServer, *Store) {
+	t.Helper()
+	b, _, fs, s := dbBot(t)
+	ctx := context.Background()
+	for _, tb := range []string{"tournament_role_holders"} {
+		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rd := &routeDiscord17c{fakeDiscord: &fakeDiscord{}, fail: map[string]bool{}}
+	for _, f := range fail {
+		rd.fail[f] = true
+	}
+	b.s.Client = &http.Client{Transport: rd}
+	b.noPace = true
+	cfg := *b.cfg()
+	cfg.Guilds = append([]GuildConfig(nil), cfg.Guilds...)
+	cfg.Guilds[1].TournamentChannel = "tch"
+	b.cfgp.Store(&cfg)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1001","name":"A","friend_code":"123456789012"}]}`)
+	return b, rd, fs, s
+}
+
+// b17Start: a 4-player double elimination started by an offshoot mod; returns the tournament.
+func b17Start(t *testing.T, b *Bot, rd *routeDiscord17c, s *Store, format string) *Tournament {
+	t.Helper()
+	ctx := context.Background()
+	omod := member("9", testModRole)
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", format), intOpt("best_of", 3))))
+	tr, err := s.ActiveTournament(ctx, testOff)
+	if err != nil || tr == nil {
+		t.Fatal(err, sent17(rd.take()))
+	}
+	for k, id := range []string{"1001", "1002", "1003", "1004"} {
+		_, _ = s.AddPlayer(ctx, tr.ID, id, 1100-float64(k))
+	}
+	rd.take()
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	tr, _ = s.Tournament(ctx, tr.ID)
+	if tr.State != TStateRunning {
+		t.Fatal(tr.State, sent17(rd.take()))
+	}
+	return tr
+}
+
+func countCalls(calls []discordCall, method, pathPart string) int {
+	n := 0
+	for _, c := range calls {
+		if c.Method == method && strings.Contains(c.Path, pathPart) {
+			n++
+		}
+	}
+	return n
+}
+
+// Batch 17c: each set gets a private thread with its two players; the result closes it; the "In tournament" role
+// follows who is still in.
+func TestTournamentThreadsAndRolePostgres(t *testing.T) {
+	b, rd, _, s := b17cBot(t)
+	ctx := context.Background()
+	tr := b17Start(t, b, rd, s, FormatDoubleElim)
+	calls := rd.take()
+	out := sent17(calls)
+	// Two playable sets in winners round 1: two private threads in the tournament channel, no player names in them.
+	if n := countCalls(calls, "POST", "/channels/tch/threads"); n != 2 {
+		t.Fatal(n, out)
+	}
+	if !strings.Contains(out, `"name":"Match 1 · Winter Cup"`) || !strings.Contains(out, `"type":12`) || !strings.Contains(out, `"invitable":false`) {
+		t.Fatal(out)
+	}
+	for _, p := range []string{"1001", "1002", "1003", "1004"} {
+		if countCalls(calls, "PUT", "/thread-members/"+p) != 1 || countCalls(calls, "PUT", "/members/"+p+"/roles/role17") != 1 {
+			t.Fatal(p, out)
+		}
+	}
+	if !strings.Contains(out, `"mentionable":false`) || !strings.Contains(out, `"name":"In tournament"`) {
+		t.Fatal(out)
+	}
+	ms, _ := s.TMatches(ctx, tr.ID)
+	th := ms[0].MsgChannel
+	if !strings.HasPrefix(th, "th") || countCalls(calls, "POST", "/channels/"+th+"/messages") != 1 {
+		t.Fatal(ms[0].MsgChannel, out)
+	}
+	// The pairing post pings only its two players, in the thread.
+	for _, c := range calls {
+		if c.Method == "POST" && c.Path == "/api/v9/channels/"+th+"/messages" &&
+			!(strings.Contains(c.Body, `"users":["`+ms[0].A+`","`+ms[0].B+`"]`) && strings.Contains(c.Body, "Ready")) {
+			t.Fatal(c.Body)
+		}
+	}
+	if countCalls(calls, "POST", "/channels/tch/messages") != 0 { // nothing new in the channel itself (the bracket post is edited)
+		t.Fatal(out)
+	}
+	// A result: the post is edited, a closing line (no pings) and the thread is archived. Nobody is out yet.
+	omod := member("9", testModRole)
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	calls = rd.take()
+	out = sent17(calls)
+	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "This thread is now closed") {
+		t.Fatal(out)
+	}
+	if countCalls(calls, "DELETE", "/roles/role17") != 0 {
+		t.Fatal("role taken from a player still in the losers bracket", out)
+	}
+	if got, ok, _ := s.TournamentThread(ctx, th); !ok || !got.Archived || got.Key != 0 {
+		t.Fatal(got, ok)
+	}
+	// An edit refused in the archived thread unarchives it, tries again and archives it again (a stale post).
+	rd.fail["PATCH /api/v9/channels/"+th+"/messages"] = true
+	b.markChanged([]PostRef{{Channel: th, ID: ms[0].MsgID}})
+	delete(rd.fail, "PATCH /api/v9/channels/"+th+"/messages")
+	calls = rd.take()
+	if countCalls(calls, "PATCH", "/channels/"+th+"/messages/") != 2 || !strings.Contains(sent17(calls), `"archived":false`) {
+		t.Fatal(sent17(calls))
+	}
+	if got, _, _ := s.TournamentThread(ctx, th); !got.Archived {
+		t.Fatal("not archived again")
+	}
+	// A forfeit takes the role from that player only.
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("forfeit", strOpt("player", "1004"))))
+	calls = rd.take()
+	if countCalls(calls, "DELETE", "/members/1004/roles/role17") != 1 || countCalls(calls, "DELETE", "/roles/role17") != 1 {
+		t.Fatal(sent17(calls))
+	}
+	held, _ := s.RoleHolders(ctx, testOff)
+	if len(held) != 3 || held["1004"] != 0 {
+		t.Fatal(held)
+	}
+	// Cancel: everyone loses the role, every thread is archived.
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	calls = rd.take()
+	if countCalls(calls, "DELETE", "/roles/role17") != 3 {
+		t.Fatal(sent17(calls))
+	}
+	ths, _ := s.TournamentThreads(ctx, tr.ID)
+	for _, th := range ths {
+		if !th.Archived {
+			t.Fatal("open thread after cancel", th)
+		}
+	}
+	if held, _ := s.RoleHolders(ctx, testOff); len(held) != 0 {
+		t.Fatal(held)
+	}
+}
+
+// Batch 17c: no private threads -> public ones; no threads at all -> the channel as before; each reason once in
+// the mod log; no role permission -> logged once, the tournament still runs.
+func TestTournamentThreadFallbacksPostgres(t *testing.T) {
+	b, rd, _, s := b17cBot(t, "POST /api/v9/channels/tch/threads", "POST /api/v9/guilds/off/roles")
+	tr := b17Start(t, b, rd, s, FormatSwiss)
+	calls := rd.take()
+	out := sent17(calls)
+	// The mod log (the offshoot's "offlog") gets the thread reason and the role reason, once each.
+	if countCalls(calls, "POST", "/channels/offlog/messages") != 3 || // and "started" strings.Count(out, "couldn't create a thread") != 1 ||
+		strings.Count(out, `couldn't create the \"In tournament\" role`) != 1 {
+		t.Fatal(out)
+	}
+	if countCalls(calls, "POST", "/channels/tch/messages") != 2 || countCalls(calls, "POST", "/threads") != 2 { // both pairings in the channel; threads tried once
+
+		t.Fatal(out)
+	}
+	ms, _ := s.TMatches(context.Background(), tr.ID)
+	if ms[0].MsgChannel != "tch" || ms[1].MsgChannel != "tch" {
+		t.Fatal(ms[0].MsgChannel, ms[1].MsgChannel)
+	}
+	// Private threads refused but public ones allowed.
+	b2, rd2, _, s2 := b17cBot(t)
+	rd2.privateFail = true
+	tr2 := b17Start(t, b2, rd2, s2, FormatSwiss)
+	calls = rd2.take()
+	out = sent17(calls)
+	if !strings.Contains(out, `"type":11`) || strings.Count(out, "couldn't create private threads") != 1 {
+		t.Fatal(out)
+	}
+	if ths, _ := s2.TournamentThreads(context.Background(), tr2.ID); len(ths) != 2 || ths[0].Private {
+		t.Fatal(ths)
 	}
 }
