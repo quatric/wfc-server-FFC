@@ -355,3 +355,39 @@ func TestReportButtons(t *testing.T) {
 		t.Fatal("buttons without matches")
 	}
 }
+
+// Item 8: themed level names, from the config or the defaults; the role name keeps the number unless too long.
+func TestLevelNames(t *testing.T) {
+	c := &Config{}
+	if c.LevelRoleName(3) != "Lv 3 · Bone Cleaner" || c.LevelRoleName(10) != "Lv 10 · Fossil Champion" || c.LevelLabel(1) != "Level 1 · Fossil Digger" {
+		t.Fatal(c.LevelRoleName(3), c.LevelRoleName(10))
+	}
+	for k, n := range DefaultLevelNames {
+		if roleNameProblem(n, maxLevelName) != "" || len([]rune(RankRoleName(k+1))) > maxLevelRoleName || !strings.HasPrefix(RankRoleName(k+1), "Lv ") {
+			t.Fatal(n)
+		}
+	}
+	if s := LevelRoleNameOf(10, strings.Repeat("x", 32)); s != "Lv 10 · "+strings.Repeat("x", 32) {
+		t.Fatal("the longest allowed name lost its number:", s)
+	}
+	if s := LevelRoleNameOf(10, strings.Repeat("x", 33)); s != strings.Repeat("x", 33) {
+		t.Fatal("too long, still numbered:", s)
+	}
+	names := make([]string, 10)
+	for k := range names {
+		names[k] = "Name " + string(rune('A'+k))
+	}
+	c.LevelNames = names
+	if errs := c.validateBatch17A(); len(errs) != 0 || c.LevelRoleName(2) != "Lv 2 · Name B" {
+		t.Fatal(errs, c.LevelRoleName(2))
+	}
+	c.LevelNames = names[:9]
+	if errs := c.validateBatch17A(); len(errs) != 1 {
+		t.Fatal(errs)
+	}
+	names[3], names[4] = "@everyone", "Name A"
+	c.LevelNames = names
+	if errs := c.validateBatch17A(); len(errs) != 2 {
+		t.Fatal(errs)
+	}
+}

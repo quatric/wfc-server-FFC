@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +103,31 @@ func TestReportsButtonsPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, member("333"), "ux:q:51:card"))
 	if out := sentText(fd.take()); !strings.Contains(out, "isn't your match") {
+		t.Fatal(out)
+	}
+}
+
+// Item 8: existing level roles are renamed in place by their stored id (members keep them), never re-created.
+func TestLevelRolesRenamedPostgres(t *testing.T) {
+	b, _, _, s := dbBot(t)
+	ctx := context.Background()
+	rd := &routeDiscord{routes: map[string]string{}, gone: map[string]bool{}}
+	b.s.Client = &http.Client{Transport: rd}
+	var roles []string
+	for r := 1; r <= MaxRank; r++ {
+		id := "r" + strconv.Itoa(r)
+		if err := s.SetRankRole(ctx, testMain, r, id); err != nil {
+			t.Fatal(err)
+		}
+		roles = append(roles, `{"id":"`+id+`","name":"FFC Level `+strconv.Itoa(r)+`","position":`+strconv.Itoa(r)+`}`)
+	}
+	rd.set("GET /guilds/main/roles", "["+strings.Join(roles, ",")+"]")
+	if _, err := b.ensureRankRoles(ctx, testMain); err != nil {
+		t.Fatal(err)
+	}
+	out := sentText(rd.take())
+	if !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r3 {"name":"Lv 3 · Bone Cleaner"}`) ||
+		!strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r10 {"name":"Lv 10 · Fossil Champion"}`) || strings.Contains(out, "POST /api/v9/guilds/main/roles") {
 		t.Fatal(out)
 	}
 }
