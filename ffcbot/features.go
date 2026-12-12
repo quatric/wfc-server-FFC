@@ -189,6 +189,7 @@ func IGNMap(ps []Profile) map[string]string {
 
 // modLog posts text (no pings) in a server's mod log channel, if it has one.
 func (b *Bot) modLog(ctx context.Context, guildID, text string) {
+	b.pokeDashboard() // batch 17c: a mod action may change the mod dashboard (mod_dashboard.go)
 	g := b.guild(guildID)
 	if g == nil || g.LogChannel == "" {
 		log.Printf("mod log (%s): %s", guildID, text)
@@ -397,7 +398,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel|export` (export: the bracket and results as JSON and CSV files, privately).",
 			"Match numbers, R-codes, profiles, sets, players and dates have pickers: start typing and choose from the list.",
 			"`/match set-score` and `/match void` show how ratings would change first; press **Confirm** to apply.",
-			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server) and `leaderboard_live` (a self-updating board). Every mod action goes to the mod log."}, "\n")
+			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server), `leaderboard_live` (a self-updating board), `lfb_channel` (the looking-for-battle board), `status_channel_name` (a \"🟢 N online\" channel name) and, main server, `mod_dashboard` (a self-updating list of disputes, tournament flags, R-codes and integrity alerts, each with a button). Every mod action goes to the mod log."}, "\n")
 	}
 	return ""
 }

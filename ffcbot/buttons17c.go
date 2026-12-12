@@ -16,5 +16,8 @@ func (b *Bot) onB17Button(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.onCorrectionButton(i, g, customID)
 	case strings.HasPrefix(rest, "sj:"), strings.HasPrefix(rest, "sl:"):
 		b.onSignupButton(i, g, rest)
+	case rest == "di" || strings.HasPrefix(rest, "dd:") || strings.HasPrefix(rest, "ds:") || strings.HasPrefix(rest, "dt:") || strings.HasPrefix(rest, "ta:") ||
+		strings.HasPrefix(rest, "dr:") || strings.HasPrefix(rest, "rr:"):
+		b.onDashboardButton(i, g, rest)
 	}
 }

@@ -65,7 +65,7 @@ database. No privileged gateway intents; it cannot read chat.
   its offshoots. (Older configs: with no `main`, the first `trusted` guild is the main server, or the only guild
   when there is one; a warning is logged.) Channel ids and the mod role may be left out of the file: a server admin
   (Manage Server) sets them with `/setup` (links, battle, leaderboard, mod queue, tournament and mod log channels, mod
-  role, weekly leaderboard scope; `post_rules` posts and pins the rules); they are stored in `guild_settings` and win over the file.
+  role, weekly leaderboard scope; `post_rules` posts and pins the rules; batch 17c: `mod_dashboard`); they are stored in `guild_settings` and win over the file.
 - Ratings, XP, levels and the battle record are combined across all servers (one per Discord account). Level roles
   are given in every approved server the player is in.
 - Battle reports: ALWAYS posted in the main server's battle channel, which is the only copy that pings the two
@@ -557,6 +557,23 @@ Discord event per tournament:
 Sign-up buttons: the bracket post (the tournament's announcement) has **Sign up** and **Withdraw** while sign-ups
 are open (only Withdraw during check-in); they do exactly what `/tournament join` and `/tournament leave` do (same
 checks, private answers) and go when the tournament starts. An old post's buttons never act on a newer tournament.
+
+Mod dashboard: `/setup mod_dashboard:#channel` (main server, Manage Server; keep the channel mods-only) keeps ONE
+message there that edits itself:
+- ⚖️ open disputes (oldest first, "⏰ over 48 h", "modded result"); ⏳ tournament sets waiting on the mods (deadline
+  passed, or tied at/past the needed wins); 🏟️ double no-shows (both of those: the main server's running
+  tournament; offshoot tournaments are run by their own mods); ♻️ pending restore R-codes (count of candidates
+  only: no typed name, no friend code); 🔎 the integrity flags of the last 7 days (counts; when the summary is on).
+  Ten lines per section, then "… and N more"; no pings.
+- One button per item (25 at most): **Settle #123** shows the mod-queue choices privately (the usual buttons);
+  **Set 3 · <tournament>** offers "<player> takes the set" (recorded as a 2–0 / 3–0 / 1–0 set-result; only the
+  pressing mod's buttons work); **R-12** shows that review with its candidates and "Resolve onto <id>" for those
+  that can be picked, which opens the usual confirm prompt; **Integrity details** shows the week's summary.
+  Main-server mods only (set buttons: that server's tournament mods); a mod's own matches stay refused.
+- Debounced: every mod action (anything posted to the mod log) and every new dispute ask for a refresh 10 s later
+  (one for all requests in between); a refresh every 5 minutes picks up new R-codes and deadlines. The message is
+  edited only when what it shows changed; a deleted one is posted again. Meta `dashboard_channel:<guild>`,
+  `dashboard_msg:<guild>`; no schema change.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

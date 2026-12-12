@@ -846,38 +846,39 @@ func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	if !ok {
 		return
 	}
+	b.editReply(i, b.applySetResult(ctx, g, i.Member.User.ID, t, ms, n, aw, bw))
+}
+
+// applySetResult: set-result's checks and change for set n (#n) of the running tournament t by mod; returns the
+// answer for the mod. Caller holds b.mu. (Batch 17c: shared with the mod dashboard's buttons, mod_dashboard.go.)
+func (b *Bot) applySetResult(ctx context.Context, g *GuildConfig, mod string, t *Tournament, ms []*TMatch, n, aw, bw int) string {
 	if n < 1 || n > len(ms) {
-		b.editReply(i, "There's no match #"+strconv.Itoa(n)+".")
-		return
+		return "There's no match #" + strconv.Itoa(n) + "."
 	}
 	m := ms[n-1]
-	if PlayedIn(i.Member.User.ID, m.A, m.B) {
-		b.editReply(i, OwnMatchText)
-		return
+	if PlayedIn(mod, m.A, m.B) {
+		return OwnMatchText
 	}
 	if m.State == TMWaiting || m.A == ByeID || m.B == ByeID || m.NotNeeded {
-		b.editReply(i, "Match #"+strconv.Itoa(n)+" isn't playable (its players aren't known yet, or it's a bye).")
-		return
+		return "Match #" + strconv.Itoa(n) + " isn't playable (its players aren't known yet, or it's a bye)."
 	}
 	if !ValidSetScore(t.BestOf, aw, bw) {
-		b.editReply(i, fmt.Sprintf("That isn't a best of %d result: the winner needs exactly %d wins and the other player fewer.", t.BestOf, Need(t.BestOf)))
-		return
+		return fmt.Sprintf("That isn't a best of %d result: the winner needs exactly %d wins and the other player fewer.", t.BestOf, Need(t.BestOf))
 	}
 	if m.State == TMDone {
 		hs := b.setsWithSessions(ctx, t.ID)
 		ok, blockers := CanRollback(ms, m.Key, t.Format == FormatSwiss, func(k int) bool { return hs[k] })
 		if !ok {
-			b.editReply(i, "Later sets already depend on this one and were played: "+keyList(blockers)+". Correct those first (newest first).")
-			return
+			return "Later sets already depend on this one and were played: " + keyList(blockers) + ". Correct those first (newest first)."
 		}
 		b.markChanged(Rollback(ms, m.Key))
 	}
-	SetResult(m, aw, bw, "mod:"+i.Member.User.ID)
+	SetResult(m, aw, bw, "mod:"+mod)
 	_ = b.store.SaveTMatches(ctx, t.ID, ms)
-	log.Printf("tournament %d: mod %s set match %d to %d-%d", t.ID, i.Member.User.ID, n, aw, bw)
+	log.Printf("tournament %d: mod %s set match %d to %d-%d", t.ID, mod, n, aw, bw)
 	b.advance(ctx, t)
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("🏟️ %s set **%s** match %d: %s %d–%d %s.", mention(i.Member.User.ID), escapeName(t.Name), n, mention(m.A), aw, bw, mention(m.B)))
-	b.editReply(i, fmt.Sprintf("Match #%d set: %s %d–%d %s.", n, mention(m.A), aw, bw, mention(m.B)))
+	b.modLog(ctx, g.GuildID, fmt.Sprintf("🏟️ %s set **%s** match %d: %s %d–%d %s.", mention(mod), escapeName(t.Name), n, mention(m.A), aw, bw, mention(m.B)))
+	return fmt.Sprintf("Match #%d set: %s %d–%d %s.", n, mention(m.A), aw, bw, mention(m.B))
 }
 
 // keyList: "#3, #5".

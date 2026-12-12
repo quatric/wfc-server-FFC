@@ -54,6 +54,7 @@ type Bot struct {
 	cool cooldowns // batch 16: per-user cooldowns on public answers (cooldown.go)
 	ux   uxState   // batch 17a: player UX (ux.go)
 	b17  social17b // batch 17b: social features (hooks17b.go)
+	dash dashState // batch 17c: the mod dashboard (mod_dashboard.go)
 }
 
 type nameEntry struct {
@@ -135,6 +136,7 @@ var commands = []*discordgo.ApplicationCommand{
 			statusChannelOption, // batch 14: status.go
 			panelOption,         // batch 17a: panel.go
 			liveBoardOption,     // batch 17a: livelb.go
+			modDashboardOption,  // batch 17c: mod_dashboard.go
 		}},
 }
 
@@ -1245,6 +1247,7 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 		}
 		_ = b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: gid, Kind: "modq", ChannelID: msg.ChannelID, MessageID: msg.ID})
 	}
+	b.pokeDashboard() // batch 17c: mod_dashboard.go
 }
 
 func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {

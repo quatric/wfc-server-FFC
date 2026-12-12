@@ -574,3 +574,140 @@ func TestSignupButtonsPostgres(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Batch 17c: the mod dashboard: one message, edited only when something changed; every item opens its action
+// privately for main-server mods.
+func TestModDashboardPostgres(t *testing.T) {
+	b, rd, fs, s := b17cBot(t)
+	ctx := context.Background()
+	cfg := *b.cfg()
+	cfg.Guilds = append([]GuildConfig(nil), cfg.Guilds...)
+	cfg.Guilds[0].TournamentChannel = "mtch"
+	b.cfgp.Store(&cfg)
+	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, `{"reviews":[{"ref":"R-12","id":12,"ingame_name":"Nate","friend_code":"123456789012",
+		"created_at":"2026-12-11T20:00:00Z","candidates":[{"throwaway_profile_id":900001,"profile_created_at":"2026-12-01T10:00:00Z"},
+		{"throwaway_profile_id":900002,"has_played":true,"profile_created_at":"2026-12-02T10:00:00Z"}]}]}`)
+	// A disputed match and a double no-show in a main-server tournament.
+	m := &Match{ID: 31, A: "1001", B: "1002", APID: 1, BPID: 2, MType: 3, StartedAt: time.Now().Add(-3 * time.Hour), EndedAt: time.Now().Add(-2 * time.Hour), DurationS: 600}
+	_, _ = s.InsertMatch(ctx, m)
+	m.Report = Report{EndedAt: m.EndedAt, State: StateDisputed, ClaimA: sc(2, 0, 0), ClaimB: sc(0, 2, 0), DisputedAt: time.Now().Add(-time.Hour)}
+	_ = s.SaveReport(ctx, m)
+	tr := b17Tournament(t, b, s, testMain, "1001", "1002", "1003", "1004")
+	tr.State, tr.Round, tr.SwissRounds = TStateRunning, 1, 2
+	_ = s.SaveTournament(ctx, tr)
+	ps, _ := s.Players(ctx, tr.ID)
+	_ = s.SavePlayers(ctx, tr.ID, SeedPlayers(ps, "elo", nil))
+	ps, _ = s.Players(ctx, tr.ID)
+	ms := SwissRoundMatches(nil, ps, 1)
+	ms[1].NoShowFlagged, ms[1].PlayableAt = true, time.Now()
+	_ = s.SaveTMatches(ctx, tr.ID, ms)
+	// /setup mod_dashboard: main server only.
+	admin := &discordgo.Member{User: &discordgo.User{ID: "5"}, Permissions: discordgo.PermissionAdministrator}
+	chOpt := &discordgo.ApplicationCommandInteractionDataOption{Name: "mod_dashboard", Type: discordgo.ApplicationCommandOptionChannel, Value: "dash"}
+	b.onInteraction(b.s, slash(testOff, admin, "setup", chOpt))
+	if out := sent17(rd.take()); !strings.Contains(out, "only for the main FFC server") {
+		t.Fatal(out)
+	}
+	b.dashboardTick() // reads the (empty) channel: loaded
+	rd.take()
+	b.onInteraction(b.s, slash(testMain, admin, "setup", chOpt))
+	for k := 0; k < 200; k++ { // the first post runs in the background
+		rd.fakeDiscord.mu.Lock()
+		done := strings.Contains(sentText(rd.fakeDiscord.calls), "POST /api/v9/channels/dash/messages")
+		rd.fakeDiscord.mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	b.dash.run.Lock() // the background refresh holds it until it has saved the message id
+	b.dash.run.Unlock()
+	calls := rd.take()
+	out := sent17(calls)
+	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "Mod dashboard: <#dash>") ||
+		!strings.Contains(out, "**⚖️ Open disputes (1)**") || !strings.Contains(out, "`#31` <@1001> vs <@1002>") ||
+		!strings.Contains(out, "**🏟️ Double no-shows (1)**") || !strings.Contains(out, "**♻️ Restore R-codes (1)**") ||
+		!strings.Contains(out, "**R-12** · 2 candidates") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) {
+		t.Fatal(out)
+	}
+	if strings.Contains(out, "123456") || strings.Contains(out, "Nate") {
+		t.Fatal("friend code or typed name on the dashboard", out)
+	}
+	ids := customIDs(calls)
+	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12"}
+	if strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatal(ids)
+	}
+	// Nothing changed: no edit.
+	b.refreshDashboard()
+	if calls := rd.take(); len(calls) != 0 && countCalls(calls, "PATCH", "/channels/dash/") != 0 {
+		t.Fatal(sent17(calls))
+	}
+	// Non-mods are refused; a mod gets the mod-queue choices privately.
+	b.onInteraction(b.s, button(testMain, member("1003"), "x17:dd:31"))
+	if out := sent17(rd.take()); !strings.Contains(out, "Only mods") {
+		t.Fatal(out)
+	}
+	mod := member(testMod, testModRole)
+	b.onInteraction(b.s, button(testMain, mod, "x17:dd:31"))
+	calls = rd.take()
+	ids = customIDs(calls)
+	if len(ids) != 3 || ids[0] != "x17:ds:31:a" || !strings.Contains(sent17(calls), `"flags":64`) {
+		t.Fatal(sent17(calls))
+	}
+	b.onInteraction(b.s, button(testMain, mod, ids[1]))
+	calls = rd.take()
+	if out := sent17(calls); !strings.Contains(out, "✅ Settled by <@"+testMod+">") || !strings.Contains(out, "settled the dispute of match `#31`") {
+		t.Fatal(out)
+	}
+	if m, _ := s.Match(ctx, 31); m.Report.State != StateFinal || m.Report.Outcome != sc(0, 2, 0) {
+		t.Fatal(m.Report.State, m.Report.Outcome)
+	}
+	// The no-show set: who takes it, only the pressing mod's button, then decided.
+	b.onInteraction(b.s, button(testMain, mod, fmt.Sprintf("x17:dt:%d:1", tr.ID)))
+	calls = rd.take()
+	ids = customIDs(calls)
+	if len(ids) != 2 || ids[0] != fmt.Sprintf("x17:ta:%d:1:a:%s", tr.ID, testMod) || !strings.Contains(sent17(calls), "recorded as 2–0") {
+		t.Fatal(ids, sent17(calls))
+	}
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), ids[1]))
+	if out := sent17(rd.take()); !strings.Contains(out, "That button isn't yours.") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, mod, ids[1]))
+	out = sent17(rd.take())
+	if !strings.Contains(out, "Match #2 set:") {
+		t.Fatal(out)
+	}
+	if ms, _ := s.TMatches(ctx, tr.ID); ms[1].State != TMDone || ms[1].Winner != ms[1].B || ms[1].BWins != 2 {
+		t.Fatalf("%+v", ms[1])
+	}
+	// The R-code: its candidates that can be picked, then the usual confirm prompt.
+	b.onInteraction(b.s, button(testMain, mod, "x17:dr:12"))
+	calls = rd.take()
+	if ids := customIDs(calls); len(ids) != 1 || ids[0] != "x17:rr:12:900001" {
+		t.Fatal(sent17(calls))
+	}
+	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:900001"))
+	calls = rd.take()
+	if ids := customIDs(calls); len(ids) != 1 || ids[0] != "rrv:resolve:12:900001:"+testMod || !strings.Contains(sent17(calls), RestoreConfirmText) {
+		t.Fatal(sent17(calls))
+	}
+	// The set decision went to the mod log, which asked for a debounced refresh; run it now: an edit, not a new post.
+	b.refreshDashboard()
+	calls = rd.take()
+	if countCalls(calls, "PATCH", "/channels/dash/messages/") != 1 || countCalls(calls, "POST", "/channels/dash/messages") != 0 ||
+		!strings.Contains(sent17(calls), "**🏟️ Double no-shows (0)**") {
+		t.Fatal(sent17(calls))
+	}
+	b.dash.mu.Lock()
+	pending := b.dash.timer != nil
+	if b.dash.timer != nil {
+		b.dash.timer.Stop()
+		b.dash.timer = nil
+	}
+	b.dash.mu.Unlock()
+	if !pending {
+		t.Fatal("no debounced refresh was asked for")
+	}
+}

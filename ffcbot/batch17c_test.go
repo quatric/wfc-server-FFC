@@ -485,3 +485,46 @@ func TestEventStatusAndText(t *testing.T) {
 		t.Fatal("start")
 	}
 }
+
+func TestDashboardTexts(t *testing.T) {
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	var d DashData
+	d.Now = now
+	if got := DashboardText(d); !strings.Contains(got, "**⚖️ Open disputes (0)**\nNone.") || strings.Contains(got, "Integrity") || len(DashboardButtons(d)) != 0 {
+		t.Fatal(got)
+	}
+	for k := 0; k < 30; k++ {
+		d.Disputes = append(d.Disputes, &Match{ID: int64(100 + k), A: "1", B: "2", Report: Report{State: StateDisputed, DisputedAt: now.Add(-time.Duration(k) * 6 * time.Hour)}})
+	}
+	d.Disputes[1].Report.DisputedBy = "1"
+	tr := &Tournament{ID: 4, Name: "Cup"}
+	d.Sets = DashSets(tr, []*TMatch{{Key: 0, State: TMPlayable, Flagged: true, A: "1", B: "2"}, {Key: 1, State: TMPlayable, NoShowFlagged: true},
+		{Key: 2, State: TMPlayable, TieFlagged: true, AWins: 2, BWins: 2, A: "1", B: "2"}, {Key: 3, State: TMDone, Flagged: true}})
+	if len(d.Sets) != 3 || d.Sets[0].Why != "deadline passed" || d.Sets[1].Kind != "noshow" || d.Sets[2].Why != "tied 2–2" {
+		t.Fatal(d.Sets)
+	}
+	d.ReviewsErr = true
+	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
+	text := DashboardText(d)
+	for _, want := range []string{"**⚖️ Open disputes (30)**", "… and 20 more", "· ⏰ over 48 h", "**⏳ Tournament sets waiting on mods (2)**",
+		"**Cup** match 3 · <@1> vs <@2> · tied 2–2", "**🏟️ Double no-shows (1)**", "The game server didn't answer", "2 busy pairs · 1 report burst"} {
+		if !strings.Contains(text, want) {
+			t.Fatal(want, "\n", text)
+		}
+	}
+	if !strings.Contains(text, "`#101` <@1> vs <@2> · disputed <t:1797084000:R> · modded result") || strings.Contains(text, "`#110`") {
+		t.Fatal(text)
+	}
+	rows := DashboardButtons(d)
+	n := 0
+	for _, r := range rows {
+		n += len(r.(discordgo.ActionsRow).Components)
+	}
+	if len(rows) != 5 || n != 25 {
+		t.Fatal(len(rows), n)
+	}
+	d.Integrity = &IntegrityReport{Sessions: 1}
+	if !strings.Contains(DashboardText(d), "Nothing flagged in 1 match.") {
+		t.Fatal(DashboardText(d))
+	}
+}
