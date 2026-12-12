@@ -16,6 +16,7 @@
   "watchdog_minutes": 5,
   "tournament_role": "In tournament",
   "tournament_threads": true,
+  "tournament_events": true,
   "guilds": [
     {
       "guild_id": "1579260158918533210",

@@ -447,3 +447,78 @@ func TestTournamentThreadFallbacksPostgres(t *testing.T) {
 		t.Fatal(ths)
 	}
 }
+
+// Batch 17c: /tournament-admin create makes a Discord event; it goes live at the start and ends with the
+// tournament; cancelling before the start cancels it; without the permission: no event, one mod-log line.
+func TestTournamentEventPostgres(t *testing.T) {
+	b, rd, _, s := b17cBot(t)
+	ctx := context.Background()
+	omod := member("9", testModRole)
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss),
+		intOpt("best_of", 3), strOpt("starts_at", "tomorrow 8pm"))))
+	calls := rd.take()
+	out := sent17(calls)
+	if countCalls(calls, "POST", "/guilds/off/scheduled-events") != 1 || !strings.Contains(out, `"entity_type":3`) ||
+		!strings.Contains(out, `"location":"FFC online / Discord"`) || !strings.Contains(out, `"privacy_level":2`) ||
+		!strings.Contains(out, `"channel_id":null`) || !strings.Contains(out, "Discord event made for <t:") || !strings.Contains(out, "Starts <t:") ||
+		!strings.Contains(out, "Stage: Sign-ups → Rounds → Final standings") {
+		t.Fatal(out)
+	}
+	tr, _ := s.ActiveTournament(ctx, testOff)
+	e, _ := s.TournamentEvent(ctx, tr.ID)
+	loc := nyLoc17(t)
+	if e.EventID != "1" || e.StartsAt.In(loc).Hour() != 20 || e.Status != 1 {
+		t.Fatalf("%+v", e)
+	}
+	// A join changes nothing the event shows: no edit.
+	for k, id := range []string{"1001", "1002", "1003", "1004"} {
+		_, _ = s.AddPlayer(ctx, tr.ID, id, 1100-float64(k))
+	}
+	b.renderTournament(ctx, tr)
+	if n := countCalls(rd.take(), "PATCH", "/scheduled-events/"); n != 0 {
+		t.Fatal(n)
+	}
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	calls = rd.take()
+	if countCalls(calls, "PATCH", "/guilds/off/scheduled-events/1") != 1 || !strings.Contains(sent17(calls), `"status":2`) ||
+		!strings.Contains(sent17(calls), "Stage: Sign-ups → Round 1 of 2 → Final standings") {
+		t.Fatal(sent17(calls))
+	}
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	calls = rd.take()
+	if !strings.Contains(sent17(calls), `"status":3`) { // live: ended, not cancelled
+		t.Fatal(sent17(calls))
+	}
+	if e, _ := s.TournamentEvent(ctx, tr.ID); e.Status != 3 {
+		t.Fatalf("%+v", e)
+	}
+	// Cancelled before the start: the event is cancelled.
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Spring Cup"), strOpt("format", FormatSwiss),
+		intOpt("best_of", 1), strOpt("signup_deadline", "in 2 hours"))))
+	rd.take()
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	if out := sent17(rd.take()); !strings.Contains(out, `"status":4`) {
+		t.Fatal(out)
+	}
+	// No start time: no event, and the reply says why.
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Open Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 1))))
+	calls = rd.take()
+	if countCalls(calls, "POST", "/scheduled-events") != 0 || !strings.Contains(sent17(calls), "give `starts_at`") {
+		t.Fatal(sent17(calls))
+	}
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	rd.take()
+	// No permission: no event, one mod-log line.
+	rd.fail["POST /api/v9/guilds/off/scheduled-events"] = true
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Late Cup"), strOpt("format", FormatSwiss),
+		intOpt("best_of", 1), strOpt("starts_at", "in 3 hours"))))
+	out = sent17(rd.take())
+	if strings.Count(out, "no Discord event was made (Missing Permissions (50013))") != 1 || !strings.Contains(out, "may not make events here") {
+		t.Fatal(out)
+	}
+	late, _ := s.ActiveTournament(ctx, testOff)
+	b.renderTournament(ctx, late)
+	if n := countCalls(rd.take(), "POST", "/scheduled-events"); n != 0 {
+		t.Fatal("tried again", n)
+	}
+}

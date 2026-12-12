@@ -45,6 +45,7 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "best_of", Description: "Battles per set", Required: true, Choices: []*discordgo.ApplicationCommandOptionChoice{
 					{Name: "Best of 1", Value: 1}, {Name: "Best of 3", Value: 3}, {Name: "Best of 5", Value: 5}}},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "signup_deadline", Description: "When sign-ups close: pick one, or type e.g. 2026-12-20 18:00 (Eastern)", Autocomplete: true},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "starts_at", Description: "When it starts, for the Discord event (default: the sign-up deadline)", Autocomplete: true}, // batch 17c
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "round_hours", Description: "Hours to play each set (0 = no deadline)", MinValue: ptrF(0), MaxValue: 720},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "swiss_rounds", Description: "Swiss rounds (default: enough for a clear winner)", MinValue: ptrF(1), MaxValue: 15},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "seeding", Description: "Seeding", Choices: []*discordgo.ApplicationCommandOptionChoice{
@@ -155,6 +156,15 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		}
 		t.SignupDeadline = dl
 	}
+	var startsAt time.Time // batch 17c: the Discord event's start (tournament_event.go)
+	if raw := optString(opts, "starts_at"); raw != "" {
+		at, ok := ParseWhen(raw, b.now(), b.zone())
+		if !ok || !at.After(b.now()) {
+			b.editReply(i, "The start must be a future time: pick one from the list, or type e.g. `2026-12-20 18:00` or `saturday 2pm` (Eastern).")
+			return
+		}
+		startsAt = at
+	}
 	if g.TournamentChannel == "" && g.BattleChannel == "" {
 		b.editReply(i, "Set a tournament channel first with /setup.")
 		return
@@ -173,13 +183,20 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		return
 	}
 	log.Printf("tournament %d created in %s by %s", t.ID, g.GuildID, i.Member.User.ID)
+	if !startsAt.IsZero() {
+		_ = b.store.SaveTournamentEvent(ctx, TEvent{TID: t.ID, StartsAt: startsAt})
+	}
 	b.renderTournament(ctx, t)
 	dl := ""
 	if !t.SignupDeadline.IsZero() {
 		dl = " Sign-ups close " + WhenConfirm(t.SignupDeadline) + "."
 	}
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("🏟️ %s created the tournament **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
-	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/tournament-admin start`.", escapeName(t.Name), dl))
+	if !startsAt.IsZero() {
+		dl += " Starts " + WhenConfirm(startsAt) + "."
+	}
+	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/tournament-admin start`.%s", escapeName(t.Name), dl,
+		b.eventLine(ctx, t)))
 }
 
 func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {

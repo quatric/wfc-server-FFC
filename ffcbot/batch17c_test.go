@@ -461,3 +461,27 @@ func TestTournamentExport(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestEventStatusAndText(t *testing.T) {
+	S, A, C, X := discordgo.GuildScheduledEventStatusScheduled, discordgo.GuildScheduledEventStatusActive,
+		discordgo.GuildScheduledEventStatusCompleted, discordgo.GuildScheduledEventStatusCanceled
+	for _, c := range []struct {
+		state    string
+		cur, out discordgo.GuildScheduledEventStatus
+	}{{TStateSignup, S, S}, {TStateCheckIn, S, S}, {TStateRunning, S, A}, {TStateFinished, A, C}, {TStateCancelled, S, X}, {TStateCancelled, A, C}} {
+		if got := EventStatusFor(c.state, c.cur); got != c.out {
+			t.Fatal(c, got)
+		}
+	}
+	tr := &Tournament{Name: "Cup", Format: FormatDoubleElim, BestOf: 3, State: TStateSignup}
+	d := EventDescription(tr, nil, "tch")
+	if !strings.Contains(d, "double elimination · best of 3") || !strings.Contains(d, "Sign up in <#tch>") || !strings.Contains(d, "Stage: Sign-ups → Rounds → Finals") ||
+		strings.Contains(d, "**") {
+		t.Fatal(d)
+	}
+	dl := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	tr.SignupDeadline = dl
+	if !EventStart(tr, TEvent{}).Equal(dl) || !EventStart(tr, TEvent{StartsAt: dl.Add(time.Hour)}).Equal(dl.Add(time.Hour)) {
+		t.Fatal("start")
+	}
+}

@@ -5,12 +5,14 @@ import (
 )
 
 // afterTournamentChange: batch 17c follow-ups of every tournament change (renderTournament runs after each one):
-// the temporary role follows who is still in, and set threads are closed once the tournament is over.
+// the temporary role follows who is still in, the Discord event follows the stage, and set threads are closed once
+// the tournament is over.
 func (b *Bot) afterTournamentChange(ctx context.Context, t *Tournament) {
 	if b.store == nil {
 		return
 	}
 	b.syncTournamentRole(ctx, t)
+	b.syncTournamentEvent(ctx, t)
 	if t.State == TStateFinished || t.State == TStateCancelled {
 		b.closeTournamentThreads(ctx, t)
 	}

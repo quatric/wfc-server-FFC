@@ -1,0 +1,174 @@
+package main
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Discord scheduled event per tournament (batch 17c, owner-approved). /tournament-admin create also creates a server
+// event (external, location "FFC online / Discord", start = the tournament's start: the new `starts_at` option, else
+// the sign-up deadline), so members can press Interested and Discord sends its own reminders (the bot never DMs).
+// It follows the tournament: the description shows the stage, the event goes live when the tournament starts and
+// ends when it finishes; a cancelled tournament cancels it (or ends it, once live). No start time, or a start less
+// than a minute away: no event (the reply says so). The bot needs Manage Events (Create Events); without it the
+// event is skipped and the mod log gets one line per tournament. An event deleted by hand is not made again.
+// Config `tournament_events` (default on).
+
+// EventLocation: where the event is (external events need a location).
+const EventLocation = "FFC online / Discord"
+
+// eventLength: the event's planned end after its start (Discord needs an end for external events; ending the
+// tournament ends the event, whatever the time).
+const eventLength = 3 * time.Hour
+
+// TEvent is a tournament_events row.
+type TEvent struct {
+	TID      int64
+	StartsAt time.Time // zero = none given
+	EventID  string    // "" = none (not made, refused, or deleted by hand: Gone)
+	Hash     string    // what the event shows now
+	Status   int       // the event's status as last set (discordgo.GuildScheduledEventStatus)
+	Gone     bool      // deleted by hand or refused for good: don't make it again
+}
+
+// EventStart: when tournament t starts for the event (zero = unknown).
+func EventStart(t *Tournament, e TEvent) time.Time {
+	if !e.StartsAt.IsZero() {
+		return e.StartsAt
+	}
+	return t.SignupDeadline
+}
+
+// EventStatusFor: the status the event should have for the tournament state, given the current one (Discord allows
+// scheduled -> active -> completed and scheduled -> canceled only).
+func EventStatusFor(state string, cur discordgo.GuildScheduledEventStatus) discordgo.GuildScheduledEventStatus {
+	switch state {
+	case TStateRunning:
+		return discordgo.GuildScheduledEventStatusActive
+	case TStateFinished:
+		return discordgo.GuildScheduledEventStatusCompleted
+	case TStateCancelled:
+		if cur == discordgo.GuildScheduledEventStatusActive {
+			return discordgo.GuildScheduledEventStatusCompleted
+		}
+		return discordgo.GuildScheduledEventStatusCanceled
+	}
+	return discordgo.GuildScheduledEventStatusScheduled
+}
+
+// EventDescription: the event's text (plain: event descriptions show markdown poorly).
+func EventDescription(t *Tournament, ms []*TMatch, channel string) string {
+	lines := []string{fmt.Sprintf("FFC tournament · %s · best of %d · tournament matches don't change ratings.", FormatLabel(t.Format), t.BestOf)}
+	if t.State == TStateSignup {
+		where := "the tournament channel"
+		if channel != "" {
+			where = "<#" + channel + ">"
+		}
+		lines = append(lines, "Sign up in "+where+" with the Sign up button, or /tournament join (link your game first with /link).")
+	}
+	lines = append(lines, strings.NewReplacer("**", "", "📍 ", "Stage: ").Replace(ProgressLine(t, ms)))
+	return truncRunes(strings.Join(lines, "\n"), 1000)
+}
+
+func eventHash(parts ...string) string {
+	h := sha1.Sum([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(h[:8])
+}
+
+func isNotFound(err error) bool {
+	var re *discordgo.RESTError
+	return errors.As(err, &re) && re.Response != nil && re.Response.StatusCode == http.StatusNotFound
+}
+
+// syncTournamentEvent creates, edits or closes tournament t's event so it matches the tournament.
+func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
+	if !b.cfg().EventsOn() {
+		return
+	}
+	e, err := b.store.TournamentEvent(ctx, t.ID)
+	if err != nil || e.Gone {
+		return
+	}
+	ms, _ := b.store.TMatches(ctx, t.ID)
+	name := truncRunes(t.Name, 100)
+	desc := EventDescription(t, ms, b.tChannel(t))
+	start := EventStart(t, e)
+	if e.EventID == "" {
+		// Only a tournament that is still ahead gets an event.
+		if t.State != TStateSignup && t.State != TStateCheckIn || start.IsZero() || !start.After(b.now().Add(time.Minute)) {
+			return
+		}
+		end := start.Add(eventLength)
+		ev, err := b.s.GuildScheduledEventCreate(t.GuildID, &discordgo.GuildScheduledEventParams{Name: name, Description: desc,
+			ScheduledStartTime: &start, ScheduledEndTime: &end, PrivacyLevel: discordgo.GuildScheduledEventPrivacyLevelGuildOnly,
+			EntityType: discordgo.GuildScheduledEventEntityTypeExternal, EntityMetadata: &discordgo.GuildScheduledEventEntityMetadata{Location: EventLocation}})
+		if err != nil {
+			e.Gone = true
+			_ = b.store.SaveTournamentEvent(ctx, e)
+			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:event", t.ID), fmt.Sprintf("📅 **%s**: no Discord event was made (%s). Give the bot **Manage Events** (Create Events) to get one for the next tournament.",
+				escapeName(t.Name), discordReason(err)))
+			return
+		}
+		e.EventID, e.Status, e.Hash = ev.ID, int(discordgo.GuildScheduledEventStatusScheduled), eventHash(name, desc, start.String())
+		_ = b.store.SaveTournamentEvent(ctx, e)
+		return
+	}
+	cur := discordgo.GuildScheduledEventStatus(e.Status)
+	if cur == discordgo.GuildScheduledEventStatusCompleted || cur == discordgo.GuildScheduledEventStatusCanceled {
+		return
+	}
+	want := EventStatusFor(t.State, cur)
+	hash := eventHash(name, desc, start.String())
+	if want == cur && hash == e.Hash {
+		return
+	}
+	// Finishing straight from scheduled (the start edit failed earlier): go live first.
+	if cur == discordgo.GuildScheduledEventStatusScheduled && want == discordgo.GuildScheduledEventStatusCompleted {
+		if _, err := b.s.GuildScheduledEventEdit(t.GuildID, e.EventID, &discordgo.GuildScheduledEventParams{Status: discordgo.GuildScheduledEventStatusActive}); err == nil {
+			cur = discordgo.GuildScheduledEventStatusActive
+		}
+	}
+	p := &discordgo.GuildScheduledEventParams{Name: name, Description: desc}
+	if want != cur {
+		p.Status = want
+	}
+	_, err = b.s.GuildScheduledEventEdit(t.GuildID, e.EventID, p)
+	switch {
+	case isNotFound(err):
+		e.EventID, e.Gone = "", true // deleted by hand: leave it
+	case err != nil:
+		log.Printf("tournament %d event: %v", t.ID, err) // tried again at the next change
+		return
+	default:
+		e.Status, e.Hash = int(want), hash
+	}
+	_ = b.store.SaveTournamentEvent(ctx, e)
+}
+
+// EventLine: the /tournament-admin create reply's line about the event.
+func (b *Bot) eventLine(ctx context.Context, t *Tournament) string {
+	if !b.cfg().EventsOn() {
+		return ""
+	}
+	e, err := b.store.TournamentEvent(ctx, t.ID)
+	switch {
+	case err != nil:
+		return ""
+	case e.EventID != "":
+		return fmt.Sprintf("\n📅 Discord event made for %s: members can press **Interested** for Discord's reminders.", WhenConfirm(EventStart(t, e)))
+	case e.Gone:
+		return "\n📅 No Discord event: the bot may not make events here (see the mod log)."
+	case EventStart(t, e).IsZero():
+		return "\n📅 No Discord event: give `starts_at` (or a sign-up deadline) to get one."
+	}
+	return "\n📅 No Discord event: the start is too close."
+}

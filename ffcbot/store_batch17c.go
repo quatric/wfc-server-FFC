@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS tournament_role_holders (
 	guild_id text NOT NULL, discord_id text NOT NULL, tournament_id bigint NOT NULL,
 	PRIMARY KEY (guild_id, discord_id)
 );
+-- The Discord scheduled event of a tournament (and its start time, the create option starts_at).
+CREATE TABLE IF NOT EXISTS tournament_events (
+	tournament_id bigint PRIMARY KEY REFERENCES tournaments(id) ON DELETE CASCADE,
+	starts_at timestamptz, event_id text NOT NULL DEFAULT '', hash text NOT NULL DEFAULT '', status int NOT NULL DEFAULT 0,
+	gone boolean NOT NULL DEFAULT false
+);
 `
 
 // RecentMatches: the sessions started since `since` (skipped ones left out), newest first, at most limit (the
@@ -135,4 +141,27 @@ func (s *Store) RoleHeldBy(ctx context.Context, id string) ([]string, error) {
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+// TournamentEvent: tournament tid's event row (an empty one when there is none).
+func (s *Store) TournamentEvent(ctx context.Context, tid int64) (TEvent, error) {
+	e := TEvent{TID: tid}
+	var st *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT starts_at, event_id, hash, status, gone FROM tournament_events WHERE tournament_id = $1`, tid).
+		Scan(&st, &e.EventID, &e.Hash, &e.Status, &e.Gone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, nil
+	}
+	if st != nil {
+		e.StartsAt = *st
+	}
+	return e, err
+}
+
+// SaveTournamentEvent writes tournament e.TID's event row.
+func (s *Store) SaveTournamentEvent(ctx context.Context, e TEvent) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO tournament_events (tournament_id, starts_at, event_id, hash, status, gone) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (tournament_id) DO UPDATE SET starts_at = EXCLUDED.starts_at, event_id = EXCLUDED.event_id, hash = EXCLUDED.hash,
+		status = EXCLUDED.status, gone = EXCLUDED.gone`, e.TID, nullTime(e.StartsAt), e.EventID, e.Hash, e.Status, e.Gone)
+	return err
 }

@@ -86,7 +86,8 @@ database. No privileged gateway intents; it cannot read chat.
   offshoot. Pairings and the bracket stay in that server's tournament channel; the set itself is decided by the normal
   battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
   server's mod queue like any other. The tournament's own mods can still `/tournament-admin set-result` and `forfeit`.
-- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
+- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`
+  (batch 17c: `[starts_at]`, the Discord event's start; both dates are pickers):
   format `double_elimination`, `swiss` or `round_robin` (batch 14, below); best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
   no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
   (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
@@ -539,6 +540,19 @@ Progress line and export:
   and checked-in, every set with both players, score, winner, forfeit and who decided it, and the standings for
   Swiss / round robin) and `<name>-<id>.csv` (one row per set). Players appear as Discord id plus the name shown in
   that server; byes and unneeded bracket resets are left out; names can't start a spreadsheet formula.
+
+Discord event per tournament:
+- `/tournament-admin create … [starts_at]` (new option, same pickers and free text as the deadline) also makes a
+  server event: external, location "FFC online / Discord", guild-only, start = `starts_at`, else the sign-up
+  deadline, planned end 3 hours later. Members press **Interested** and Discord sends its own reminders (the bot
+  still never DMs). Its description shows the format and the stage line; it is edited only when that changes, goes
+  live when the tournament starts, ends when it finishes; a cancel cancels it (or ends it, once live). No start
+  time, or one less than a minute away: no event, and the create reply says so. An event deleted by hand is left
+  alone.
+- Needs **Manage Events** (shown as Create Events / Manage Events). Without it: no event, the reply says so and
+  the mod log gets one line per tournament.
+- Config (optional): `"tournament_events": true`. Database (idempotent): new table `tournament_events`
+  (tournament, starts_at, event id, what it shows, status).
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
