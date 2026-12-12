@@ -356,7 +356,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	switch topic {
 	case HelpLinking:
 		return strings.Join([]string{"**Linking your game**",
-			"`/link <friend code>` (any channel, or **Link my game** on the pinned panel) shows your code back: check it and press **Confirm**. You get a one-time friend code: add it to your friend roster in the game, then go online (the Wi-Fi menu). Your profile is linked within a minute; the code works for 15 minutes.",
+			"`/link <friend code>` (any channel, or **Link my game** on the Get started panel) shows your code back: check it and press **Confirm**. You get a one-time friend code: add it to your friend roster in the game, then go online (the Wi-Fi menu). Your profile is linked within a minute; the code works for 15 minutes.",
 			"`/code` shows your friend codes so others can add you. `/unlink` removes a profile. You can link more than one profile."}, "\n")
 	case HelpBattles:
 		return strings.Join([]string{"**Battles and reports**",
@@ -428,7 +428,7 @@ func (b *Bot) postRules(g *GuildConfig) string {
 			continue
 		}
 		seen[ch] = true
-		msg, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{
+		msg, err := b.postMessage(ch, &discordgo.MessageSend{
 			Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(HelpText(g), 4000)}}, AllowedMentions: noMentions()})
 		if err != nil {
 			out = append(out, "couldn't post in <#"+ch+">")

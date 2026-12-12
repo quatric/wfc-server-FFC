@@ -51,10 +51,11 @@ type Bot struct {
 
 	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
 
-	cool cooldowns // batch 16: per-user cooldowns on public answers (cooldown.go)
-	ux   uxState   // batch 17a: player UX (ux.go)
-	b17  social17b // batch 17b: social features (hooks17b.go)
-	dash dashState // batch 17c: the mod dashboard (mod_dashboard.go)
+	cool   cooldowns   // batch 16: per-user cooldowns on public answers (cooldown.go)
+	ux     uxState     // batch 17a: player UX (ux.go)
+	b17    social17b   // batch 17b: social features (hooks17b.go)
+	dash   dashState   // batch 17c: the mod dashboard (mod_dashboard.go)
+	sticky stickyState // batch 19: the panel and boards stay at the bottom (sticky.go)
 }
 
 type nameEntry struct {
@@ -245,6 +246,8 @@ func (b *Bot) defer_(i *discordgo.InteractionCreate, ephemeral bool) {
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource, Data: &discordgo.InteractionResponseData{Flags: flags},
 	}); err != nil {
 		log.Printf("defer: %v", err)
+	} else if !ephemeral {
+		b.stickyPosted(i.ChannelID) // batch 19: a public answer in the channel (sticky.go)
 	}
 }
 
@@ -1245,7 +1248,7 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 		if g == nil || have[gid] {
 			continue
 		}
-		msg, err := b.s.ChannelMessageSendComplex(g.ModQueueChannel, &discordgo.MessageSend{
+		msg, err := b.postMessage(g.ModQueueChannel, &discordgo.MessageSend{
 			Content: ModQueueText(m), Components: ModQueueButtons(m, b.displayName(gid, m.A), b.displayName(gid, m.B)),
 			AllowedMentions: noMentions(),
 		})
@@ -1476,7 +1479,7 @@ func (b *Bot) weekly() {
 		if err != nil {
 			continue
 		}
-		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions(),
+		if _, err := b.postMessage(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions(),
 			Embeds: b.weeklyEmbeds17b(ctx, g)}); err != nil { // batch 17b: weekly highlights (highlights.go)
 			log.Printf("weekly post in %s: %v", g.GuildID, err)
 			continue
@@ -1533,7 +1536,7 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 			continue
 		}
 		text := fmt.Sprintf("✅ %s linked in-game name **%s**", mention(r.DiscordID), escapeName(p.Name))
-		if _, err := b.s.ChannelMessageSendComplex(g.LinksChannel, &discordgo.MessageSend{
+		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
 		}); err != nil {
 			log.Printf("link announce: %v", err)
@@ -1964,7 +1967,7 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 		for _, r := range TopSeason(rs, 10) {
 			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
 		}
-		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{
+		if _, err := b.postMessage(g.LeaderboardChannel, &discordgo.MessageSend{
 			Content: SeasonEndText(pend.Season, rs, names), AllowedMentions: noMentions(),
 		}); err != nil {
 			log.Printf("season post in %s: %v (retried)", g.GuildID, err)

@@ -289,7 +289,7 @@ func (b *Bot) refreshDashboard() {
 			return
 		}
 	}
-	msg, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
+	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("mod dashboard post: %v", err)
 		return

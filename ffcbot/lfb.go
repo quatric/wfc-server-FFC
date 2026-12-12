@@ -13,11 +13,12 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// "Looking for battle" board (batch 17b, owner). `/setup lfb_channel:#x` posts ONE message there (pinned when the bot
-// may) with the buttons **I want to battle**, **Stop looking** and, in servers that ping, **🔔 Battle pings**. The
-// message lists everyone looking right now (every server's players: the list is global, the names are this
-// server's), with the friend code of the linked profile they picked and how long they have been waiting (a Discord
-// relative time, which counts up by itself), and "N online" from the status poll (status.go).
+// "Looking for battle" board (batch 17b, owner). `/setup lfb_channel:#x` posts ONE message there (batch 19: not pinned;
+// it is kept the channel's last message, sticky.go) with the buttons **I want to battle**, **Stop looking** and, in
+// servers that ping, **🔔 Battle pings**. The message lists everyone looking right now (every server's players: the list
+// is global, the names are this server's), with the friend code of the linked profile they picked and how long they
+// have been waiting (a Discord relative time, which counts up by itself), and "N online" from the status poll
+// (status.go).
 //   - An entry lasts LFBFor (30 minutes), or ends sooner with **Stop looking** or when a battle of that player is
 //     recorded (pollBattles; a connect-and-drop under 2 minutes doesn't count).
 //   - The message is edited in place, at most once per lfbDebounce and only when its text changes; a deleted board
@@ -157,38 +158,56 @@ func (b *Bot) lfbRefresh() {
 	defer st.refreshMu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
-	es, err := b.store.LFBEntries(ctx, b.now())
+	es, online, err := b.lfbState(ctx)
 	if err != nil {
 		log.Printf("lfb entries: %v", err)
 		return
 	}
+	for _, g := range b.guildList() {
+		ch, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID)
+		if ch == "" {
+			continue
+		}
+		g := g
+		b.lfbPublish(ctx, &g, ch, b.lfbText(&g, es, online), b.cfg().LFBPings(&g))
+	}
+}
+
+// lfbState: everyone looking now and the online count (-1: the game server isn't answering).
+func (b *Bot) lfbState(ctx context.Context) ([]LFBEntry, int, error) {
+	es, err := b.store.LFBEntries(ctx, b.now())
+	if err != nil {
+		return nil, 0, err
+	}
+	st := &b.b17
 	st.mu.Lock()
 	online := st.online
 	if !st.onlineOK {
 		online = -1
 	}
 	st.mu.Unlock()
-	for _, g := range b.guildList() {
-		ch, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID)
-		if ch == "" {
-			continue
-		}
-		names := map[string]string{}
-		for k, e := range es {
-			if k < lfbMaxShown {
-				names[e.DiscordID] = b.displayName(g.GuildID, e.DiscordID)
-			}
-		}
-		g := g
-		b.lfbPublish(ctx, &g, ch, LFBBoardText(es, names, online), b.cfg().LFBPings(&g))
-	}
+	return es, online, nil
 }
 
-// lfbPublish edits the server's board (or posts and pins it when there is none or it was deleted). Caller holds
-// refreshMu.
+// lfbText: g's board text (the names as shown in that server).
+func (b *Bot) lfbText(g *GuildConfig, es []LFBEntry, online int) string {
+	names := map[string]string{}
+	for k, e := range es {
+		if k < lfbMaxShown {
+			names[e.DiscordID] = b.displayName(g.GuildID, e.DiscordID)
+		}
+	}
+	return LFBBoardText(es, names, online)
+}
+
+// lfbKey: what lfbPublish compares to skip an edit that changes nothing.
+func lfbKey(text string, pings bool) string { return text + "\x00" + strconv.FormatBool(pings) }
+
+// lfbPublish edits the server's board (or posts it when there is none or it was deleted; batch 19: not pinned, it
+// stays the channel's last message, sticky.go). Caller holds refreshMu.
 func (b *Bot) lfbPublish(ctx context.Context, g *GuildConfig, ch, text string, pings bool) {
 	st := &b.b17
-	key := text + "\x00" + strconv.FormatBool(pings)
+	key := lfbKey(text, pings)
 	msgID, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID)
 	st.mu.Lock()
 	if st.shown == nil {
@@ -219,9 +238,6 @@ func (b *Bot) lfbPublish(ctx context.Context, g *GuildConfig, ch, text string, p
 	if err != nil {
 		log.Printf("lfb board post in %s: %v", g.GuildID, err)
 		return
-	}
-	if err := b.s.ChannelMessagePin(ch, msg.ID); err != nil {
-		log.Printf("lfb board pin in %s: %v (pin it by hand)", g.GuildID, err)
 	}
 	_ = b.store.SetMeta(ctx, "lfb_msg:"+g.GuildID, msg.ID)
 	st.mu.Lock()
@@ -326,7 +342,7 @@ func (b *Bot) lfbPing(ctx context.Context, user string) {
 		if role == "" {
 			continue // the role doesn't exist (anymore): no ping
 		}
-		if _, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{Content: LFBPingText(b.displayName(g.GuildID, user), role),
+		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingText(b.displayName(g.GuildID, user), role),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Roles: []string{role}}}); err != nil {
 			log.Printf("lfb ping in %s: %v", g.GuildID, err)
 			continue

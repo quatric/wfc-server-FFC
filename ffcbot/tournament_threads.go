@@ -101,6 +101,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 		th, err = b.s.ThreadStartComplex(ch, &discordgo.ThreadStart{Name: name, AutoArchiveDuration: threadArchiveMinutes,
 			Type: discordgo.ChannelTypeGuildPublicThread})
 		if err == nil {
+			b.stickyPosted(ch) // batch 19: a public thread leaves a "started a thread" line in the channel (sticky.go)
 			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("🧵 **%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
 				escapeName(t.Name), discordReason(perr), ch))
 		}

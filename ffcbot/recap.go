@@ -213,7 +213,7 @@ func (b *Bot) seasonRecapPosts(ctx context.Context) {
 		for _, l := range lines {
 			names[l.ID] = b.displayName(g.GuildID, l.ID)
 		}
-		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, RecapMessage(pend.Season, lines, names)); err != nil {
+		if _, err := b.postMessage(g.LeaderboardChannel, RecapMessage(pend.Season, lines, names)); err != nil {
 			log.Printf("season recap in %s: %v (retried)", g.GuildID, err)
 			missing++
 			continue

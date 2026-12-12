@@ -206,7 +206,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		}
 		return
 	}
-	msg, err := b.s.ChannelMessageSendComplex(i.ChannelID, &discordgo.MessageSend{
+	msg, err := b.postMessage(i.ChannelID, &discordgo.MessageSend{
 		Content: RestoreCheckPublicText(ref, playerID, st), AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{playerID}}})
 	if err != nil {
 		log.Printf("restore check post: %v", err)

@@ -10,11 +10,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// The "Get started" panel (batch 17a, owner): `/setup panel:#channel` (main-server admins) posts ONE message there,
-// pinned when the bot may, with four buttons: Link my game (the friend-code form, then the /link flow), My friend
-// code, Connection help, How it works. Every answer is ephemeral. The channel and message id are kept in meta
-// (panel_channel:<guild>, panel_msg:<guild>); the minute loop checks every panelCheckEvery that the message still
-// exists and posts (and pins) it again when it was deleted.
+// The "Get started" panel (batch 17a, owner): `/setup panel:#channel` (main-server admins) posts ONE message there
+// (batch 19: not pinned; it is kept the channel's last message, sticky.go) with four buttons: Link my game (the
+// friend-code form, then the /link flow), My friend code, Connection help, How it works. Every answer is ephemeral. The
+// channel and message id are kept in meta (panel_channel:<guild>, panel_msg:<guild>); the minute loop checks every
+// panelCheckEvery that the message still exists and posts it again when it was deleted.
 
 const (
 	metaPanelChannel = "panel_channel:"
@@ -23,7 +23,7 @@ const (
 )
 
 var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "panel",
-	Description: "Main server: post the pinned \"Get started\" panel here", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "Main server: post the \"Get started\" panel here", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
 // PanelMessage: the panel post (an embed, buttons, no pings).
 func PanelMessage() *discordgo.MessageSend {
@@ -107,7 +107,7 @@ func (b *Bot) setupPanel(g *GuildConfig, ch string) string {
 	return ""
 }
 
-// postPanel posts (and pins) the panel in ch and stores its id. Returns a problem text, "" when it was posted.
+// postPanel posts the panel in ch and stores its id. Returns a problem text, "" when it was posted.
 func (b *Bot) postPanel(ctx context.Context, guildID, ch string) string {
 	msg, err := b.s.ChannelMessageSendComplex(ch, PanelMessage())
 	if err != nil {
@@ -116,9 +116,6 @@ func (b *Bot) postPanel(ctx context.Context, guildID, ch string) string {
 	}
 	if err := b.uxKV().SetMeta(ctx, metaPanelMsg+guildID, msg.ID); err != nil {
 		log.Printf("panel id: %v", err)
-	}
-	if err := b.s.ChannelMessagePin(ch, msg.ID); err != nil {
-		log.Printf("panel pin in %s: %v", guildID, err)
 	}
 	return ""
 }

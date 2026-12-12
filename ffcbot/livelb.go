@@ -92,7 +92,7 @@ func (b *Bot) liveOneLocked(ctx context.Context, g GuildConfig, force bool) {
 			return
 		}
 	}
-	msg, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{Content: shown, Components: comps, AllowedMentions: noMentions()})
+	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: shown, Components: comps, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("live leaderboard post in %s: %v", g.GuildID, err)
 		return

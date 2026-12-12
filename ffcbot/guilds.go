@@ -362,7 +362,7 @@ func (b *Bot) sendTo(channel, text string, comps []discordgo.MessageComponent, u
 	if len(users) > 0 {
 		am = &discordgo.MessageAllowedMentions{Users: users}
 	}
-	return b.s.ChannelMessageSendComplex(channel, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: am})
+	return b.postMessage(channel, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: am})
 }
 
 // reloadConfig (SIGHUP): re-reads the config file without a restart. The server list (allowlist, main server,

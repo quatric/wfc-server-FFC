@@ -123,7 +123,7 @@ func TestLFBBoardPostgres(t *testing.T) {
 	rd.set("POST /api/v9/guilds/"+testMain+"/roles", 200, `{"id":"pingrole","name":"Battle pings"}`)
 	b.lfbSetOnline(7, true)
 
-	// /setup lfb_channel in the main server: board posted and pinned, the ping role created (not mentionable).
+	// /setup lfb_channel in the main server: board posted (batch 19: not pinned), the ping role created (not mentionable).
 	b.onInteraction(b.s, slash(testMain, admin("9"), "setup", chanOpt("lfb_channel", "lfbch")))
 	calls := rd.take()
 	noDMs(t, calls)
@@ -131,8 +131,8 @@ func TestLFBBoardPostgres(t *testing.T) {
 		!strings.Contains(p[0].Body, "Nobody is looking") || !strings.Contains(p[0].Body, "lfb:ping") {
 		t.Fatal(sentText(calls))
 	}
-	if len(callsTo(calls, "PUT", "/channels/lfbch/pins/1")) != 1 {
-		t.Fatal("not pinned", sentText(calls))
+	if len(callsTo(calls, "PUT", "/channels/lfbch/pins/1")) != 0 {
+		t.Fatal("pinned", sentText(calls))
 	}
 	if c := callsTo(calls, "POST", "/guilds/"+testMain+"/roles"); len(c) != 1 || !strings.Contains(c[0].Body, `"mentionable":false`) {
 		t.Fatal(sentText(calls))

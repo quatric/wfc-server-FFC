@@ -268,7 +268,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		}
 	}
 	// The panel and the live leaderboard were posted like /setup does; the status embed and the dashboard follow.
-	if countCalls(calls, "POST", "/channels/"+links.ID+"/messages") != 1 || countCalls(calls, "PUT", "/channels/"+links.ID+"/pins/") != 1 {
+	if countCalls(calls, "POST", "/channels/"+links.ID+"/messages") != 1 || countCalls(calls, "PUT", "/channels/"+links.ID+"/pins/") != 0 {
 		t.Fatal("panel", sentText(calls))
 	}
 	if countCalls(calls, "POST", "/channels/"+lb.ID+"/messages") != 1 {

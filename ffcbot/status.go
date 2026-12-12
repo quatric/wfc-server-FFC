@@ -198,7 +198,7 @@ func (b *Bot) publishStatus(ctx context.Context, e *discordgo.MessageEmbed) {
 		}
 		msgID = "" // deleted: post a new one
 	}
-	msg, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{Embeds: embeds, AllowedMentions: noMentions()})
+	msg, err := b.postMessage(ch, &discordgo.MessageSend{Embeds: embeds, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("status embed post: %v", err)
 		return

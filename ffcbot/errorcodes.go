@@ -228,5 +228,7 @@ func (b *Bot) replyPublic(i *discordgo.InteractionCreate, text string) {
 		Data: &discordgo.InteractionResponseData{Content: text, AllowedMentions: noMentions()},
 	}); err != nil {
 		log.Printf("public reply: %v", err)
+	} else {
+		b.stickyPosted(i.ChannelID) // batch 19: sticky.go
 	}
 }

@@ -1,0 +1,302 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Sticky messages (batch 19, owner: "Why not just keep those messages at the bottom always"). The Get-started panel
+// (panel.go) and every server's looking-for-battle board (lfb.go) stay the LAST message of their channel:
+//   - Every channel post of the bot goes through postMessage (and the public interaction answers through replyPublic
+//     and defer_), which calls stickyPosted. A post in a channel that holds a sticky message marks that channel.
+//   - stickyDue (every stickyPollEvery, main.go) moves a marked channel's sticky messages once no other bot post came
+//     there for stickyQuiet, and at most once per stickyEvery per channel (the last move's time is a meta row,
+//     sticky_moved:<channel>, so a restart keeps the limit). A move posts a fresh copy (the board renders the current
+//     list, the panel is the same message), stores the new id, THEN deletes the old copy: a failed delete leaves a
+//     duplicate rather than nothing, and the old id is kept in sticky_old:<channel> to be deleted at the next move.
+//   - Before moving, GET channel's last_message_id says whether the sticky message is already last (then nothing
+//     happens). On start the bot does that check once for every sticky channel, which also catches a member's
+//     message below it (members can only post there if an admin changed the channel's overwrites; their messages
+//     aren't seen otherwise: no gateway message events, no privileged intents).
+//   - Neither message is pinned any more (deleting the bot's own old copy needs no Manage Messages); a pin made
+//     earlier goes away with the old copy. The re-posted board never pings (allowed_mentions empty); the role ping
+//     is only the separate "is looking" post, which is itself one of the posts that move the board.
+
+const (
+	stickyQuiet     = 60 * time.Second // no other bot post in the channel for this long before the move
+	stickyEvery     = 60 * time.Second // at most one move per channel in this time
+	stickyPollEvery = 5 * time.Second  // how often stickyDue looks at the marked channels (main.go)
+	metaStickyMoved = "sticky_moved:"  // + channel id: unix time of the last move
+	metaStickyOld   = "sticky_old:"    // + channel id: old copies whose delete failed (comma-separated ids)
+)
+
+// stickyState: the channels waiting for a move (in memory; the start-up check covers a restart).
+type stickyState struct {
+	mu      sync.Mutex
+	dirty   map[string]time.Time // channel -> time of the last bot post there
+	started bool                 // the start-up check ran
+	runMu   sync.Mutex           // one stickyLoop at a time
+}
+
+// stickyRef: one sticky message.
+type stickyRef struct {
+	board   bool // the looking-for-battle board (false: the Get-started panel)
+	guildID string
+	channel string
+	msgID   string
+}
+
+// postMessage posts a message in a channel (every bot post goes through here, except the sticky messages
+// themselves); a channel that holds a sticky message is marked for a move.
+func (b *Bot) postMessage(ch string, m *discordgo.MessageSend) (*discordgo.Message, error) {
+	msg, err := b.s.ChannelMessageSendComplex(ch, m)
+	if err == nil {
+		b.stickyPosted(ch)
+	}
+	return msg, err
+}
+
+// stickyRefs: every sticky message the meta table knows (main server's panel; every server's board). ch != "":
+// only those in that channel.
+func (b *Bot) stickyRefs(ctx context.Context, ch string) []stickyRef {
+	var out []stickyRef
+	if kv, main := b.uxKV(), b.mainGuild(); kv != nil && main != nil {
+		if c, _ := kv.Meta(ctx, metaPanelChannel+main.GuildID); c != "" && (ch == "" || c == ch) {
+			id, _ := kv.Meta(ctx, metaPanelMsg+main.GuildID)
+			out = append(out, stickyRef{guildID: main.GuildID, channel: c, msgID: id})
+		}
+	}
+	if b.store != nil {
+		for _, g := range b.guildList() {
+			if c, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID); c != "" && (ch == "" || c == ch) {
+				id, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID)
+				out = append(out, stickyRef{board: true, guildID: g.GuildID, channel: c, msgID: id})
+			}
+		}
+	}
+	return out
+}
+
+// stickyPosted: the bot posted in ch; a sticky message there is moved after stickyQuiet without another post.
+func (b *Bot) stickyPosted(ch string) {
+	if ch == "" {
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	if len(b.stickyRefs(ctx, ch)) == 0 {
+		return
+	}
+	b.stickyMark(ch, b.now())
+}
+
+func (b *Bot) stickyMark(ch string, at time.Time) {
+	b.sticky.mu.Lock()
+	defer b.sticky.mu.Unlock()
+	if b.sticky.dirty == nil {
+		b.sticky.dirty = map[string]time.Time{}
+	}
+	b.sticky.dirty[ch] = at
+}
+
+// stickyLoop (every stickyPollEvery, main.go): the start-up check once, then the due moves.
+func (b *Bot) stickyLoop() {
+	b.sticky.mu.Lock()
+	first := !b.sticky.started
+	b.sticky.started = true
+	b.sticky.mu.Unlock()
+	if first {
+		b.stickyStartup()
+	}
+	b.stickyDue()
+}
+
+// stickyStartup: every channel with a sticky message is checked once (moved when it isn't the last message).
+func (b *Bot) stickyStartup() {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	for _, r := range b.stickyRefs(ctx, "") {
+		if r.msgID != "" {
+			b.stickyMark(r.channel, time.Time{}) // due now (the stickyEvery limit still applies)
+		}
+	}
+}
+
+// stickyDue moves the sticky messages of every marked channel that is due.
+func (b *Bot) stickyDue() {
+	b.sticky.runMu.Lock()
+	defer b.sticky.runMu.Unlock()
+	b.sticky.mu.Lock()
+	marked := map[string]time.Time{}
+	for ch, at := range b.sticky.dirty {
+		marked[ch] = at
+	}
+	b.sticky.mu.Unlock()
+	if len(marked) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	now := b.now()
+	for ch, at := range marked {
+		if now.Sub(at) < stickyQuiet {
+			continue
+		}
+		if last := b.stickyMovedAt(ctx, ch); !last.IsZero() && now.Sub(last) < stickyEvery {
+			continue
+		}
+		b.sticky.mu.Lock()
+		if b.sticky.dirty[ch] != at {
+			b.sticky.mu.Unlock()
+			continue // another post came meanwhile: wait again
+		}
+		delete(b.sticky.dirty, ch)
+		b.sticky.mu.Unlock()
+		b.stickyMove(ctx, ch, now)
+	}
+}
+
+// stickyMovedAt: the time of ch's last move (meta), zero when none.
+func (b *Bot) stickyMovedAt(ctx context.Context, ch string) time.Time {
+	kv := b.uxKV()
+	if kv == nil {
+		return time.Time{}
+	}
+	v, _ := kv.Meta(ctx, metaStickyMoved+ch)
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
+}
+
+// stickyMove: ch's sticky messages are posted again at the bottom unless one of them is already the last message.
+func (b *Bot) stickyMove(ctx context.Context, ch string, now time.Time) {
+	var refs []stickyRef
+	for _, r := range b.stickyRefs(ctx, ch) {
+		if r.msgID != "" {
+			refs = append(refs, r)
+		}
+	}
+	if len(refs) == 0 {
+		return
+	}
+	c, err := b.s.Channel(ch)
+	if err != nil {
+		log.Printf("sticky: channel %s: %v (checked again at the next post or start)", ch, err)
+		return
+	}
+	for _, r := range refs {
+		if c.LastMessageID == r.msgID {
+			return // already at the bottom
+		}
+	}
+	if kv := b.uxKV(); kv != nil {
+		_ = kv.SetMeta(ctx, metaStickyMoved+ch, strconv.FormatInt(now.Unix(), 10))
+	}
+	for _, r := range refs {
+		if r.board {
+			b.moveBoard(ctx, r)
+		} else {
+			b.movePanel(ctx, r)
+		}
+	}
+}
+
+// stickyDelete deletes an old copy; a failure (other than "already gone") is remembered and retried at the next move
+// in that channel. Earlier failures are retried first.
+func (b *Bot) stickyDelete(ctx context.Context, ch, old string) {
+	kv := b.uxKV()
+	var pending []string
+	if kv != nil {
+		if v, _ := kv.Meta(ctx, metaStickyOld+ch); v != "" {
+			pending = strings.Split(v, ",")
+		}
+	}
+	var keep []string
+	for _, id := range append(pending, old) {
+		if id == "" {
+			continue
+		}
+		err := b.s.ChannelMessageDelete(ch, id)
+		var re *discordgo.RESTError
+		if err != nil && !(errors.As(err, &re) && re.Response != nil && re.Response.StatusCode == http.StatusNotFound) {
+			log.Printf("sticky: deleting old copy %s in %s: %v (a duplicate stays until the next move)", id, ch, err)
+			keep = append(keep, id)
+		}
+	}
+	if kv != nil && (len(pending) > 0 || len(keep) > 0) {
+		if len(keep) > 20 {
+			keep = keep[len(keep)-20:]
+		}
+		_ = kv.SetMeta(ctx, metaStickyOld+ch, strings.Join(keep, ","))
+	}
+}
+
+// movePanel: a fresh panel at the bottom, its id stored, then the old one deleted.
+func (b *Bot) movePanel(ctx context.Context, r stickyRef) {
+	kv := b.uxKV()
+	b.ux.postMu.Lock()
+	defer b.ux.postMu.Unlock()
+	if cur, _ := kv.Meta(ctx, metaPanelMsg+r.guildID); cur != r.msgID {
+		return // re-posted meanwhile (/setup or the deleted-panel check)
+	}
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, PanelMessage())
+	if err != nil {
+		log.Printf("sticky: panel post in %s: %v", r.guildID, err)
+		return
+	}
+	if err := kv.SetMeta(ctx, metaPanelMsg+r.guildID, msg.ID); err != nil {
+		log.Printf("sticky: panel id in %s: %v (keeping the old panel)", r.guildID, err)
+		_ = b.s.ChannelMessageDelete(r.channel, msg.ID)
+		return
+	}
+	b.stickyDelete(ctx, r.channel, r.msgID)
+}
+
+// moveBoard: a fresh board (the current list) at the bottom, its id stored (later edits go there), then the old one
+// deleted. Never pings.
+func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
+	st := &b.b17
+	st.refreshMu.Lock()
+	defer st.refreshMu.Unlock()
+	if cur, _ := b.store.Meta(ctx, "lfb_msg:"+r.guildID); cur != r.msgID {
+		return
+	}
+	g := b.guild(r.guildID)
+	if g == nil {
+		return
+	}
+	es, online, err := b.lfbState(ctx)
+	if err != nil {
+		log.Printf("sticky: lfb entries: %v", err)
+		return
+	}
+	text, pings := b.lfbText(g, es, online), b.cfg().LFBPings(g)
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, &discordgo.MessageSend{Content: text, Components: LFBButtons(pings),
+		AllowedMentions: noMentions()})
+	if err != nil {
+		log.Printf("sticky: lfb board post in %s: %v", r.guildID, err)
+		return
+	}
+	if err := b.store.SetMeta(ctx, "lfb_msg:"+r.guildID, msg.ID); err != nil {
+		log.Printf("sticky: lfb board id in %s: %v (keeping the old board)", r.guildID, err)
+		_ = b.s.ChannelMessageDelete(r.channel, msg.ID)
+		return
+	}
+	st.mu.Lock()
+	if st.shown == nil {
+		st.shown = map[string]string{}
+	}
+	st.shown[r.guildID] = lfbKey(text, pings)
+	st.mu.Unlock()
+	b.stickyDelete(ctx, r.channel, r.msgID)
+}

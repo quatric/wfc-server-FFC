@@ -239,7 +239,7 @@ func TestHelpCard(t *testing.T) {
 	}
 }
 
-// Item 1: /setup panel (main server only) posts one pinned panel with four buttons; it is posted again when it
+// Item 1: /setup panel (main server only) posts one panel (batch 19: not pinned) with four buttons; it is posted again when it
 // was deleted; every button answers privately ("Link my game" opens the friend-code form).
 func TestGetStartedPanel(t *testing.T) {
 	b, rd, fs, kv := routedBot(t)
@@ -251,7 +251,10 @@ func TestGetStartedPanel(t *testing.T) {
 		t.Fatal(msg)
 	}
 	out := sentText(rd.take())
-	for _, want := range []string{"POST /api/v9/channels/pc/messages", "PUT /api/v9/channels/pc/pins/1", "ux:p:link", "ux:p:code", "ux:p:conn", "ux:p:how",
+	if strings.Contains(out, "/pins/") {
+		t.Fatal("batch 19: the panel isn't pinned", out)
+	}
+	for _, want := range []string{"POST /api/v9/channels/pc/messages", "ux:p:link", "ux:p:code", "ux:p:conn", "ux:p:how",
 		`"allowed_mentions":{"parse":[]`} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)
@@ -266,7 +269,7 @@ func TestGetStartedPanel(t *testing.T) {
 	}
 	rd.gone["GET /channels/pc/messages/1"] = true
 	b.checkPanel(ctx)
-	if out := sentText(rd.take()); !strings.Contains(out, "POST /api/v9/channels/pc/messages") || !strings.Contains(out, "/pins/") {
+	if out := sentText(rd.take()); !strings.Contains(out, "POST /api/v9/channels/pc/messages") || strings.Contains(out, "/pins/") {
 		t.Fatal(out)
 	}
 	// The buttons: all private.
