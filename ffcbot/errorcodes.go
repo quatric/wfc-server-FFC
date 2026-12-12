@@ -12,8 +12,12 @@ import (
 // /error code:<n> (batch 14): fix steps for the error codes Fossil Fighters: Champions shows online, from the table
 // below. Nothing is looked up live (no Wiimmfi or WiiLink calls). The reply is public: it is help text.
 //
-// MODS: this table is the one place to edit. Each entry is a code range [From, To] (one code: From == To); the
-// narrowest range containing the code wins, so a single code can override its range. Src says where the meaning
+// Batch 17b: main-server mods edit the titles and steps in Discord (/mod error-edit, errorcodes_db.go); that copy
+// lives in the bot database, seeded from this table, and wins. This table stays the fallback (database down) and the
+// seed for codes added here later.
+//
+// The Go table (developers edit it here; mods use /mod error-edit). Each entry is a code range [From, To] (one code:
+// From == To); the narrowest range containing the code wins, so a single code can override its range. Src says where the meaning
 // comes from; "unverified" means we have no source for it and the text says so. Don't add meanings without a source.
 // Keep it in step with the server's /ffc/errors page (wwfc api/ffc_info_pages.go), which uses the same sources:
 //   DSi manual    = Nintendo DSi Operations Manual, "Error Code List" (pages 50-51)
@@ -36,7 +40,7 @@ type ErrorEntry struct {
 // restore_url there (config_batch16.go; default DefaultRestoreURL, the page so far).
 const restorePage = "{restore_url}"
 
-// ErrorTable: mods edit here.
+// ErrorTable: the built-in table (the seed and fallback of the mods' copy, errorcodes_db.go).
 var ErrorTable = []ErrorEntry{
 	{60000, 60000, "Your save was used on another online service",
 		"Your save was online on another server before (Nintendo WFC, Wiimmfi, WiiLink or another one) and still remembers its old friend code. " +
@@ -135,6 +139,11 @@ const discordInvite = "https://discord.gg/Qrtjxj4"
 // LookupError: the entry for what the player typed ("60000", "060000", "86 420", "003-2002"). ok=false: unknown or
 // not a code.
 func LookupError(typed string) (code string, e ErrorEntry, ok bool) {
+	return LookupErrorIn(ErrorTable, typed)
+}
+
+// LookupErrorIn is LookupError in a given table (batch 17b: the mods' copy in the database, errorcodes_db.go).
+func LookupErrorIn(table []ErrorEntry, typed string) (code string, e ErrorEntry, ok bool) {
 	t := strings.TrimSpace(typed)
 	digits := strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
@@ -154,18 +163,18 @@ func LookupError(typed string) (code string, e ErrorEntry, ok bool) {
 	}
 	code = strconv.Itoa(n)
 	best := -1
-	for k, row := range ErrorTable {
+	for k, row := range table {
 		if n < row.From || n > row.To {
 			continue
 		}
-		if best < 0 || row.To-row.From < ErrorTable[best].To-ErrorTable[best].From {
+		if best < 0 || row.To-row.From < table[best].To-table[best].From {
 			best = k
 		}
 	}
 	if best < 0 {
 		return code, ErrorEntry{}, false
 	}
-	return code, ErrorTable[best], true
+	return code, table[best], true
 }
 
 // ErrorText: the /error reply with the default restore page. dnsIP = the config's dns_ip ("" = ask a mod).
@@ -173,7 +182,12 @@ func ErrorText(typed, dnsIP string) string { return ErrorTextURL(typed, dnsIP, D
 
 // ErrorTextURL is ErrorText with the configured restore page URL (restore_url).
 func ErrorTextURL(typed, dnsIP, restoreURL string) string {
-	code, e, ok := LookupError(typed)
+	return ErrorTextIn(ErrorTable, typed, dnsIP, restoreURL)
+}
+
+// ErrorTextIn is ErrorTextURL from a given table (batch 17b: the mods' copy in the database, errorcodes_db.go).
+func ErrorTextIn(table []ErrorEntry, typed, dnsIP, restoreURL string) string {
+	code, e, ok := LookupErrorIn(table, typed)
 	if !ok {
 		shown := code
 		if shown == "" {
@@ -204,7 +218,7 @@ var errorCommand = &discordgo.ApplicationCommand{Name: "error", Description: "Fi
 
 // cmdError answers publicly (help text, no pings).
 func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	b.replyPublic(i, ErrorTextURL(optString(opts, "code"), b.cfg().DNSIP, b.cfg().Restore()))
+	b.replyPublic(i, ErrorTextIn(b.errorTable(), optString(opts, "code"), b.cfg().DNSIP, b.cfg().Restore())) // batch 17b: mods' table
 }
 
 // replyPublic: a public interaction answer with no pings.

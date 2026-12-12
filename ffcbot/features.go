@@ -393,7 +393,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you."}, "\n")
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
-			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
+			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats|error-edit|error-list`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
 			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel`.",
 			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server) and `leaderboard_live` (a self-updating board). Every mod action goes to the mod log."}, "\n")
 	}

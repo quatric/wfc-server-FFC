@@ -228,7 +228,7 @@ func TestCommandList(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats",
+	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats,error-edit,error-list",
 		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
 		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel", "settings": "hide_from_leaderboard,rating_tier"} {
 		if got := subs(byName[n]); got != want {

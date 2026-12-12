@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS rating_tier_optin (
 	discord_id text PRIMARY KEY, on_ boolean NOT NULL, gone boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS tier_roles (guild_id text NOT NULL, name text NOT NULL, role_id text NOT NULL, PRIMARY KEY (guild_id, name));
+-- The /error table, editable by mods (errorcodes_db.go); seeded from the Go table, never overwritten by the seed.
+CREATE TABLE IF NOT EXISTS error_codes (
+	from_code int NOT NULL, to_code int NOT NULL,
+	title text NOT NULL, fix text NOT NULL, dns boolean NOT NULL DEFAULT false, src text NOT NULL DEFAULT '',
+	edited_by text NOT NULL DEFAULT '', edited_at timestamptz,
+	PRIMARY KEY (from_code, to_code)
+);
 `
 
 // memberRewriteHooks run inside RewriteMember's transaction (/forget-me: forget=true, to is a tombstone; /mod
@@ -66,6 +73,11 @@ var memberRewriteHooks = []func(ctx context.Context, tx pgx.Tx, from, to string,
 			}
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM achievements WHERE discord_id = $1`, from)
+		return err
+	},
+	// The mod named as the last editor of an /error row follows the account, like matches.voided_by.
+	func(ctx context.Context, tx pgx.Tx, from, to string, _ bool) error {
+		_, err := tx.Exec(ctx, `UPDATE error_codes SET edited_by = $2 WHERE edited_by = $1`, from, to)
 		return err
 	},
 	// Tier opt-in: a transfer carries it to the new account; the old account's row is marked gone either way, so the
@@ -339,5 +351,52 @@ func (s *Store) TierRoles(ctx context.Context, guildID string) (map[string]strin
 func (s *Store) SetTierRole(ctx context.Context, guildID, name, roleID string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO tier_roles (guild_id, name, role_id) VALUES ($1, $2, $3)
 		ON CONFLICT (guild_id, name) DO UPDATE SET role_id = EXCLUDED.role_id`, guildID, name, roleID)
+	return err
+}
+
+// SeedErrorCodes adds the built-in rows that aren't in error_codes yet (a mod's edit is never overwritten).
+func (s *Store) SeedErrorCodes(ctx context.Context, table []ErrorEntry) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	for _, e := range table {
+		if _, err := tx.Exec(ctx, `INSERT INTO error_codes (from_code, to_code, title, fix, dns, src) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (from_code, to_code) DO NOTHING`, e.From, e.To, e.Title, e.Fix, e.DNS, e.Src); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// ErrorRows: the whole /error table, by code range.
+func (s *Store) ErrorRows(ctx context.Context) ([]ErrorRow, error) {
+	rows, err := s.pool.Query(ctx, `SELECT from_code, to_code, title, fix, dns, src, edited_by, edited_at FROM error_codes ORDER BY from_code, to_code`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ErrorRow
+	for rows.Next() {
+		var r ErrorRow
+		var at *time.Time
+		if err := rows.Scan(&r.From, &r.To, &r.Title, &r.Fix, &r.DNS, &r.Src, &r.EditedBy, &at); err != nil {
+			return nil, err
+		}
+		if at != nil {
+			r.EditedAt = *at
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SaveErrorRow writes a mod's title and steps for [from, to] (a new single-code row when there is none).
+func (s *Store) SaveErrorRow(ctx context.Context, from, to int, title, fix, by string, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO error_codes (from_code, to_code, title, fix, src, edited_by, edited_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (from_code, to_code) DO UPDATE SET title = EXCLUDED.title, fix = EXCLUDED.fix, edited_by = EXCLUDED.edited_by,
+			edited_at = EXCLUDED.edited_at`, from, to, title, fix, errEditedSrcNew, by, at)
 	return err
 }

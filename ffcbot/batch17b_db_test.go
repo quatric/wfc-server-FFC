@@ -60,7 +60,7 @@ func bot17b(t *testing.T) (*Bot, *routeDiscord17b, *fakeServer, *Store) {
 }
 
 // tables17b: every batch 17b table (wiped before each test).
-var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests", "rating_tier_optin", "tier_roles", "ratings"}
+var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests", "rating_tier_optin", "tier_roles", "ratings", "error_codes"}
 
 func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}
@@ -607,5 +607,78 @@ func TestViewProfileMenuPostgres(t *testing.T) {
 	noDMs(t, calls)
 	if out := sentText(calls); !strings.Contains(out, "In-game names: Nate") {
 		t.Fatal(out)
+	}
+}
+
+// ---------------------------------------------------------------- error codes editable by mods
+
+func errForm(guild string, m *discordgo.Member, customID string, fields map[string]string) *discordgo.InteractionCreate {
+	var rows []discordgo.MessageComponent
+	for id, v := range fields {
+		rows = append(rows, &discordgo.ActionsRow{Components: []discordgo.MessageComponent{&discordgo.TextInput{CustomID: id, Value: v}}})
+	}
+	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i3", AppID: "app", Token: "tok3", Type: discordgo.InteractionModalSubmit,
+		GuildID: guild, ChannelID: "public", Member: m, Data: discordgo.ModalSubmitInteractionData{CustomID: customID, Components: rows}}}
+}
+
+func TestErrorCodesEditablePostgres(t *testing.T) {
+	b, rd, _, s := bot17b(t)
+	ctx := context.Background()
+	mod := member(testMod, testModRole)
+	// Seeded once from the Go table, idempotent.
+	b.errorCodesTick()
+	if err := s.SeedErrorCodes(ctx, ErrorTable); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := s.ErrorRows(ctx)
+	if len(rows) != len(ErrorTable) {
+		t.Fatal(len(rows), len(ErrorTable))
+	}
+	// A regular member can't edit.
+	b.onInteraction(b.s, slash(testMain, member("1"), "mod", subOpt("error-edit", intOpt("code", 86420))))
+	if out := sentText(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, "errmod:") {
+		t.Fatal(out)
+	}
+	// A mod gets the form of the row /error shows (86420 has its own row; 86421 is in 86000-86999).
+	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("error-edit", intOpt("code", 86421))))
+	if out := sentText(rd.take()); !strings.Contains(out, "errmod:86000:86999") || !strings.Contains(out, "whole range") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, errForm(testMain, mod, "errmod:86420:86420", map[string]string{"title": "Opponent unreachable",
+		"steps": "Both of you restart the game. See {restore_url} if 60000."}))
+	calls := rd.take()
+	logs := modLogPosts(calls)
+	if len(logs) != 1 || !strings.Contains(logs[0], `\u003c@`+testMod+`\u003e edited the /error text of 86420`) {
+		t.Fatal(sentText(calls))
+	}
+	if !strings.Contains(sentText(calls), "Opponent unreachable") {
+		t.Fatal(sentText(calls))
+	}
+	// /error uses it (the restore page filled in); the seed doesn't overwrite it; the list names the editor.
+	_ = s.SeedErrorCodes(ctx, ErrorTable)
+	b.onInteraction(b.s, slash(testMain, member("1"), "error", strOpt("code", "86420")))
+	if out := sentText(rd.take()); !strings.Contains(out, "Error 86420: Opponent unreachable") || !strings.Contains(out, DefaultRestoreURL) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("error-list")))
+	if out := sentText(rd.take()); !strings.Contains(out, "`86420` Opponent unreachable · edited by") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	// A code with no row: a new single-code row.
+	b.onInteraction(b.s, errForm(testMain, mod, "errmod:12345:12345", map[string]string{"title": "New", "steps": "Try again."}))
+	rd.take()
+	if _, e, ok := LookupErrorIn(b.errorTable(), "12345"); !ok || e.Title != "New" {
+		t.Fatal(e, ok)
+	}
+	// Empty steps are refused.
+	b.onInteraction(b.s, errForm(testMain, mod, "errmod:86420:86420", map[string]string{"title": "x", "steps": " "}))
+	if out := sentText(rd.take()); !strings.Contains(out, "can't be empty") {
+		t.Fatal(out)
+	}
+	// The database down (closed store): the Go table answers.
+	b.forgetErrorCache()
+	s.Close()
+	if _, e, ok := LookupErrorIn(b.errorTable(), "86420"); !ok || e.Title != "The connection to your opponent failed" {
+		t.Fatal(e)
 	}
 }

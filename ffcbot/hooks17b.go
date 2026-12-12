@@ -33,6 +33,9 @@ type social17b struct {
 	tierMu    sync.Mutex        // one tier-role check at a time
 	// preDeferred: interactions already deferred privately by a context menu (contextmenu.go).
 	preDeferred sync.Map
+	errTable    []ErrorEntry // the database copy of the /error table (errorcodes_db.go), nil = read again
+	errAt       time.Time
+	errSeeded   bool
 }
 
 // setupOptions17b: the /setup options this batch adds.
@@ -51,14 +54,26 @@ func init() {
 			c.Options = append(c.Options, tierSettingOption) // tiers.go
 		}
 	}
-	commands = append(commands, contextMenus17b...) // contextmenu.go
+	modCommand.Options = append(modCommand.Options, errorSubcommands17b...) // errorcodes_db.go
+	commands = append(commands, contextMenus17b...)                         // contextmenu.go
 }
 
 // route17b handles the interactions this batch adds; true = handled (onInteraction returns).
 func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
+		if d := i.ApplicationCommandData(); d.Name == "mod" {
+			if sub, opts := subOpts(d); sub == "error-edit" || sub == "error-list" {
+				b.onErrorCommand(i, g, sub, opts)
+				return true
+			}
+		}
 		return b.onContextMenu(i, g)
+	case discordgo.InteractionModalSubmit:
+		if d := i.ModalSubmitData(); strings.HasPrefix(d.CustomID, errModalPrefix) {
+			b.onErrorModal(i, g, d)
+			return true
+		}
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID
 		switch {
@@ -75,6 +90,7 @@ func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 
 // tick17b runs every minute from tick().
 func (b *Bot) tick17b() {
+	b.errorCodesTick()
 	b.lfbTick()
 	b.tierTick()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

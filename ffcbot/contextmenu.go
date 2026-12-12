@@ -81,9 +81,10 @@ func (b *Bot) onContextMenu(i *discordgo.InteractionCreate, g *GuildConfig) bool
 			content = d.Resolved.Messages[d.TargetID].Content
 		}
 		cfg := b.cfg()
+		table := b.errorTable() // the mods' copy (errorcodes_db.go)
 		b.replyEphemeral(i, ExplainText(content,
-			func(c string) string { return ErrorTextURL(c, cfg.DNSIP, cfg.Restore()) },
-			func(c string) bool { _, _, ok := LookupError(c); return ok }))
+			func(c string) string { return ErrorTextIn(table, c, cfg.DNSIP, cfg.Restore()) },
+			func(c string) bool { _, _, ok := LookupErrorIn(table, c); return ok }))
 		return true
 	}
 	return false

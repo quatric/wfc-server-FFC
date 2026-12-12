@@ -471,10 +471,19 @@ No DMs; nothing reads chat.
   clicked message in the interaction (`data.resolved.messages[target_id]`) and its content is one of the documented
   exceptions to the message-content intent ("Content of the message a message context menu command is used on",
   developer docs, Gateway > Message Content Intent). Nothing is stored.
+- **Error codes editable by mods** (`errorcodes_db.go`): the `/error` table lives in table `error_codes`, seeded from the
+  Go table (`ErrorTable`) with INSERT … ON CONFLICT DO NOTHING when the bot starts: a mod's edit is never overwritten,
+  rows added to the Go table later are added. `/error` and "Explain FFC error" read the database copy (cached 5 min,
+  dropped at each edit) and fall back to the Go table while the database doesn't answer or has no rows.
+  `/mod error-edit code:<n>` (main-server mods) opens a form with the title (≤100) and steps (≤1500) of the row `/error`
+  shows for that code (a range row changes for the whole range; a code no row covers gets a new single-code row);
+  `{restore_url}` stays the restore page placeholder. The editor and time are saved and the main mod log gets
+  "📝 @mod edited the /error text of 86420: **title**". `/mod error-list`: every row and who edited it, privately. The
+  DNS flag and the source note stay as in the Go table.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`, `"rating_tiers": {"guilds": {"<guild id>": true}, "tiers": [{"name": "FFC Bronze",
   "min": 0}, …]}` (at most 10 tiers, unique names, mins ascending).
-- Database (idempotent, on start): tables `lfb_entries`, `rematches`, `achievements`, `rating_tier_optin`, `tier_roles`.
+- Database (idempotent, on start): tables `lfb_entries`, `rematches`, `achievements`, `rating_tier_optin`, `tier_roles`, `error_codes`.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
