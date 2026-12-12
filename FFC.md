@@ -360,6 +360,10 @@ real DS by this batch).
   Bot batch 18 (`/setup create_channels`: creates every missing bot channel with its permission overwrites under an
   "FFC BOT" category, preview first) is bot-only too: no server or bot API change, no bot database migration (the bot
   then needs Manage Channels and Manage Roles); see ffcbot/README.md "Batch 18".
+  Bot batch 19 (the Get-started panel and the looking-for-battle board stay the last message of their channel: after
+  a bot post there, such as a ✅ link announcement or a battle ping, they are re-posted at the bottom once the channel
+  is quiet for 60 s and the old copy deleted; no longer pinned, no pings) is bot-only too: no server or bot API
+  change, no bot database migration; see ffcbot/README.md "Batch 19".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

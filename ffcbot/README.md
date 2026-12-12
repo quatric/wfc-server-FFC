@@ -350,10 +350,10 @@ false), `matches.cap_kind` (text, default ''). No wwfc change.
 ## Batch 17a: player UX and onboarding (owner, 2026-12-12)
 Bot-only: no game-server or bot API change, no bot database migration (new state lives in the `meta` table). No DMs:
 every answer below is ephemeral, a channel post or an edit, and nothing new pings.
-- **Get started panel**: `/setup panel:#channel` (main-server admins, Manage Server) posts ONE pinned message with
+- **Get started panel**: `/setup panel:#channel` (main-server admins, Manage Server) posts ONE message (batch 19: not pinned, kept at the bottom) with
   **Link my game** (friend-code form, then the /link flow), **My friend code**, **Connection help** (the connection
   help topic and /dns) and **How it works** (the /help card). Every answer is private. Meta `panel_channel:<guild>`,
-  `panel_msg:<guild>`; checked every 10 minutes and posted (and pinned) again when deleted.
+  `panel_msg:<guild>`; checked every 10 minutes and posted again when deleted.
 - **/link anywhere**: no "please use /link in #links" refusal; the answer is private wherever it is used, and the
   public ✅ still goes to the links channel when one is set. **Friend-code read-back**: /link and the form first show
   the code the way the game shows it ("123456 789012", the same 6+6 grouping as `/code`; not 4-4-4) with **Confirm** /
@@ -403,8 +403,8 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
 ## Batch 17b: social features, matchmaking and engagement (owner-approved, 2026-12-12)
 New code in its own files (`hooks17b.go` and the files it names); shared files only carry one-line calls into it.
 No DMs; nothing reads chat.
-- **Looking for battle** (`lfb.go`): `/setup lfb_channel:#x` (Manage Server, any approved server) posts one message there,
-  pinned when the bot may, with **I want to battle**, **Stop looking** and (where the server pings) **🔔 Battle pings**.
+- **Looking for battle** (`lfb.go`): `/setup lfb_channel:#x` (Manage Server, any approved server) posts one message there
+  (batch 19: not pinned, kept at the bottom) with **I want to battle**, **Stop looking** and (where the server pings) **🔔 Battle pings**.
   It lists everyone looking right now (one list for all servers, names as text in that server's form): name, the friend
   code of the linked profile they chose (a menu when they linked several), "waiting since" as a Discord relative time,
   and "N online" from the status poll. An entry lasts 30 minutes, or ends at **Stop looking** or when a battle of that
@@ -691,6 +691,25 @@ Owner: "So I need to make each channel manually?" Now one command sets up a serv
   confirm, Cancel and expiry, main and offshoot runs with their overwrites and settings, existing settings untouched,
   the missing-permission refusal at the preview and at Create, a partial failure and the second run).
 
+## Batch 19: the panel and the board stay at the bottom (owner, 2026-12-12)
+Owner: "Why not just keep those messages at the bottom always" / "Yes". The Get-started panel and every server's
+looking-for-battle board are kept the LAST message of their channel (sticky.go). Every channel post of the bot goes
+through `postMessage` (plus the public interaction answers of `replyPublic` and public `defer_`, and a public set
+thread's "started a thread" line); a post in a channel that holds the panel or a board (the ✅ link announcements and
+the /setup rules post in #links, the "X is looking for a battle!" ping in #looking-for-battle, or any other bot post
+when an admin put the panel or board in a busier channel) marks that channel. After 60 s without another bot post
+there (checked every 5 s), and at most once per channel per 60 s (meta `sticky_moved:<channel>`, kept over a
+restart), the bot asks Discord for the channel's `last_message_id`; when the sticky message isn't last it posts a
+fresh copy (the board with the current list, online count and buttons; `allowed_mentions` empty, so it never pings),
+stores the new id (later board edits go there), THEN deletes the old copy: a failed delete leaves a duplicate, never
+nothing, and the old id waits in `sticky_old:<channel>` for the next move. On start every sticky channel is checked
+once the same way, which also fixes a member message below it (members can't post in these read-only channels unless
+an admin changes the overwrites; the bot has no message events, so only its own posts and the start-up check move the
+messages). Neither message is pinned any more (deleting its own message needs no Manage Messages; an old pin goes away
+with the old copy). Bot-only: no server or bot API change, no database migration. Tests: sticky_test.go (link
+announcement, burst, order, failed delete, start-up check, already last) and sticky_db_test.go (Postgres: the board
+re-post keeps its entries, doesn't ping, later edits go to the new copy; start-up check with a failed delete).
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
@@ -720,11 +739,11 @@ flags, watchdog detection, status embed edited in place / re-posted when deleted
 and tick, round robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases;
 batch 16: mismatch flow and ✅ Agree, cap kinds, cooldowns, help topics, the command list, deferred
 answers, waiting reports and the 48 h window, forget-me re-render, transfer confirm, season-end posts, ban fallback,
-own-match refusals; batch 17a: /link anywhere and the read-back, the panel (posted, pinned, re-posted, private
+own-match refusals; batch 17a: /link anywhere and the read-back, the panel (posted, re-posted, private
 answers), who-won picks and the flow through the post, Report buttons, short-match counts, the profile card and
 More stats, cap warnings, level roles renamed back in place, leaderboard sorts and buttons, the live leaderboard's
 debounce and re-post, the help card, the linked role (most against a fake Discord and game server; the database ones need FFCBOT_TEST_PG);
-batch 17b: the looking-for-battle board (post, pin, edits, 15-minute ping limit, allowed_mentions role-only, offshoot
+batch 17b: the looking-for-battle board (post, edits, 15-minute ping limit, allowed_mentions role-only, offshoot
 without pings, profile menu, expiry, battle removal, forget-me), status field and rename limit, rematch (players only,
 main-server ping only, one per post, too old), achievements (each badge, repeatable, first run unannounced, transfer
 and forget-me), weekly highlights (no pings, hidden players out), season recap (limits, no pings, retry), tier roles
