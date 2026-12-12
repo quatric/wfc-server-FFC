@@ -469,7 +469,7 @@ func TestRanksAndPlayXP(t *testing.T) {
 	if PlayXP(days, "2027-04-01", "2027-07-01") != 12 || PlayXP(days, "", "2027-04-01") != 6 {
 		t.Fatal(PlayXP(days, "2027-04-01", "2027-07-01"), PlayXP(days, "", "2027-04-01"))
 	}
-	if RankRoleName(10) != "Lv 10 · Fossil Champion" { // batch 17a: themed names
+	if RankRoleName(10) != "FFC Level 10" {
 		t.Fatal(RankRoleName(10))
 	}
 }

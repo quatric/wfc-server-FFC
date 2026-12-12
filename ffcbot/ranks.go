@@ -22,8 +22,7 @@ import (
 //     sessions per pair, 20 per player per server day); a void takes the XP back on the next replay.
 //
 // Levels 1-10 (called "rank" in the code) by XP earned in the current season (RankXP; config "rank_xp" overrides the
-// table); every linked player is at least Level 1. One Discord role per level, "Lv 1 · Fossil Digger" .. "Lv 10 · Fossil
-// Champion" (batch 17a: config level_names; "FFC Level N" before),
+// table); every linked player is at least Level 1. One Discord role per level, "FFC Level 1" .. "FFC Level 10",
 // created by the bot below its own role
 // and ordered so Rank 10 is highest; each linked member holds exactly the role of their current rank.
 //
@@ -205,14 +204,8 @@ func MatchXP(p *PlayerRating) int {
 	return p.Wins*XPWin + p.Draws*XPDraw + p.Losses*XPLoss
 }
 
-// RankRoleName: the default level role name, "Lv 3 · Bone Cleaner" (batch 17a; the bot uses Config.LevelRoleName,
-// which reads level_names). Before batch 17a: "FFC Level 3" (RankRolePrefix).
-func RankRoleName(rank int) string {
-	if rank < 1 || rank > MaxRank {
-		return RankRolePrefix + strconv.Itoa(rank)
-	}
-	return LevelRoleNameOf(rank, DefaultLevelNames[rank-1])
-}
+// RankRoleName: "FFC Level 3".
+func RankRoleName(rank int) string { return RankRolePrefix + strconv.Itoa(rank) }
 
 // OldLevelRoles: the ids of the roles of the FIRST level system that the bot stored, to delete once. Matched by
 // stored id only, never by name: the current level roles are also called "FFC Level N" (owner renamed ranks back to

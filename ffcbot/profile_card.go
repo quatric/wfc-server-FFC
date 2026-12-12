@@ -45,7 +45,6 @@ func LevelProgress(xp int) (bar string, pct, toNext int) {
 type ProfileCard struct {
 	Name       string
 	Level      int
-	LevelName  string
 	XP         int
 	PlaytimeOK bool // false: the game server didn't answer, XP counts matches only
 	Rating     int
@@ -65,7 +64,7 @@ const cardSeparator = "━━━━━━━━━━━━"
 // Headline: the card's text: the level, the rating and record, the extra lines; a separator between the parts.
 func (c ProfileCard) Headline() string {
 	var level, rating strings.Builder
-	fmt.Fprintf(&level, "**Level %d · %s**\n", c.Level, c.LevelName)
+	fmt.Fprintf(&level, "**Level %d**\n", c.Level)
 	bar, _, toNext := LevelProgress(c.XP)
 	if c.Level >= MaxRank {
 		fmt.Fprintf(&level, "%s · top level", bar)
@@ -152,7 +151,7 @@ func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileD
 // card: the headline card of target from d.
 func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
 	cfg := b.cfg()
-	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, LevelName: cfg.LevelName(d.rank), XP: d.xp, PlaytimeOK: d.ptOK,
+	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, XP: d.xp, PlaytimeOK: d.ptOK,
 		Rating: Shown(StartRating), MinN: LeaderboardMinN, Days: cfg.InactiveDays()}
 	if p := d.p; p != nil {
 		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins
@@ -271,9 +270,9 @@ func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profi
 		sb.WriteString("Playtime: unavailable right now (the level counts matches only)\n")
 	}
 	if d.rank < MaxRank {
-		fmt.Fprintf(&sb, "Season %d: %s · %d XP (%d XP to Level %d)\n", d.season.N, cfg.LevelLabel(d.rank), d.xp, XPToNext(d.xp), d.rank+1)
+		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (%d XP to Level %d)\n", d.season.N, d.rank, d.xp, XPToNext(d.xp), d.rank+1)
 	} else {
-		fmt.Fprintf(&sb, "Season %d: %s · %d XP (top level)\n", d.season.N, cfg.LevelLabel(d.rank), d.xp)
+		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (top level)\n", d.season.N, d.rank, d.xp)
 	}
 	if past, err := b.store.SeasonResultsOf(ctx, target); err == nil && len(past) > 0 {
 		var ps []string

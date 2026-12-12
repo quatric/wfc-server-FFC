@@ -44,10 +44,11 @@ database. No privileged gateway intents; it cannot read chat.
   Batch 16 kept the thresholds with the new match XP (the same day is 222 XP, ≈ 20,200 a season: Level 9, just short of 10); they get
   retuned after Season 1. XP is recomputed from the stored sessions every time, so the new values apply to the whole
   current season at once (past seasons' saved final levels don't change). Roles
-  "Lv 1 · Fossil Digger" .. "Lv 10 · Fossil Champion" (batch 17a, config `level_names`; "FFC Level N" before) are created under the bot's role, ordered so Level 10 is highest; each linked member
+  "FFC Level 1" .. "FFC Level 10" are created under the bot's role, ordered so Level 10 is highest; each linked member
   holds exactly their current level's role (checked every 15 min). Existing roles are renamed in place by their stored id (e.g. "FFC Rank N" ->
-  "FFC Level N" -> "Lv N · name"), so members keep them; the bot only ever deletes roles of the first level system by their stored
-  id, never by name.
+  "FFC Level N"), so members keep them; the bot only ever deletes roles of the first level system by their stored
+  id, never by name. (Batch 17a's themed level names and the `level_names` key were removed again, owner 2026-12-12:
+  "Remove the level names"; a role that carries another name goes back to "FFC Level N" in place.)
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
   except Season 1, which runs from launch to `seasons.first_season_end` (default 2027-04-01: the Jan 1 2027 reset
   is skipped once). At a season start XP and ranks go back to 0 / Rank 1, roles follow right away, and the bot posts
@@ -371,7 +372,7 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
   matches against linked players are counted; matches against unlinked players are never stored and can't be.
 - **/profile card** (an embed; Components V2 exists in discordgo v0.29.0, but a deferred answer is filled in with
   WebhookEdit, which has no flags field to switch a message to V2): title = name, thumbnail = server (else own)
-  avatar, parts split by a separator line: **Level N · name** with a text bar (`▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4`),
+  avatar, parts split by a separator line: **Level N** with a text bar (`▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4`),
   **Rating** with its place, "🆕 Provisional (n/10 matches)" under 10 rated matches, "12 matches won · 31 battles
   won", and on your own profile "🎯 Rated matches left today: N (none left vs …)". **More stats** (private): full
   records, playtime (private for hidden players, as before), season XP, past seasons, streak, best rating, rival,
@@ -379,10 +380,8 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
 - **Daily-limit warning**: an open battle post starts with "⚠️ Won't count for rating: …" when the pair's (3) or a
   player's (20) cap for that server day is already full (counted from that day's rated final matches; the replay
   stays the authority).
-- **Level names** (config `level_names`, 10 names, ≤ 32 characters, no `@`/`<`, no repeats; reloaded on SIGHUP):
-  defaults 1 Fossil Digger, 2 Rock Breaker, 3 Bone Cleaner, 4 Vivosaur Reviver, 5 Vivosaur Trainer, 6 Fossil
-  Battler, 7 Ace Fighter, 8 Master Digger, 9 Caliosteo Hero, 10 Fossil Champion. Roles are "Lv 3 · Bone Cleaner"
-  (the name alone past 40 characters), renamed in place by stored id at the next level sync.
+- **Level names**: removed again (owner, "Remove the level names"): level roles keep their plain "FFC Level N" names,
+  and there is no `level_names` key (a config that still has it is refused at start, like any unknown key).
 - **Leaderboard buttons**: `/leaderboard` gets ◀ ▶, **Jump to me** and a sort select (Rating, Level = this season
   from the last level sync, Most active = final matches in the last 30 days); the same players, 20 a page,
   provisional ones marked 🆕. The member who asked turns their message; anyone else gets a private copy.
@@ -397,7 +396,7 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
   changes. Given after a successful link and by a 15-minute sync (hourly full); taken on `/unlink` of the last
   profile, `/mod unlink-player` of all of them, `/forget-me` and a `/mod transfer` away. Without privileged intents
   the bot can't list members, so it never removes the role by scanning. Keep the bot's role above it.
-- Config keys (all optional): `level_names` (top level), `linked_role` (per guild). `/setup` options: `panel`,
+- Config keys (all optional): `linked_role` (per guild). `/setup` options: `panel`,
   `leaderboard_live`. New loop: `uxTick` every minute (main.go). Custom ids of every new button, select and form start
   with `ux:` (ux.go).
 
@@ -673,7 +672,7 @@ batch 16: mismatch flow and ✅ Agree, cap kinds, cooldowns, help topics, the co
 answers, waiting reports and the 48 h window, forget-me re-render, transfer confirm, season-end posts, ban fallback,
 own-match refusals; batch 17a: /link anywhere and the read-back, the panel (posted, pinned, re-posted, private
 answers), who-won picks and the flow through the post, Report buttons, short-match counts, the profile card and
-More stats, cap warnings, level names and in-place renames, leaderboard sorts and buttons, the live leaderboard's
+More stats, cap warnings, level roles renamed back in place, leaderboard sorts and buttons, the live leaderboard's
 debounce and re-post, the help card, the linked role (most against a fake Discord and game server; the database ones need FFCBOT_TEST_PG);
 batch 17b: the looking-for-battle board (post, pin, edits, 15-minute ping limit, allowed_mentions role-only, offshoot
 without pings, profile menu, expiry, battle removal, forget-me), status field and rename limit, rematch (players only,

@@ -374,7 +374,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			fmt.Sprintf("Per day (the day starts at 6 AM Eastern), only your first %d matches against the same player and %d matches in total change your rating; later ones still count in your battle record.", PairDailyRated, PlayerDailyRated),
 			fmt.Sprintf("Your first %d rated matches are **provisional** (🆕): your rating moves faster. Your own `/profile` shows how many rated matches you have left today.", ProvisionalN),
 			fmt.Sprintf("Leaderboard: %d matches that counted for rating, and one in the last 30 days. Play again and you're back. Its buttons turn the page, jump to you, or sort by level or activity.", LeaderboardMinN),
-			fmt.Sprintf("**Levels** 1–10 (Fossil Digger to Fossil Champion) from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d XP per rated match, whatever the result.", XPMatch),
+			fmt.Sprintf("**Levels** 1–10 from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d XP per rated match, whatever the result.", XPMatch),
 			"Seasons last three months: levels start again at 1, your rating stays.",
 			"**Badges** (first match, 10/50/100 matches, 5 wins in a row, tournament finalist and more) show on `/profile`; new ones are listed in the weekly post."}, "\n")
 	case HelpTournaments:

@@ -367,7 +367,6 @@ func (b *Bot) reloadConfig() {
 	}
 	merged := *cur
 	merged.Guilds, merged.MainInviteURL, merged.AnnounceLinks, merged.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
-	merged.Batch17A = nc.Batch17A // level_names: the next level sync renames the roles
 	if fmt.Sprint(cur.AppID, cur.TokenFile, cur.APIBase, cur.APIKeyFile, cur.DatabaseURL, cur.RatingDay.Zone, cur.RatingDay.ResetHour != nil,
 		cur.Seasons, cur.RankXPTable) != fmt.Sprint(nc.AppID, nc.TokenFile, nc.APIBase, nc.APIKeyFile, nc.DatabaseURL, nc.RatingDay.Zone,
 		nc.RatingDay.ResetHour != nil, nc.Seasons, nc.RankXPTable) {

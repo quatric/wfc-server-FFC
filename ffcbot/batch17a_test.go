@@ -358,42 +358,6 @@ func TestReportButtons(t *testing.T) {
 	}
 }
 
-// Item 8: themed level names, from the config or the defaults; the role name keeps the number unless too long.
-func TestLevelNames(t *testing.T) {
-	c := &Config{}
-	if c.LevelRoleName(3) != "Lv 3 · Bone Cleaner" || c.LevelRoleName(10) != "Lv 10 · Fossil Champion" || c.LevelLabel(1) != "Level 1 · Fossil Digger" {
-		t.Fatal(c.LevelRoleName(3), c.LevelRoleName(10))
-	}
-	for k, n := range DefaultLevelNames {
-		if roleNameProblem(n, maxLevelName) != "" || len([]rune(RankRoleName(k+1))) > maxLevelRoleName || !strings.HasPrefix(RankRoleName(k+1), "Lv ") {
-			t.Fatal(n)
-		}
-	}
-	if s := LevelRoleNameOf(10, strings.Repeat("x", 32)); s != "Lv 10 · "+strings.Repeat("x", 32) {
-		t.Fatal("the longest allowed name lost its number:", s)
-	}
-	if s := LevelRoleNameOf(10, strings.Repeat("x", 33)); s != strings.Repeat("x", 33) {
-		t.Fatal("too long, still numbered:", s)
-	}
-	names := make([]string, 10)
-	for k := range names {
-		names[k] = "Name " + string(rune('A'+k))
-	}
-	c.LevelNames = names
-	if errs := c.validateBatch17A(); len(errs) != 0 || c.LevelRoleName(2) != "Lv 2 · Name B" {
-		t.Fatal(errs, c.LevelRoleName(2))
-	}
-	c.LevelNames = names[:9]
-	if errs := c.validateBatch17A(); len(errs) != 1 {
-		t.Fatal(errs)
-	}
-	names[3], names[4] = "@everyone", "Name A"
-	c.LevelNames = names
-	if errs := c.validateBatch17A(); len(errs) != 2 {
-		t.Fatal(errs)
-	}
-}
-
 // Item 4: the /profile headline: level with a progress bar, rating with its place, provisional while new, the
 // record in one line.
 func TestProfileCard(t *testing.T) {
@@ -407,10 +371,10 @@ func TestProfileCard(t *testing.T) {
 	if bar, pct, next := LevelProgress(99999); pct != 100 || next != 0 || !strings.HasPrefix(bar, "▰▰▰▰▰▰▰▰▰▰") {
 		t.Fatal(bar)
 	}
-	c := ProfileCard{Name: "Nate", Level: 3, LevelName: "Bone Cleaner", XP: 365, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
+	c := ProfileCard{Name: "Nate", Level: 3, XP: 365, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
 		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30}
 	h := c.Headline()
-	for _, want := range []string{"**Level 3 · Bone Cleaner**", "▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
+	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
 		"12 matches won · 31 battles won"} {
 		if !strings.Contains(h, want) {
 			t.Fatal(want, "\n", h)

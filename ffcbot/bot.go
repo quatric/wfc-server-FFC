@@ -1628,9 +1628,8 @@ func (b *Bot) syncRanks() {
 	}
 }
 
-// ensureRankRoles: deletes the first system's stored level roles once, creates any missing level role, renames
-// existing ones to their current name (e.g. "FFC Level 3" -> "Lv 3 · Bone Cleaner", batch 17a) by stored id so members
-// keep them, keeps Level 10 highest.
+// ensureRankRoles: deletes the first system's stored level roles once, creates any missing "FFC Level N" role, renames
+// existing ones to their current name (e.g. "FFC Rank N" -> "FFC Level N") so members keep them, keeps Level 10 highest.
 func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]string, error) {
 	existing, err := b.s.GuildRoles(guildID)
 	if err != nil {
@@ -1665,7 +1664,7 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	}
 	for rank := 1; rank <= MaxRank; rank++ {
 		if id, ok := roles[rank]; ok && present[id] {
-			if want := b.cfg().LevelRoleName(rank); names[id] != want {
+			if want := RankRoleName(rank); names[id] != want {
 				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Name: want}); err != nil {
 					log.Printf("rename role %s to %q in %s: %v", id, want, guildID, err)
 				}
@@ -1673,7 +1672,7 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 			continue
 		}
 		hoist, mentionable := false, false
-		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: b.cfg().LevelRoleName(rank), Hoist: &hoist, Mentionable: &mentionable})
+		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: RankRoleName(rank), Hoist: &hoist, Mentionable: &mentionable})
 		if err != nil {
 			return nil, err
 		}

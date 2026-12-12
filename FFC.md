@@ -349,7 +349,7 @@ real DS by this batch).
   Bot batch 14 (no-show forfeits, round robin, the bracket embed, tournament edge-case fixes) is bot-only: no server
   or bot API change; see ffcbot/README.md "Tournaments, batch 14". Bot batch 16 (command merges, report flow, XP)
   is bot-only too: no server or bot API change; see ffcbot/README.md "Batch 16". Bot batch 17a (player UX: Get
-  started panel, who-won buttons, profile card, leaderboard buttons, live leaderboard, level names, linked role) is
+  started panel, who-won buttons, profile card, leaderboard buttons, live leaderboard, linked role) is
   bot-only as well: no server or bot API change, no bot database migration; see ffcbot/README.md "Batch 17a".
   Bot batch 17b (looking-for-battle board, status additions, rematch button, achievements, weekly highlights, season
   recap, rating-tier roles, context menus, mod-editable error codes) is bot-only too: it reads the existing `status`,
