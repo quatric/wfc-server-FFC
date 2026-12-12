@@ -1454,7 +1454,8 @@ func (b *Bot) weekly() {
 		if err != nil {
 			continue
 		}
-		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions()}); err != nil {
+		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions(),
+			Embeds: b.weeklyEmbeds17b(ctx, g)}); err != nil { // batch 17b: weekly highlights (highlights.go)
 			log.Printf("weekly post in %s: %v", g.GuildID, err)
 			continue
 		}

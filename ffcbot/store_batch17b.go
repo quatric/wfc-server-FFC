@@ -221,7 +221,32 @@ func (s *Store) AchievementsOf(ctx context.Context, id string) ([]Achievement, e
 	return s.queryAchievements(ctx, `WHERE discord_id = $1 ORDER BY earned_at, badge`, id)
 }
 
-// NewAchievements: badges to announce stored in [from, to), oldest first.
+// NewAchievements: badges to announce stored in [from, to], oldest first (to included: a run just before the weekly
+// post stores them at that moment).
 func (s *Store) NewAchievements(ctx context.Context, from, to time.Time) ([]Achievement, error) {
-	return s.queryAchievements(ctx, `WHERE announce AND created_at >= $1 AND created_at < $2 ORDER BY created_at, discord_id, badge`, from, to)
+	return s.queryAchievements(ctx, `WHERE announce AND created_at >= $1 AND created_at <= $2 ORDER BY created_at, discord_id, badge`, from, to)
+}
+
+// FinalsBetween: final matches that started in [from, to), oldest first.
+func (s *Store) FinalsBetween(ctx context.Context, from, to time.Time) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'final' AND started_at >= $1 AND started_at < $2 ORDER BY started_at, id`, from, to)
+}
+
+// LinkedBetween: accounts whose first finished link request was made in [from, to), in that order.
+func (s *Store) LinkedBetween(ctx context.Context, from, to time.Time) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id FROM link_requests WHERE state = 'linked' GROUP BY discord_id
+		HAVING min(created_at) >= $1 AND min(created_at) < $2 ORDER BY min(created_at), discord_id`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

@@ -452,3 +452,35 @@ func TestAchievementsPostgres(t *testing.T) {
 		t.Fatal(as)
 	}
 }
+
+// The weekly post carries the highlights embed; nobody is pinged; hidden players are left out.
+func TestWeeklyHighlightsPostPostgres(t *testing.T) {
+	b, rd, _, s := bot17b(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 14, 18, 30, 0, 0, time.UTC) // Monday 13:30 New York
+	b.now = func() time.Time { return now }
+	cfg := *b.cfg()
+	cfg.Guilds = []GuildConfig{{GuildID: testMain, Main: true, LeaderboardChannel: "lb"}}
+	h := 13
+	cfg.WeeklyPost = WeeklyPost{Enabled: true, Weekday: "Monday", Hour: &h, Zone: "America/New_York"}
+	cfg.WeeklyPost.loc, _ = time.LoadLocation("America/New_York")
+	cfg.WeeklyPost.hour = h
+	b.cfgp.Store(&cfg)
+	_ = s.SetMeta(ctx, "achievements_seeded", "1")
+	finalMatch(t, s, 1, "111", "222", 2, 1, now.Add(-24*time.Hour))
+	finalMatch(t, s, 2, "111", "333", 2, 1, now.Add(-23*time.Hour))
+	_ = s.SetSettings(ctx, "333", MemberSettings{HideBoard: true})
+	b.weekly()
+	calls := callsTo(rd.take(), "POST", "/channels/lb/messages")
+	if len(calls) != 1 {
+		t.Fatal(calls)
+	}
+	body := calls[0].Body
+	if !strings.Contains(body, "This week's highlights") || !strings.Contains(body, `Most active:** \u003c@111\u003e · 2 matches`) ||
+		!strings.Contains(body, "First match") || strings.Contains(body, "333") {
+		t.Fatal(body)
+	}
+	if parse, users, roles, ok := allowed(t, body); !ok || len(parse)+len(users)+len(roles) != 0 {
+		t.Fatal("weekly post may ping", body)
+	}
+}

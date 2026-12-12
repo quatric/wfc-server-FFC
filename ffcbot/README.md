@@ -441,6 +441,12 @@ No DMs; nothing reads chat.
   never pinged. The first run stores old history with `announce = false` (meta `achievements_seeded`), so the first
   weekly post isn't flooded. Deleted accounts earn none; `/forget-me` deletes a member's badges, `/mod transfer` moves
   them.
+- **Weekly highlights** (`highlights.go`): the weekly leaderboard post gets an embed "This week's highlights" over the
+  last 7 days: most active player (most final matches with a score), biggest upset (a rated match won by the player
+  whose rating before it was lower; the largest gap), longest win streak (2+, within the week), new players (first
+  finished link this week) and new badges (stored this week, `announce = true`). Players are mentions inside the
+  embed, with the post's allowed_mentions empty: nobody is pinged. Hidden, banned and deleted players are left out; a
+  server with `weekly_scope` "server" gets its members only. Nothing to show = no embed.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`.
 - Database (idempotent, on start): table `lfb_entries`.

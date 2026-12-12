@@ -135,3 +135,47 @@ func TestTournamentFinalists(t *testing.T) {
 		t.Fatal(f) // b dropped
 	}
 }
+
+func TestWeeklyHighlights(t *testing.T) {
+	start := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
+	rated := func(id int64, a, c string, sa, sb int, at time.Time, beforeA, beforeB float64, da, db int) *Match {
+		m := achM(id, a, c, sa, sb, at, true, beforeA+float64(da), beforeB+float64(db))
+		m.DeltaA, m.DeltaB = da, db
+		return m
+	}
+	ms := []*Match{
+		rated(1, "low", "high", 2, 0, start, 950, 1150, 30, -30), // upset by 200
+		rated(2, "low", "mid", 1, 0, start.Add(time.Hour), 980, 1000, 20, -20),
+		rated(3, "high", "low", 1, 0, start.Add(2*time.Hour), 1120, 1000, 10, -10),   // low's streak ends at 2
+		rated(4, "hidden", "high", 3, 0, start.Add(3*time.Hour), 800, 1200, 40, -40), // bigger, but hidden
+		achM(5, "mid", "high", 1, 0, start.Add(4*time.Hour), false, 0, 0),
+	}
+	keep := func(id string) bool { return id != "hidden" }
+	w := WeeklyStats(ms, []string{"new1", "hidden", "new1"}, []Achievement{{DiscordID: "low", Badge: BadgeFirstMatch},
+		{DiscordID: "low", Badge: BadgeStreak5}, {DiscordID: "hidden", Badge: BadgeFirstMatch}}, keep)
+	if w.Active != "high" || w.ActiveN != 4 {
+		t.Fatal("active", w.Active, w.ActiveN)
+	}
+	if w.UpsetW != "low" || w.UpsetL != "high" || w.UpsetGap != 200 {
+		t.Fatal("upset", w)
+	}
+	if w.Streak != "low" || w.StreakN != 2 {
+		t.Fatal("streak", w.Streak, w.StreakN)
+	}
+	if len(w.NewPlayers) != 1 || len(w.NewBadgeOrder) != 1 {
+		t.Fatal(w.NewPlayers, w.NewBadgeOrder)
+	}
+	e := HighlightsEmbed(w)
+	for _, want := range []string{"<@high> · 4 matches", "<@low> beat <@high>, rated 200 higher", "<@low> · 2 wins in a row",
+		"New players:** <@new1>", "<@low>: 🎉 First match, 🔥 5 wins in a row"} {
+		if !strings.Contains(e.Description, want) {
+			t.Fatalf("%q missing: %s", want, e.Description)
+		}
+	}
+	if strings.Contains(e.Description, "hidden") {
+		t.Fatal(e.Description)
+	}
+	if HighlightsEmbed(WeeklyStats(nil, nil, nil, keep)) != nil {
+		t.Fatal("empty week embed")
+	}
+}
