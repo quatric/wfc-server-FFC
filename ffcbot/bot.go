@@ -133,6 +133,7 @@ var commands = []*discordgo.ApplicationCommand{
 			{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
 			statusChannelOption, // batch 14: status.go
 			panelOption,         // batch 17a: panel.go
+			liveBoardOption,     // batch 17a: livelb.go
 		}},
 }
 

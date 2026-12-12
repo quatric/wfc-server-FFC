@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -74,11 +75,12 @@ func (b *Bot) deferPrivate(i *discordgo.InteractionCreate) {
 type uxState struct {
 	postMu   sync.Mutex // one panel / live-leaderboard post or linked-role creation at a time (no doubles)
 	mu       sync.Mutex
-	meta     kv              // nil = b.store (tests: a map)
-	linkedOK map[string]bool // "guild:user" already holds the linked role (linkedrole.go)
-	linkedAt time.Time       // last linked-role sync
-	fullAt   time.Time       // last full linked-role sync (also members already seen)
-	panelAt  time.Time       // last check that the panel exists (panel.go)
+	meta     kv                   // nil = b.store (tests: a map)
+	linkedOK map[string]bool      // "guild:user" already holds the linked role (linkedrole.go)
+	linkedAt time.Time            // last linked-role sync
+	fullAt   time.Time            // last full linked-role sync (also members already seen)
+	panelAt  time.Time            // last check that the panel exists (panel.go)
+	live     map[string]liveState // per server: the live leaderboard's last text and edit (livelb.go)
 }
 
 // uxKV: the meta table (nil without a database).
@@ -92,8 +94,8 @@ func (b *Bot) uxKV() kv {
 	return b.store
 }
 
-// uxTick: batch 17a's minute loop (main.go): the panel check every panelCheckEvery, the linked-role sync every
-// linkedSyncEvery.
+// uxTick: batch 17a's minute loop (main.go): the panel check every panelCheckEvery, the live leaderboards (each
+// edited at most every liveEvery), the linked-role sync every linkedSyncEvery.
 func (b *Bot) uxTick() {
 	now := b.now()
 	b.ux.mu.Lock()
@@ -115,6 +117,9 @@ func (b *Bot) uxTick() {
 		b.checkPanel(ctx)
 		cancel()
 	}
+	lctx, lcancel := context.WithTimeout(context.Background(), time.Minute)
+	b.liveTick(lctx)
+	lcancel()
 	if due {
 		b.syncLinkedRoles(full)
 	}

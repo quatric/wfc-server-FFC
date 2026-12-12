@@ -542,3 +542,11 @@ func TestBoardV2(t *testing.T) {
 		}
 	}
 }
+
+// Item 12: the live leaderboard is edited only when its text changed, at most once per liveEvery.
+func TestLiveDue(t *testing.T) {
+	if !LiveDue(liveState{}, "x", t0) || LiveDue(liveState{text: "x", at: t0}, "x", t0.Add(time.Hour)) ||
+		LiveDue(liveState{text: "x", at: t0}, "y", t0.Add(4*time.Minute)) || !LiveDue(liveState{text: "x", at: t0}, "y", t0.Add(liveEvery)) {
+		t.Fatal("LiveDue")
+	}
+}

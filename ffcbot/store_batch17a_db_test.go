@@ -248,3 +248,63 @@ func TestLeaderboardButtonsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// Item 12: /setup leaderboard_live posts one message; it is edited when the board changes (at most every 5
+// minutes) and posted again when deleted; its buttons answer privately.
+func TestLiveLeaderboardPostgres(t *testing.T) {
+	b, _, _, s := dbBot(t)
+	ctx := context.Background()
+	rd := &routeDiscord{routes: map[string]string{}, gone: map[string]bool{}}
+	b.s.Client = &http.Client{Transport: rd}
+	now := time.Now()
+	clock := now
+	b.now = func() time.Time { return clock }
+	rate := func(id int64, a, bb string, at time.Time) {
+		m := b17Match(t, s, id, a, bb, at)
+		m.Report.Answer(ClaimA, sc(2, 0, 0), at.Add(time.Hour))
+		m.Report.Answer(ClaimB, sc(2, 0, 0), at.Add(time.Hour))
+		_ = s.SaveReport(ctx, m)
+	}
+	for k := int64(0); k < 5; k++ {
+		rate(200+k, "111", "222", now.Add(-time.Duration(k+1)*25*time.Hour))
+	}
+	b.replay(ctx)
+	g := b.guild(testMain)
+	if msg := b.setupLiveBoard(g, "live"); msg != "" {
+		t.Fatal(msg)
+	}
+	out := sentText(rd.take())
+	if !strings.Contains(out, "POST /api/v9/channels/live/messages") || !strings.Contains(out, "Live leaderboard") || !strings.Contains(out, "ux:lbs:g:-") {
+		t.Fatal(out)
+	}
+	b.liveTick(ctx)
+	if out := sentText(rd.take()); strings.Contains(out, "/channels/live/") {
+		t.Fatal("edited without a change:", out)
+	}
+	rate(210, "222", "111", now.Add(-2*time.Hour))
+	b.replay(ctx)
+	clock = now.Add(time.Minute)
+	b.liveTick(ctx)
+	if out := sentText(rd.take()); strings.Contains(out, "/channels/live/") {
+		t.Fatal("edited within 5 minutes:", out)
+	}
+	clock = now.Add(6 * time.Minute)
+	b.liveTick(ctx)
+	if out := sentText(rd.take()); !strings.Contains(out, "PATCH /api/v9/channels/live/messages/1") {
+		t.Fatal(out)
+	}
+	rate(211, "222", "111", now.Add(-3*time.Hour))
+	b.replay(ctx)
+	rd.gone["PATCH /channels/live/messages/1"] = true
+	clock = now.Add(12 * time.Minute)
+	b.liveTick(ctx)
+	if out := sentText(rd.take()); !strings.Contains(out, "POST /api/v9/channels/live/messages") {
+		t.Fatal(out)
+	}
+	// A press on the live message: a private copy for the presser.
+	b.onInteraction(b.s, button(testMain, member("111"), "ux:lb:g:r:1:-:me"))
+	calls := rd.take()
+	if !deferKind(t, calls) || !strings.Contains(sentText(calls), ":111:") {
+		t.Fatal(sentText(calls))
+	}
+}
