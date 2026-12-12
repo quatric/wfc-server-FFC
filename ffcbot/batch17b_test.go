@@ -185,7 +185,7 @@ func TestWeeklyHighlights(t *testing.T) {
 		t.Fatal(w.NewPlayers, w.NewBadgeOrder)
 	}
 	e := HighlightsEmbed(w)
-	for _, want := range []string{"<@high> · 4 matches", "<@low> beat <@high>, rated 200 higher", "<@low> · 2 wins in a row",
+	for _, want := range []string{"<@high> · 4 matches", "<@low> beat <@high> (rated 200 higher)", "<@low> · 2 wins in a row",
 		"New players:** <@new1>", "<@low>: 🎉 First match, 🔥 5 wins in a row"} {
 		if !strings.Contains(e.Description, want) {
 			t.Fatalf("%q missing: %s", want, e.Description)

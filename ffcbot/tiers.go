@@ -63,7 +63,7 @@ func (b *Bot) settingsTier17b(ctx context.Context, user string, opts []*discordg
 	case !anyServer:
 		return "\n· rating tier role: on (no server uses tier roles yet)"
 	}
-	return "\n· rating tier role: on (in the servers that use tier roles; after 5 matches that counted for rating)"
+	return "\n· rating tier role: on (where a server uses them, after 5 rated matches)"
 }
 
 // tierTick: start a tier check every tierSyncEvery (in the background: role changes are paced).

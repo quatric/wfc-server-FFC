@@ -118,7 +118,7 @@ func HighlightsEmbed(w WeekStats) *discordgo.MessageEmbed {
 		lines = append(lines, fmt.Sprintf("🏃 **Most active:** %s · %s", mention(w.Active), plural(w.ActiveN, "match", "matches")))
 	}
 	if w.UpsetGap > 0 {
-		lines = append(lines, fmt.Sprintf("😮 **Biggest upset:** %s beat %s, rated %d higher", mention(w.UpsetW), mention(w.UpsetL), w.UpsetGap))
+		lines = append(lines, fmt.Sprintf("😮 **Biggest upset:** %s beat %s (rated %d higher)", mention(w.UpsetW), mention(w.UpsetL), w.UpsetGap))
 	}
 	if w.StreakN > 0 {
 		lines = append(lines, fmt.Sprintf("🔥 **Longest win streak:** %s · %d wins in a row", mention(w.Streak), w.StreakN))

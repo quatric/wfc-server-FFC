@@ -568,11 +568,11 @@ func SettingsText(st MemberSettings, changed bool) string {
 	if changed {
 		head = "**Saved.** Your settings"
 	}
-	board := "shown on leaderboards"
+	board := "leaderboards: shown"
 	if st.HideBoard {
-		board = "hidden from leaderboards (your rating is kept; others can't see your playtime)"
+		board = "leaderboards: hidden (your rating stays; others can't see your playtime)"
 	}
-	return head + ":\n· " + board
+	return head + "\n· " + board
 }
 
 // ---------------------------------------------------------------- /h2h
@@ -768,9 +768,9 @@ func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
-			Content: "**Delete your FFC BOT data?** This unlinks every profile, deletes your rating, levels, settings and " +
-				"season results, and replaces your name in past matches with \"(deleted player)\" (your opponents keep their " +
-				"results). It can't be undone.",
+			Content: "**Delete your FFC BOT data?** This can't be undone.\n" +
+				"• Unlinks every game; deletes your rating, levels, settings and season results.\n" +
+				"• Past matches show \"(deleted player)\"; your opponents keep their results.",
 			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 				discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
 			}}}},
@@ -792,12 +792,12 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
-		b.followup(i, "The game server didn't answer, nothing was deleted. Try again in a minute.")
+		b.followup(i, "The game server didn't answer. Nothing was deleted; try again in a minute.")
 		return
 	}
 	for _, p := range ps {
 		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, true); err != nil || !ok {
-			b.followup(i, "Couldn't unlink all your profiles, nothing else was deleted. Try again in a minute.")
+			b.followup(i, "Couldn't unlink all your games. Nothing else was deleted; try again in a minute.")
 			return
 		}
 	}
@@ -811,13 +811,12 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	b.mu.Unlock()
 	if err != nil {
 		log.Printf("forget %s: %v", user, err)
-		b.followup(i, "Your profiles are unlinked, but deleting the rest failed. Please tell a mod.")
+		b.followup(i, "Your games are unlinked, but deleting the rest failed. Please tell a mod.")
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
 	b.modLogMain(ctx, "🗑️ A player used /forget-me: profiles unlinked and bot data deleted.")
-	b.followup(i, "Done: your profiles are unlinked and your FFC BOT data is deleted. Old posts are being updated to say "+
-		"\"(deleted player)\" (this can take a few minutes).")
+	b.followup(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.")
 	go b.rerenderMember(tomb)
 }
 

@@ -84,7 +84,7 @@ func fmtUptime(s int64) string {
 // StatusEmbed: the status channel's embed (without timestamp).
 func StatusEmbed(st ServerStatus, err error) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{Title: "FFC server status", Color: 0x2a7a3b,
-		Footer: &discordgo.MessageEmbedFooter{Text: "Checked every minute · edited only when something changes"}}
+		Footer: &discordgo.MessageEmbedFooter{Text: "Checked every minute"}}
 	if err != nil {
 		e.Color = 0xb3261e
 		e.Description = "❌ The game server isn't answering right now."
@@ -108,7 +108,7 @@ func StatusEmbed(st ServerStatus, err error) *discordgo.MessageEmbed {
 		rooms = fmt.Sprint(st.Rooms)
 	}
 	e.Fields = []*discordgo.MessageEmbedField{
-		{Name: "Players online", Value: fmt.Sprint(st.Online), Inline: true},
+		{Name: "Online", Value: fmt.Sprint(st.Online), Inline: true},
 		{Name: "In battle", Value: fmt.Sprint(st.InBattle), Inline: true},
 		{Name: "Rooms", Value: rooms, Inline: true},
 		{Name: "Server", Value: health, Inline: true},
