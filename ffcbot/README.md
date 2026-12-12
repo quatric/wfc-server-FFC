@@ -19,7 +19,7 @@ database. No privileged gateway intents; it cannot read chat.
   silent for 24 h -> that report counts (48 h, batch 16, when the silent player isn't in the main server). Different scores, or a score against Didn't finish -> (batch 16) a private Fix mine / Send to mods prompt; the mod queue with
   "Use <A>'s score / Use <B>'s score / Void". Nobody reports in 7 days -> expired. Final posts collapse to one line:
   `🏆 @A won 3–2 vs @B (1 draw) · @A 1032 (+16) · @B 984 (−16) · #123`, a drawn session
-  `🤝 @A 2–2 @B · …`, and (batch 16) "(didn't count for rating: you two already played 3 matches that counted today)" when a cap applied.
+  `🤝 @A 2–2 @B · …`, and (batch 16) "(didn't count for rating: you two reached today's limit)" when a cap applied (batch 20 wording).
 - Elo: one rating per Discord account, start 1000, ONE update per session: whoever won more battles in the score wins
   the session (3-2 = one win); equal wins, including only draws, = a drawn session (0.5). K 40 for a player's first
   10 rated sessions, then 20. Daily caps per SERVER day (`rating_day`, default 06:00 America/New_York, DST-aware;
@@ -709,6 +709,35 @@ messages). Neither message is pinned any more (deleting its own message needs no
 with the old copy). Bot-only: no server or bot API change, no database migration. Tests: sticky_test.go (link
 announcement, burst, order, failed delete, start-up check, already last) and sticky_db_test.go (Postgres: the board
 re-post keeps its entries, doesn't ping, later edits go to the new copy; start-up check with a failed delete).
+
+## Batch 20: short, scannable player text (owner, 2026-12-12)
+Owner (screenshot of the panel's "How it works"): "A lot of the text the bot outputs is way wordy and just a wall of
+text"; approved rules ("Yes"): 5 lines or fewer per reply (more goes behind a button or into a /help topic); bullets or
+numbered steps, one idea per line, plain words; each rule explained in ONE place only; lead with the action. Text only,
+plus help-topic buttons; no logic, button id, custom_id prefix or database change; allowed_mentions unchanged.
+- /help and the panel's How it works: the owner's four steps ("`/link` your game (once)", "Battle a linked friend
+  online", "Tap **Report score**: who won?", "The other player taps ✅ **Agree**"), a row of topic buttons
+  (`ux:ht:<topic>`, help_card.go; also usable under public posts: the answer is a new private card) and the topic select.
+  Each topic is an embed (title + at most 8 short lines). New topics: Report deadlines, Levels and seasons, Finding a
+  battle, DNS and Wi-Fi (= /dns), What the bot keeps (= the data policy). `/help topic:` has the same list.
+- Where each rule lives (features.go comment; other texts point there with `HelpRef`, "`/help` → **Topic**"):
+  2-minute minimum / linked players only / what a match is / `/reports`: Battles and reports; 24 h, 48 h and 7-day
+  windows, Fix mine / Send to mods, the modded-ROM Dispute (24 h): Report deadlines; Elo, daily limits (3 per opponent,
+  20 a day, day starts 6 AM Eastern), provisional, leaderboard entry: Rating; XP, levels, seasons, badges: Levels and
+  seasons; the board, battle pings, rematch: Finding a battle; tournaments (never change ratings): Tournaments; error
+  codes and the R-code restore: Connection help; no DMs, /settings, /forget-me: Your data; periods: What the bot keeps.
+- The battle post's head line carries `#n`; the next line is the action. Cap labels say "reached today's limit" (the
+  numbers are in /help Rating). /reports and the /link steps point to /help instead of repeating the 2-minute rule; the
+  /profile card has it as its footer ("Missing a battle? /help → Battles and reports").
+- The rules post (`/setup post_rules`) is one embed per topic (linking, battles, deadlines, rating, tournaments) plus a
+  "More help" embed (/help for the rest; the bot never DMs you).
+- /error keeps the (mod-editable) table text; each of its lines is shown as a bullet.
+- Left long on purpose: the data policy (9 lines: every period must stay listed), the mods topic, lists that are data
+  (leaderboard rows, the last 5 matches on your own /profile, the bracket, the season recap), and mod-only replies.
+- Tests: batch20_test.go (every player help topic, the index, the panel, /dns, the read-back and the /link steps fit 8
+  lines and 600 characters, the policy 10 and 850; each rule's key phrase is in exactly one topic; topic buttons; the
+  rules post's embeds stay under Discord's 6000 characters). Bot-only: no server or bot API change, no database
+  migration.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

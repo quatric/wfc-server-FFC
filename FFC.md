@@ -364,6 +364,9 @@ real DS by this batch).
   a bot post there, such as a ✅ link announcement or a battle ping, they are re-posted at the bottom once the channel
   is quiet for 60 s and the old copy deleted; no longer pinned, no pings) is bot-only too: no server or bot API
   change, no bot database migration; see ffcbot/README.md "Batch 19".
+  Bot batch 20 (short, scannable player text: /help topics of at most 8 lines with topic buttons, each rule explained in
+  one /help topic, the action first on battle posts) is bot-only too: text and help buttons only, no server or bot API
+  change, no bot database migration; see ffcbot/README.md "Batch 20".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default
