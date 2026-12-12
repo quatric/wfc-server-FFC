@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +46,92 @@ func TestLFBConfig(t *testing.T) {
 	c.LFB = LFBConfig{PingRole: "@everyone", Pings: map[string]bool{"999": true}}
 	if len(c.validateBatch17b()) != 2 {
 		t.Fatal(c.validateBatch17b())
+	}
+}
+
+// achM: a final match A vs B with score a-b at start (rated with the given ratings after).
+func achM(id int64, a, bb string, sa, sb int, start time.Time, rated bool, afterA, afterB float64) *Match {
+	m := &Match{ID: id, A: a, B: bb, StartedAt: start, EndedAt: start.Add(10 * time.Minute), Rated: rated, AfterA: afterA, AfterB: afterB}
+	m.Report = Report{State: StateFinal, Outcome: sc(sa, sb, 0)}
+	return m
+}
+
+func TestComputeAchievements(t *testing.T) {
+	day := 24 * time.Hour
+	start := time.Date(2027, 1, 1, 11, 0, 0, 0, time.UTC)
+	var ms []*Match
+	id := int64(0)
+	next := func(a, bb string, sa, sb int, at time.Time, rated bool, ra, rb float64) *Match {
+		id++
+		m := achM(id, a, bb, sa, sb, at, rated, ra, rb)
+		ms = append(ms, m)
+		return m
+	}
+	// "top" plays 5 rated matches (on the board, rating 1200) against p1..p5 and wins each: 5 in a row.
+	for k := 1; k <= 5; k++ {
+		next("top", "p"+strconv.Itoa(k), 2, 0, start.Add(time.Duration(k)*time.Hour), true, 1100+float64(k)*20, 980)
+	}
+	// "kid" beats "top" (on the board, in the top 10) after losing once, then plays 9 more opponents.
+	next("kid", "top", 0, 1, start.Add(10*time.Hour), true, 990, 1210) // top's streak: 6 wins
+	next("kid", "top", 3, 1, start.Add(11*time.Hour), true, 1010, 1190)
+	for k := 1; k <= 9; k++ {
+		next("kid", "q"+strconv.Itoa(k), 1, 1, start.Add(time.Duration(20+k)*time.Hour), false, 0, 0)
+	}
+	// A didn't-finish match counts for nothing; a tombstone opponent isn't "a different opponent" and earns nothing.
+	dnf := achM(999, "kid", "zz", 0, 0, start.Add(40*time.Hour), false, 0, 0)
+	dnf.Report.Outcome = ClaimDNF
+	ms = append(ms, dnf)
+	next("kid", "forgotten-ab", 1, 0, start.Add(41*time.Hour), false, 0, 0)
+	season := Season{N: 2, Start: start, End: start.Add(15 * day)} // 3 weeks (the last one is 1 day)
+	weekly := []time.Time{start.Add(day), start.Add(8 * day), start.Add(14*day + time.Hour)}
+	for _, at := range weekly {
+		next("wk", "wk2", 1, 0, at, false, 0, 0)
+	}
+	next("wk2", "wk3", 1, 0, start.Add(2*day), false, 0, 0)
+	e := ComputeAchievements(AchInputs{Finals: ms, Links: map[string]time.Time{"kid": start, "forgotten-x": start},
+		Seasons: []Season{season}, Tournaments: []AchTournament{{Champion: "kid", Finalists: []string{"kid", "top"}, FinishedAt: start.Add(50 * day)}}})
+	has := func(id, badge string) bool { _, ok := e[id][badge]; return ok }
+	for _, c := range []struct {
+		id, badge string
+		want      bool
+	}{
+		{"top", BadgeFirstMatch, true}, {"top", BadgeStreak5, true}, {"top", BadgeBeatTop10, false}, {"top", BadgeFinalist, true},
+		{"top", BadgeChampion, false},
+		{"kid", BadgeBeatTop10, true}, {"kid", BadgeMatches10, true}, {"kid", BadgeOpponents10, true}, {"kid", BadgeStreak5, false},
+		{"kid", BadgeFirstLink, true}, {"kid", BadgeChampion, true}, {"kid", BadgeFinalist, true}, {"kid", BadgeMatches50, false},
+		{"p1", BadgeFirstMatch, true}, {"p1", BadgeBeatTop10, false},
+		{"wk", BadgeEveryWeek, true}, {"wk2", BadgeEveryWeek, true}, {"wk3", BadgeEveryWeek, false},
+		{"zz", BadgeFirstMatch, false},
+	} {
+		if has(c.id, c.badge) != c.want {
+			t.Errorf("%s %s: got %v", c.id, c.badge, !c.want)
+		}
+	}
+	if len(e["forgotten-ab"])+len(e["forgotten-x"]) != 0 {
+		t.Fatal("a deleted account earned badges")
+	}
+	// kid's first match: the loss at +10 h (ended 10 min later).
+	if got := e["kid"][BadgeFirstMatch]; !got.Equal(start.Add(10*time.Hour + 10*time.Minute)) {
+		t.Fatal(got)
+	}
+	// Same history, same badges (the run is repeatable).
+	if again := ComputeAchievements(AchInputs{Finals: ms, Seasons: []Season{season}}); len(again["kid"]) == 0 || !again["kid"][BadgeBeatTop10].Equal(e["kid"][BadgeBeatTop10]) {
+		t.Fatal("not repeatable")
+	}
+	if l := BadgesLine(map[string]bool{BadgeChampion: true, BadgeFirstMatch: true}); l != "Badges: 🎉 First match · 🏆 Tournament champion" {
+		t.Fatal(l)
+	}
+}
+
+func TestTournamentFinalists(t *testing.T) {
+	de := &Tournament{Format: FormatDoubleElim}
+	if f := TournamentFinalists(de, nil, []*TMatch{{Bracket: BracketFinal, State: TMDone, A: "a", B: "b", Winner: "b"}}); len(f) != 2 {
+		t.Fatal(f)
+	}
+	sw := &Tournament{Format: FormatSwiss}
+	ps := []TPlayer{{ID: "a", Rating: 1000}, {ID: "b", Rating: 1100, Dropped: true}, {ID: "c", Rating: 900}}
+	ms := []*TMatch{{Bracket: BracketSwiss, State: TMDone, A: "b", B: "a", Winner: "b"}, {Bracket: BracketSwiss, State: TMDone, A: "a", B: "c", Winner: "a"}}
+	if f := TournamentFinalists(sw, ps, ms); len(f) != 2 || f[0] != "a" || f[1] != "c" {
+		t.Fatal(f) // b dropped
 	}
 }

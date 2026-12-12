@@ -181,7 +181,10 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	c := b.card(g.GuildID, target, d)
 	c.AvatarURL = b.avatarURL(g.GuildID, target, i.Member)
-	c.Lines = append(c.Lines, b.shortLines(ctx, target)...) // shortnote.go
+	c.Lines = append(c.Lines, b.shortLines(ctx, target)...)                       // shortnote.go
+	if l := strings.TrimSuffix(b.profileBadgesLine(ctx, target), "\n"); l != "" { // batch 17b: achievements.go
+		c.Lines = append(c.Lines, l)
+	}
 	row := []discordgo.MessageComponent{moreStatsButton(target)}
 	viewer := i.Member.User.ID
 	content := ""

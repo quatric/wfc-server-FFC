@@ -59,7 +59,7 @@ func bot17b(t *testing.T) (*Bot, *routeDiscord17b, *fakeServer, *Store) {
 }
 
 // tables17b: every batch 17b table (wiped before each test).
-var tables17b = []string{"lfb_entries", "rematches"}
+var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests"}
 
 func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}
@@ -374,5 +374,81 @@ func TestRematchPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, member("111"), "rematch:41"))
 	if out := sentText(rd.take()); !strings.Contains(out, "too old") {
 		t.Fatal(out)
+	}
+}
+
+// ---------------------------------------------------------------- achievements
+
+// finalMatch stores a final scored match between a and c at start.
+func finalMatch(t *testing.T, s *Store, id int64, a, c string, sa, sb int, start time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	m := &Match{ID: id, A: a, B: c, APID: 5, BPID: 6, StartedAt: start, EndedAt: start.Add(10 * time.Minute), DurationS: 600}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	if _, err := s.InsertMatch(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	m.Report.Answer(ClaimA, sc(sa, sb, 0), start.Add(20*time.Minute))
+	m.Report.Answer(ClaimB, sc(sa, sb, 0), start.Add(21*time.Minute))
+	if err := s.SaveReport(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAchievementsPostgres(t *testing.T) {
+	b, rd, fs, s := bot17b(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	finalMatch(t, s, 1, "111", "222", 2, 1, now.Add(-48*time.Hour))
+	_ = s.AddLinkRequest(ctx, LinkRequest{RequestID: 1, DiscordID: "111", GuildID: testMain, ProfileID: 5, CreatedAt: now.Add(-72 * time.Hour)})
+	_ = s.SetLinkRequestState(ctx, 1, "linked")
+	// First run: everything from history, not announced.
+	b.achievementsTick(ctx)
+	if as, _ := s.AchievementsOf(ctx, "111"); len(as) != 2 || as[0].Announce {
+		t.Fatal(as)
+	}
+	if as, _ := s.NewAchievements(ctx, now.Add(-time.Hour), now.Add(time.Hour)); len(as) != 0 {
+		t.Fatal("first run announced", as)
+	}
+	// /profile shows them.
+	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+	if out := sentText(rd.take()); !strings.Contains(out, "Badges: 🔗 Linked a friend code · 🎉 First match") {
+		t.Fatal(out)
+	}
+	// Within the hour nothing runs; after it, a new player's first match is stored to announce. Idempotent.
+	finalMatch(t, s, 2, "333", "111", 1, 0, now.Add(-time.Hour))
+	now = now.Add(30 * time.Minute)
+	b.achievementsTick(ctx)
+	if as, _ := s.AchievementsOf(ctx, "333"); len(as) != 0 {
+		t.Fatal("ran within the hour")
+	}
+	now = now.Add(31 * time.Minute)
+	b.achievementsTick(ctx)
+	b.achievementsTick(ctx)
+	if err := b.updateAchievements(ctx); err != nil {
+		t.Fatal(err)
+	}
+	as, _ := s.NewAchievements(ctx, now.Add(-time.Hour), now.Add(time.Hour))
+	if len(as) != 1 || as[0].DiscordID != "333" || as[0].Badge != BadgeFirstMatch || !as[0].Announce {
+		t.Fatal(as)
+	}
+	// /mod transfer moves them; /forget-me deletes them, and the next run gives the stand-in none.
+	if err := s.RewriteMember(ctx, "111", "444", false); err != nil {
+		t.Fatal(err)
+	}
+	if as, _ := s.AchievementsOf(ctx, "444"); len(as) != 2 {
+		t.Fatal(as)
+	}
+	if err := s.RewriteMember(ctx, "444", "forgotten-1", true); err != nil {
+		t.Fatal(err)
+	}
+	_ = b.updateAchievements(ctx)
+	if as, _ := s.AchievementsOf(ctx, "forgotten-1"); len(as) != 0 {
+		t.Fatal(as)
+	}
+	if as, _ := s.AchievementsOf(ctx, "444"); len(as) != 0 {
+		t.Fatal(as)
 	}
 }

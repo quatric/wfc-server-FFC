@@ -427,6 +427,20 @@ No DMs; nothing reads chat.
   "🔁 @A wants a rematch with @B!" in that post's channel: in the main server it pings only the other player (never
   the one who pressed); in an offshoot copy it pings nobody. One per post (table `rematches`): that post's button
   then goes; the other server's copy keeps its own.
+- **Achievements** (`achievements.go`): badges computed from history (final matches, finished tournaments, finished
+  link requests plus the game server's current links) and stored in the `achievements` table with ON CONFLICT DO
+  NOTHING, so the run is idempotent and repeatable: hourly from the minute tick (meta `ach_last`) and right before the
+  weekly post. Once earned a badge stays (a later void doesn't take it back). "Match" = a final match with a score
+  (not "didn't finish"; tournament and over-the-cap matches count). Badges: 🔗 Linked a friend code; 🎉 First match;
+  🔟 10, 🎖️ 50, 💯 100 matches; 🤝 10 different opponents; 🔥 5 wins in a row (a loss or drawn match resets it);
+  ⚔️ Beat a top-10 player (the opponent was in the top 10 of players with 5+ rated matches, by rating, just before
+  that match); 📅 Played every week of a season (ended seasons, 7-day weeks from the season start, the last may be
+  shorter; Season 1 from the first match); 🥈 Tournament finalist (double elimination: the grand final's two players;
+  Swiss/round robin: the top two who didn't drop); 🏆 Tournament champion. `/profile` shows them as emoji + name
+  (standard Unicode emoji; application emojis would need uploaded images). Announced only in the weekly post (below),
+  never pinged. The first run stores old history with `announce = false` (meta `achievements_seeded`), so the first
+  weekly post isn't flooded. Deleted accounts earn none; `/forget-me` deletes a member's badges, `/mod transfer` moves
+  them.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`.
 - Database (idempotent, on start): table `lfb_entries`.

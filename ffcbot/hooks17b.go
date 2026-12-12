@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,9 @@ func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 // tick17b runs every minute from tick().
 func (b *Bot) tick17b() {
 	b.lfbTick()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	b.achievementsTick(ctx)
 }
 
 // setup17b applies this batch's /setup options (Manage Server already checked) and returns lines for the reply.

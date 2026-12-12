@@ -1,0 +1,393 @@
+package main
+
+import (
+	"context"
+	"log"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Achievements (batch 17b, owner). Badges are COMPUTED FROM HISTORY (the bot's final matches, finished tournaments,
+// link requests and the game server's current links) and stored in the achievements table with INSERT ... ON
+// CONFLICT DO NOTHING, so a run is idempotent and can be repeated any time (hourly from tick, and right before the
+// weekly post). A badge, once earned, is kept: a later void doesn't take it back. Deleted (forgotten) accounts earn
+// none; /forget-me deletes a member's badges, /mod transfer moves them (memberRewriteHooks).
+//
+// /profile shows them as emoji + name (standard Unicode emoji: application emojis would need uploading images, not
+// simple). New badges are announced only in the weekly post (highlights.go), never as separate pings. The first run
+// over old history stores what was already earned without announcing it (announce=false), so the first weekly post
+// after the install isn't flooded.
+
+// Badge ids (stored) in display order.
+const (
+	BadgeFirstMatch  = "first_match"
+	BadgeMatches10   = "matches_10"
+	BadgeMatches50   = "matches_50"
+	BadgeMatches100  = "matches_100"
+	BadgeBeatTop10   = "beat_top10"
+	BadgeStreak5     = "streak_5"
+	BadgeEveryWeek   = "every_week"
+	BadgeFinalist    = "t_finalist"
+	BadgeChampion    = "t_champion"
+	BadgeFirstLink   = "first_link"
+	BadgeOpponents10 = "opponents_10"
+)
+
+// Badge is one achievement's look.
+type Badge struct {
+	ID, Emoji, Name string
+}
+
+// Badges: every badge, in display order.
+var Badges = []Badge{
+	{BadgeFirstLink, "🔗", "Linked a friend code"},
+	{BadgeFirstMatch, "🎉", "First match"},
+	{BadgeMatches10, "🔟", "10 matches"},
+	{BadgeMatches50, "🎖️", "50 matches"},
+	{BadgeMatches100, "💯", "100 matches"},
+	{BadgeOpponents10, "🤝", "10 different opponents"},
+	{BadgeStreak5, "🔥", "5 wins in a row"},
+	{BadgeBeatTop10, "⚔️", "Beat a top-10 player"},
+	{BadgeEveryWeek, "📅", "Played every week of a season"},
+	{BadgeFinalist, "🥈", "Tournament finalist"},
+	{BadgeChampion, "🏆", "Tournament champion"},
+}
+
+// BadgeByID: the look of a stored badge id (ok=false for an unknown one).
+func BadgeByID(id string) (Badge, bool) {
+	for _, bd := range Badges {
+		if bd.ID == id {
+			return bd, true
+		}
+	}
+	return Badge{}, false
+}
+
+// AchTournament: a finished tournament's finalists (the two players of the final; Swiss and round robin: the top two
+// who didn't drop) and champion.
+type AchTournament struct {
+	Champion   string
+	Finalists  []string
+	FinishedAt time.Time
+}
+
+// AchInputs: the history badges are computed from.
+type AchInputs struct {
+	Finals      []*Match             // final matches (any order)
+	Links       map[string]time.Time // Discord id -> first link
+	Tournaments []AchTournament      // finished tournaments
+	Seasons     []Season             // ENDED seasons (Season 1's Start may be zero: then it starts at the first match)
+}
+
+// Earned: player -> badge -> when the history shows it was reached.
+type Earned map[string]map[string]time.Time
+
+func (e Earned) add(id, badge string, at time.Time) {
+	if IsTombstone(id) || id == "" || id == ByeID {
+		return
+	}
+	if e[id] == nil {
+		e[id] = map[string]time.Time{}
+	}
+	if old, ok := e[id][badge]; !ok || at.Before(old) {
+		e[id][badge] = at
+	}
+}
+
+// ComputeAchievements: every badge the history shows. Pure, so the same history always gives the same badges.
+func ComputeAchievements(in AchInputs) Earned {
+	out := Earned{}
+	for id, at := range in.Links {
+		out.add(id, BadgeFirstLink, at)
+	}
+	// Scored final matches (not "didn't finish"), in match order.
+	var ms []*Match
+	for _, m := range in.Finals {
+		if m.Report.State != StateFinal {
+			continue
+		}
+		if _, ok := ParseClaim(m.Report.Outcome); ok {
+			ms = append(ms, m)
+		}
+	}
+	sort.Slice(ms, func(i, j int) bool {
+		if !ms[i].StartedAt.Equal(ms[j].StartedAt) {
+			return ms[i].StartedAt.Before(ms[j].StartedAt)
+		}
+		return ms[i].ID < ms[j].ID
+	})
+	count := map[string]int{}
+	streak := map[string]int{}
+	opps := map[string]map[string]bool{}
+	rating := map[string]float64{} // the Elo after each player's last rated match so far
+	rated := map[string]int{}
+	for _, m := range ms {
+		sc, _ := ParseClaim(m.Report.Outcome)
+		at := m.EndedAt
+		// Top 10 BEFORE this match: players on the leaderboard (LeaderboardMinN rated matches) by rating.
+		top := topTen(rating, rated)
+		for _, side := range []struct {
+			me, other string
+			won, lost int
+		}{{m.A, m.B, sc.A, sc.B}, {m.B, m.A, sc.B, sc.A}} {
+			count[side.me]++
+			switch count[side.me] {
+			case 1:
+				out.add(side.me, BadgeFirstMatch, at)
+			case 10:
+				out.add(side.me, BadgeMatches10, at)
+			case 50:
+				out.add(side.me, BadgeMatches50, at)
+			case 100:
+				out.add(side.me, BadgeMatches100, at)
+			}
+			if !IsTombstone(side.other) {
+				if opps[side.me] == nil {
+					opps[side.me] = map[string]bool{}
+				}
+				opps[side.me][side.other] = true
+				if len(opps[side.me]) == 10 {
+					out.add(side.me, BadgeOpponents10, at)
+				}
+			}
+			switch {
+			case side.won > side.lost:
+				streak[side.me]++
+				if streak[side.me] == 5 {
+					out.add(side.me, BadgeStreak5, at)
+				}
+				if top[side.other] {
+					out.add(side.me, BadgeBeatTop10, at)
+				}
+			default: // a loss or a drawn match ends a streak
+				streak[side.me] = 0
+			}
+		}
+		if m.Rated {
+			rating[m.A], rating[m.B] = m.AfterA, m.AfterB
+			rated[m.A]++
+			rated[m.B]++
+		}
+	}
+	// Every week of an ended season: the season split into 7-day weeks from its start (the last one may be shorter),
+	// at least one scored match started in each.
+	first := time.Time{}
+	if len(ms) > 0 {
+		first = ms[0].StartedAt
+	}
+	for _, s := range in.Seasons {
+		start := s.Start
+		if start.IsZero() {
+			start = first
+		}
+		if start.IsZero() || !start.Before(s.End) {
+			continue
+		}
+		weeks := int((s.End.Sub(start) + 7*24*time.Hour - 1) / (7 * 24 * time.Hour))
+		played := map[string]map[int]bool{}
+		for _, m := range ms {
+			if m.StartedAt.Before(start) || !m.StartedAt.Before(s.End) {
+				continue
+			}
+			w := int(m.StartedAt.Sub(start) / (7 * 24 * time.Hour))
+			for _, id := range []string{m.A, m.B} {
+				if played[id] == nil {
+					played[id] = map[int]bool{}
+				}
+				played[id][w] = true
+			}
+		}
+		for id, ws := range played {
+			if len(ws) == weeks {
+				out.add(id, BadgeEveryWeek, s.End)
+			}
+		}
+	}
+	for _, t := range in.Tournaments {
+		for _, id := range t.Finalists {
+			out.add(id, BadgeFinalist, t.FinishedAt)
+		}
+		if t.Champion != "" {
+			out.add(t.Champion, BadgeFinalist, t.FinishedAt)
+			out.add(t.Champion, BadgeChampion, t.FinishedAt)
+		}
+	}
+	return out
+}
+
+// topTen: the ids in the top 10 of the players with LeaderboardMinN rated matches, by rating (ties by id).
+func topTen(rating map[string]float64, rated map[string]int) map[string]bool {
+	var ids []string
+	for id, n := range rated {
+		if n >= LeaderboardMinN {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		if rating[ids[i]] != rating[ids[j]] {
+			return rating[ids[i]] > rating[ids[j]]
+		}
+		return ids[i] < ids[j]
+	})
+	out := map[string]bool{}
+	for k, id := range ids {
+		if k == 10 {
+			break
+		}
+		out[id] = true
+	}
+	return out
+}
+
+// TournamentFinalists: the two players of the final of a finished tournament: double elimination = the grand
+// final's players; Swiss and round robin = the top two of the standings who didn't drop.
+func TournamentFinalists(t *Tournament, ps []TPlayer, ms []*TMatch) []string {
+	if t.Format == FormatDoubleElim {
+		for _, m := range ms {
+			if m.Bracket == BracketFinal && m.State == TMDone {
+				var out []string
+				for _, id := range []string{m.A, m.B} {
+					if id != "" && id != ByeID {
+						out = append(out, id)
+					}
+				}
+				return out
+			}
+		}
+		return nil
+	}
+	ids := make([]string, 0, len(ps))
+	rating, dropped := map[string]float64{}, map[string]bool{}
+	for _, p := range ps {
+		ids = append(ids, p.ID)
+		rating[p.ID], dropped[p.ID] = p.Rating, p.Dropped
+	}
+	var st []Standing
+	if t.Format == FormatRoundRobin {
+		st = RoundRobinStandings(ids, rating, ms)
+	} else {
+		st = SwissStandings(ids, rating, ms)
+	}
+	var out []string
+	for _, s := range st {
+		if !dropped[s.ID] && len(out) < 2 {
+			out = append(out, s.ID)
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- running it
+
+// achievementsEvery: how often tick recomputes the badges.
+const achievementsEvery = time.Hour
+
+// achievementsTick: the hourly recompute (meta ach_last).
+func (b *Bot) achievementsTick(ctx context.Context) {
+	last, _ := b.store.Meta(ctx, "ach_last")
+	if t, err := strconv.ParseInt(last, 10, 64); err == nil && b.now().Sub(time.Unix(t, 0)) < achievementsEvery {
+		return
+	}
+	if err := b.updateAchievements(ctx); err != nil {
+		log.Printf("achievements: %v", err)
+		return
+	}
+	_ = b.store.SetMeta(ctx, "ach_last", strconv.FormatInt(b.now().Unix(), 10))
+}
+
+// updateAchievements computes every badge from history and stores the new ones. The very first run stores them
+// without announcing (meta achievements_seeded).
+func (b *Bot) updateAchievements(ctx context.Context) error {
+	in, err := b.achievementInputs(ctx)
+	if err != nil {
+		return err
+	}
+	seeded, err := b.store.Meta(ctx, "achievements_seeded")
+	if err != nil {
+		return err
+	}
+	n, err := b.store.AddAchievements(ctx, ComputeAchievements(in), seeded != "", b.now())
+	if err != nil {
+		return err
+	}
+	if seeded == "" {
+		log.Printf("achievements: first run stored %d badge(s) from history (not announced)", n)
+		return b.store.SetMeta(ctx, "achievements_seeded", strconv.FormatInt(b.now().Unix(), 10))
+	}
+	return nil
+}
+
+// achievementInputs reads the history: final matches, finished tournaments, ended seasons, link times (the bot's
+// finished link requests; accounts linked through the game server without one count from now).
+func (b *Bot) achievementInputs(ctx context.Context) (AchInputs, error) {
+	var in AchInputs
+	var err error
+	if in.Finals, err = b.store.FinalMatches(ctx); err != nil {
+		return in, err
+	}
+	if in.Links, err = b.store.FirstLinks(ctx); err != nil {
+		return in, err
+	}
+	if ids, err := b.linkedPlayers(ctx); err == nil { // the game server not answering only delays these
+		for _, id := range ids {
+			if _, ok := in.Links[id]; !ok {
+				in.Links[id] = b.now()
+			}
+		}
+	}
+	ts, err := b.store.tournamentsWhere(ctx, `WHERE state = $1 ORDER BY id`, TStateFinished)
+	if err != nil {
+		return in, err
+	}
+	for _, t := range ts {
+		ps, err := b.store.Players(ctx, t.ID)
+		if err != nil {
+			return in, err
+		}
+		ms, err := b.store.TMatches(ctx, t.ID)
+		if err != nil {
+			return in, err
+		}
+		in.Tournaments = append(in.Tournaments, AchTournament{Champion: t.Champion, Finalists: TournamentFinalists(t, ps, ms), FinishedAt: t.FinishedAt})
+	}
+	rule := b.cfg().SeasonRule()
+	for n := 1; n < rule.At(b.now()).N; n++ {
+		in.Seasons = append(in.Seasons, rule.ByNumber(n))
+	}
+	return in, nil
+}
+
+// BadgesLine: "Badges: 🔗 Linked a friend code · 🎉 First match" in display order ("" without badges).
+func BadgesLine(have map[string]bool) string {
+	var parts []string
+	for _, bd := range Badges {
+		if have[bd.ID] {
+			parts = append(parts, bd.Emoji+" "+bd.Name)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Badges: " + strings.Join(parts, " · ")
+}
+
+// profileBadgesLine: the /profile hook (one line with a newline, "" when none or on error).
+func (b *Bot) profileBadgesLine(ctx context.Context, id string) string {
+	if b.store == nil {
+		return ""
+	}
+	as, err := b.store.AchievementsOf(ctx, id)
+	if err != nil {
+		return ""
+	}
+	have := map[string]bool{}
+	for _, a := range as {
+		have[a.Badge] = true
+	}
+	if l := BadgesLine(have); l != "" {
+		return l + "\n"
+	}
+	return ""
+}

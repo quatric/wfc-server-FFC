@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS rematches (
 	match_id bigint NOT NULL, guild_id text NOT NULL, by_discord text NOT NULL, at timestamptz NOT NULL,
 	PRIMARY KEY (match_id, guild_id)
 );
+-- Badges (achievements.go), computed from history; a run only adds rows (ON CONFLICT DO NOTHING).
+CREATE TABLE IF NOT EXISTS achievements (
+	discord_id text NOT NULL, badge text NOT NULL,
+	earned_at timestamptz NOT NULL,                -- when the history shows it was reached
+	created_at timestamptz NOT NULL DEFAULT now(), -- when the bot stored it (the weekly post announces by this)
+	announce boolean NOT NULL DEFAULT true,        -- false: found by the first run over old history, never announced
+	PRIMARY KEY (discord_id, badge)
+);
+CREATE INDEX IF NOT EXISTS achievements_created_idx ON achievements (created_at);
 `
 
 // memberRewriteHooks run inside RewriteMember's transaction (/forget-me: forget=true, to is a tombstone; /mod
@@ -38,6 +47,18 @@ var memberRewriteHooks = []func(ctx context.Context, tx pgx.Tx, from, to string,
 	// Who pressed Rematch?: follows the account (a tombstone after /forget-me).
 	func(ctx context.Context, tx pgx.Tx, from, to string, _ bool) error {
 		_, err := tx.Exec(ctx, `UPDATE rematches SET by_discord = $2 WHERE by_discord = $1`, from, to)
+		return err
+	},
+	// Badges: deleted by /forget-me; moved by a transfer (the new account's own rows win on a clash).
+	func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
+		if !forget {
+			if _, err := tx.Exec(ctx, `INSERT INTO achievements (discord_id, badge, earned_at, created_at, announce)
+				SELECT $2, badge, earned_at, created_at, announce FROM achievements WHERE discord_id = $1
+				ON CONFLICT (discord_id, badge) DO NOTHING`, from, to); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM achievements WHERE discord_id = $1`, from)
 		return err
 	},
 }
@@ -129,4 +150,78 @@ func (s *Store) AddRematch(ctx context.Context, id int64, guild, by string, at t
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// FirstLinks: each account's first finished link request (state linked).
+func (s *Store) FirstLinks(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, min(created_at) FROM link_requests WHERE state = 'linked' GROUP BY discord_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
+}
+
+// Achievement is an achievements row.
+type Achievement struct {
+	DiscordID, Badge    string
+	EarnedAt, CreatedAt time.Time
+	Announce            bool
+}
+
+// AddAchievements stores the badges not stored yet (created_at = now; announce as given); n = how many were new.
+func (s *Store) AddAchievements(ctx context.Context, e Earned, announce bool, now time.Time) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	n := 0
+	for id, bs := range e {
+		for badge, at := range bs {
+			tag, err := tx.Exec(ctx, `INSERT INTO achievements (discord_id, badge, earned_at, created_at, announce) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (discord_id, badge) DO NOTHING`, id, badge, at, now, announce)
+			if err != nil {
+				return 0, err
+			}
+			n += int(tag.RowsAffected())
+		}
+	}
+	return n, tx.Commit(ctx)
+}
+
+func (s *Store) queryAchievements(ctx context.Context, where string, args ...any) ([]Achievement, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, badge, earned_at, created_at, announce FROM achievements `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Achievement
+	for rows.Next() {
+		var a Achievement
+		if err := rows.Scan(&a.DiscordID, &a.Badge, &a.EarnedAt, &a.CreatedAt, &a.Announce); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AchievementsOf: a player's badges, oldest first.
+func (s *Store) AchievementsOf(ctx context.Context, id string) ([]Achievement, error) {
+	return s.queryAchievements(ctx, `WHERE discord_id = $1 ORDER BY earned_at, badge`, id)
+}
+
+// NewAchievements: badges to announce stored in [from, to), oldest first.
+func (s *Store) NewAchievements(ctx context.Context, from, to time.Time) ([]Achievement, error) {
+	return s.queryAchievements(ctx, `WHERE announce AND created_at >= $1 AND created_at < $2 ORDER BY created_at, discord_id, badge`, from, to)
 }
