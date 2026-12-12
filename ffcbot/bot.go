@@ -403,7 +403,8 @@ func LinkStepsText(g, main *GuildConfig, name, code string, announce bool, invit
 		"**2.** Go online: connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu. Reaching the online menu is enough; you don't need to battle.\n"+
 		"%s\n"+
 		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
-		"ℹ️ Once linked, your battles against other linked players are posted %s and count for the public leaderboard.",
+		"ℹ️ Once linked, your battles against other linked players are posted %s and count for the public leaderboard. "+
+		"Only battles of 2+ minutes against linked players show up.",
 		escapeName(name), fmtFC(code), step3, where) + LinkHint(g, invite)
 }
 

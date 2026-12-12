@@ -427,3 +427,18 @@ func TestProfileCard(t *testing.T) {
 		t.Fatal(h)
 	}
 }
+
+// Item 2: /reports, the /link steps and /profile say which battles show up; /profile counts the short ones.
+func TestShortNote(t *testing.T) {
+	main := &GuildConfig{GuildID: "m", Main: true, BattleChannel: "B"}
+	if s := LinkStepsText(main, main, "Nate", "999100000123", false, ""); !strings.Contains(s, "Only battles of 2+ minutes against linked players show up.") {
+		t.Fatal(s)
+	}
+	if ShortCountText(0) != "" || ShortCountText(1) != "⏱️ 1 short match (under 2 minutes) not posted in the last 30 days." ||
+		!strings.Contains(ShortCountText(3), "3 short matches") {
+		t.Fatal(ShortCountText(1))
+	}
+	if MinSessionS != 120 {
+		t.Fatal("the note says 2 minutes")
+	}
+}

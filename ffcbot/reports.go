@@ -134,6 +134,7 @@ func (b *Bot) cmdReports(i *discordgo.InteractionCreate) {
 	if t == "" {
 		t = "Nothing is waiting for your score right now."
 	}
+	t += "\n" + ShortNote // batch 17a: shortnote.go
 	comps := ReportButtons(mine)
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}

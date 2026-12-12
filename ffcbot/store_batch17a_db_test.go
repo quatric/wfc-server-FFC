@@ -131,3 +131,31 @@ func TestLevelRolesRenamedPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// Item 2: /profile counts the player's short (unposted) matches of the last 30 days; /reports says which battles
+// show up.
+func TestShortMatchesPostgres(t *testing.T) {
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	now := time.Now()
+	for k, ago := range []time.Duration{time.Hour, 2 * time.Hour, 40 * 24 * time.Hour} {
+		sb := ServerBattle{ID: int64(60 + k), HostDiscord: "111", GuestDiscord: "222", HostPID: 1, GuestPID: 2,
+			StartedAt: now.Add(-ago), EndedAt: now.Add(-ago + 30*time.Second), DurationS: 30}
+		if _, err := s.InsertMatch(ctx, NewMatch(sb)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b17Match(t, s, 70, "111", "222", now.Add(-time.Hour)) // a posted one doesn't count
+	if n, err := s.ShortMatchesSince(ctx, "111", now.Add(-shortWindow)); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+	if out := sentText(fd.take()); !strings.Contains(out, "2 short matches (under 2 minutes)") || !strings.Contains(out, "Only battles of 2+ minutes") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("333"), "reports"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Only battles of 2+ minutes") {
+		t.Fatal(out)
+	}
+}
