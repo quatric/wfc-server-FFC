@@ -187,7 +187,12 @@ func TestProfilePlaytimeUnavailablePostgres(t *testing.T) {
 	fs.answers["/api/ffc/bot/playtime"] = answer(500, `{}`)
 	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
 	out := sentText(fd.take())
-	if !strings.Contains(out, "Playtime: unavailable") || !strings.Contains(out, "Level 1") || strings.Contains(out, "didn't answer") {
+	if !strings.Contains(out, "Playtime unavailable") || !strings.Contains(out, "Level 1") || strings.Contains(out, "didn't answer") {
+		t.Fatal(out)
+	}
+	// Batch 17a: the playtime line moved to More stats.
+	b.onInteraction(b.s, button(testMain, member("111"), morePrefix+"111"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Playtime: unavailable") {
 		t.Fatal(out)
 	}
 }
@@ -257,18 +262,22 @@ func TestProfileHiddenPlaytimePostgres(t *testing.T) {
 	b, fd, fs, s := dbBot(t)
 	ctx := context.Background()
 	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{"active_s":36000},"last_7_days":{"active_s":7200},"days":{}}`)
-	other := slash(testMain, member("222"), "profile", userOpt("user", "111"))
+	// Batch 17a: playtime is under More stats (a private answer to whoever presses it).
+	other := button(testMain, member("222"), morePrefix+"111")
 	b.onInteraction(b.s, other)
 	if out := sentText(fd.take()); !strings.Contains(out, "Playtime: 10.0 h") {
 		t.Fatal(out)
 	}
 	_ = s.SetSettings(ctx, "111", MemberSettings{HideBoard: true, Reminders: true})
-	b.cool.Reset()
 	b.onInteraction(b.s, other)
 	if out := sentText(fd.take()); strings.Contains(out, "10.0 h") || !strings.Contains(out, "Playtime: private") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+	b.onInteraction(b.s, slash(testMain, member("222"), "profile", userOpt("user", "111")))
+	if out := sentText(fd.take()); strings.Contains(out, "10.0 h") || !strings.Contains(out, morePrefix+"111") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), morePrefix+"111"))
 	if out := sentText(fd.take()); !strings.Contains(out, "Playtime: 10.0 h") {
 		t.Fatal("own profile hides own playtime:", out)
 	}

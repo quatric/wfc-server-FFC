@@ -26,6 +26,8 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onPanelButton(i, g, rest)
 	case "q":
 		b.onQuickPick(i, rest)
+	case "pm":
+		b.onMoreStats(i, g, rest)
 	}
 }
 

@@ -391,3 +391,39 @@ func TestLevelNames(t *testing.T) {
 		t.Fatal(errs)
 	}
 }
+
+// Item 4: the /profile headline: level with a progress bar, rating with its place, provisional while new, the
+// record in one line.
+func TestProfileCard(t *testing.T) {
+	bar, pct, next := LevelProgress(225 + 140) // Level 3 (225..450): 140 of 225
+	if bar != "▰▰▰▰▰▰▱▱▱▱ 62%" || pct != 62 || next != 85 {
+		t.Fatal(bar, pct, next)
+	}
+	if bar, _, next := LevelProgress(0); bar != "▱▱▱▱▱▱▱▱▱▱ 0%" || next != 100 {
+		t.Fatal(bar, next)
+	}
+	if bar, pct, next := LevelProgress(99999); pct != 100 || next != 0 || !strings.HasPrefix(bar, "▰▰▰▰▰▰▰▰▰▰") {
+		t.Fatal(bar)
+	}
+	c := ProfileCard{Name: "Nate", Level: 3, LevelName: "Bone Cleaner", XP: 365, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
+		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30}
+	h := c.Headline()
+	for _, want := range []string{"**Level 3 · Bone Cleaner**", "▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
+		"12 matches won · 31 battles won"} {
+		if !strings.Contains(h, want) {
+			t.Fatal(want, "\n", h)
+		}
+	}
+	if strings.Contains(h, "Provisional") || strings.Contains(h, "Playtime") {
+		t.Fatal(h)
+	}
+	c.Rated, c.Place, c.MatchesWon, c.BattlesWon = 3, 0, 1, 1
+	if h := c.Headline(); !strings.Contains(h, "🆕 Provisional (3/10 matches)") || !strings.Contains(h, "not on the leaderboard yet") ||
+		!strings.Contains(h, "1 match won · 1 battle won") {
+		t.Fatal(h)
+	}
+	c.Rated, c.PlaytimeOK = 0, false
+	if h := c.Headline(); !strings.Contains(h, "no match has counted") || !strings.Contains(h, "Provisional (0/10") || !strings.Contains(h, "Playtime unavailable") {
+		t.Fatal(h)
+	}
+}

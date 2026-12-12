@@ -553,107 +553,7 @@ func (b *Bot) displayName(guildID, userID string) string {
 	return name
 }
 
-func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	target := i.Member.User.ID
-	if id := optUserID(opts, "user"); id != "" {
-		target = id
-	}
-	b.defer_(i, false)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ps, err := b.api.Profiles(ctx, target)
-	if err != nil {
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	if len(ps) == 0 {
-		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet ("+linkWhere(g)+").")
-		return
-	}
-	// A failed playtime lookup doesn't fail /profile (batch 16): the playtime line says so and XP counts matches only.
-	pt, err := b.api.Playtime(ctx, target)
-	ptOK := err == nil
-	if err != nil {
-		log.Printf("profile playtime %s: %v", target, err)
-	}
-	ratings, _ := b.store.Ratings(ctx)
-	p := ratings[target]
-	season := b.cfg().SeasonRule().At(b.now())
-	counts, _ := b.store.RatedSessionXP(ctx, season.Start, season.End)
-	xp := b.cfg().SeasonRule().SeasonXP(season, pt.Days, counts[target])
-	rank := RankFor(xp)
-	board, _ := b.visibleBoard(ctx, g.GuildID, false)
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
-	sb.WriteString(b.profileRatingText(target, p, board))
-	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
-		fmt.Fprintf(&sb, "Battles won–lost–drawn: %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
-	}
-	// Batch 16 (owner): someone else's /profile is public, so a player who hid from the leaderboard keeps their
-	// playtime private (their own /profile still shows it).
-	hidePlaytime := false
-	if target != i.Member.User.ID {
-		if st, err := b.store.Settings(ctx, target); err != nil || st.HideBoard {
-			hidePlaytime = true
-		}
-	}
-	switch {
-	case hidePlaytime:
-		sb.WriteString("Playtime: private\n")
-	case ptOK:
-		fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
-	default:
-		sb.WriteString("Playtime: unavailable right now (the level below counts matches only)\n")
-	}
-	if rank < MaxRank {
-		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (%d XP to Level %d)\n", season.N, rank, xp, XPToNext(xp), rank+1)
-	} else {
-		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (top level)\n", season.N, rank, xp)
-	}
-	if past, err := b.store.SeasonResultsOf(ctx, target); err == nil && len(past) > 0 {
-		var ps []string
-		for _, r := range past {
-			ps = append(ps, fmt.Sprintf("S%d Level %d", r.Season, r.Rank))
-		}
-		fmt.Fprintf(&sb, "Past seasons: %s\n", strings.Join(ps, " · "))
-	}
-	if fin, err := b.store.FinalOf(ctx, target); err == nil {
-		x := Extras(fin, target)
-		if t := ExtrasText(x, b.displayName(g.GuildID, x.Rival)); t != "" {
-			sb.WriteString(t + "\n")
-		}
-	}
-	var names []string
-	for _, pr := range ps {
-		names = append(names, escapeName(pr.Name))
-	}
-	fmt.Fprintf(&sb, "In-game names: %s", strings.Join(names, ", "))
-	// Batch 16: /history folded in. Your own /profile lists your last matches; a main-server mod looking at
-	// someone else's gets them privately.
-	viewer := i.Member.User.ID
-	switch {
-	case viewer == target:
-		hist, more := b.historyBlock(ctx, target)
-		comps := []discordgo.MessageComponent{}
-		if more {
-			comps = historyButton(target, 1)
-		}
-		if w := b.waitingLine(ctx, g.GuildID, target); w != "" {
-			hist += "\n" + w
-		}
-		b.editReplyComps(i, truncRunes(sb.String()+"\n"+hist, 1990), comps)
-	case CanModerate(g, i.Member):
-		b.editReply(i, sb.String())
-		hist, more := b.historyBlock(ctx, target)
-		comps := []discordgo.MessageComponent{}
-		if more {
-			comps = historyButton(target, 1)
-		}
-		b.followupComps(i, "(Only you can see this.) "+hist, comps)
-	default:
-		b.editReply(i, sb.String())
-	}
-}
+// cmdProfile: profile_card.go (batch 17a).
 
 func (b *Bot) boardText(ctx context.Context, guildID string, limit int) (string, error) {
 	return b.boardTextScope(ctx, guildID, ScopeGlobal, limit)
@@ -691,26 +591,6 @@ func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly b
 		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
 	}
 	return board
-}
-
-// profileRatingText: the /profile rating lines: the Elo (all-time, the single rating) with its board place, the
-// session record and the inactive note. p = the stored rating; board = the visible board.
-func (b *Bot) profileRatingText(target string, p *PlayerRating, board []*PlayerRating) string {
-	cfg := b.cfg()
-	if p == nil || p.Rated == 0 {
-		return "Rating: 1000 (no match has counted for rating yet)\n"
-	}
-	var sb strings.Builder
-	rankText := fmt.Sprintf("not on the leaderboard yet (needs %d matches that counted for rating, one in the last %d days)", LeaderboardMinN, cfg.InactiveDays())
-	if rank := RankOf(board, target); rank > 0 {
-		rankText = "#" + strconv.Itoa(rank)
-	}
-	fmt.Fprintf(&sb, "Rating: %d · Place: %s\nMatches won–lost–drawn: %d–%d–%d (%d counted for rating)\n", Shown(p.Rating), rankText,
-		p.Wins, p.Losses, p.Draws, p.Rated)
-	if t := InactiveText(p, b.now(), cfg.InactiveWindow()); t != "" {
-		sb.WriteString(t + "\n")
-	}
-	return sb.String()
 }
 
 // boardShown: who may appear on any public ranking (the leaderboards and the season-end top 10): not banned, not

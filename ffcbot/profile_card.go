@@ -1,0 +1,282 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strconv"
+	"strings"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// /profile (batch 17a, owner: simpler): one card (an embed) with the headline: the level with a progress bar, the
+// rating with its leaderboard place, "Provisional (n/10 matches)" while a player is new, and the record in one line
+// ("12 matches won · 31 battles won"). A "More stats" button answers privately with everything else (the full
+// match and battle records, playtime, season XP, past seasons, streak, best rating, rival, in-game names). Your own
+// /profile still lists your last matches under the card; a main-server mod looking at someone else's gets them
+// privately (batch 16).
+
+const morePrefix = uxPrefix + "pm:" // "More stats" of a player: ux:pm:<discord id>
+
+// barCells: the length of the level progress bar.
+const barCells = 10
+
+// LevelProgress: the progress bar to the next level for season XP, e.g. "▰▰▰▰▰▰▱▱▱▱ 62%", and the XP still needed
+// (0 at the top level, where the bar is full).
+func LevelProgress(xp int) (bar string, pct, toNext int) {
+	r := RankFor(xp)
+	if r >= MaxRank {
+		return strings.Repeat("▰", barCells) + " 100%", 100, 0
+	}
+	lo, hi := RankXP[r-1], RankXP[r]
+	pct = (xp - lo) * 100 / (hi - lo)
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 99 {
+		pct = 99 // 100% only at the next level
+	}
+	filled := pct * barCells / 100
+	return strings.Repeat("▰", filled) + strings.Repeat("▱", barCells-filled) + " " + strconv.Itoa(pct) + "%", pct, hi - xp
+}
+
+// ProfileCard: what the /profile headline shows.
+type ProfileCard struct {
+	Name       string
+	Level      int
+	LevelName  string
+	XP         int
+	PlaytimeOK bool // false: the game server didn't answer, XP counts matches only
+	Rating     int
+	Rated      int // matches that counted for rating
+	Place      int // leaderboard place, 0 = not on it
+	MinN, Days int // what it takes to be on the leaderboard
+	MatchesWon int // rated matches won
+	BattlesWon int // battles won in every final match
+	Inactive   bool
+	Lines      []string // extra lines under the headline
+}
+
+// Headline: the card's text.
+func (c ProfileCard) Headline() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "**Level %d · %s**\n", c.Level, c.LevelName)
+	bar, _, toNext := LevelProgress(c.XP)
+	if c.Level >= MaxRank {
+		fmt.Fprintf(&b, "%s · top level\n", bar)
+	} else {
+		fmt.Fprintf(&b, "%s · %d XP to Level %d\n", bar, toNext, c.Level+1)
+	}
+	if !c.PlaytimeOK {
+		b.WriteString("-# Playtime unavailable right now: the level counts matches only.\n")
+	}
+	switch {
+	case c.Rated == 0:
+		fmt.Fprintf(&b, "**Rating %d** · no match has counted for rating yet\n", c.Rating)
+	case c.Place > 0:
+		fmt.Fprintf(&b, "**Rating %d** · #%d on the leaderboard\n", c.Rating, c.Place)
+	case c.Inactive:
+		fmt.Fprintf(&b, "**Rating %d** · inactive, off the leaderboard until the next rated match\n", c.Rating)
+	default:
+		fmt.Fprintf(&b, "**Rating %d** · not on the leaderboard yet (%d rated matches, one in the last %d days)\n", c.Rating, c.MinN, c.Days)
+	}
+	if c.Rated < ProvisionalN {
+		fmt.Fprintf(&b, "🆕 Provisional (%d/%d matches)\n", c.Rated, ProvisionalN)
+	}
+	fmt.Fprintf(&b, "%s won · %s won\n", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
+	for _, l := range c.Lines {
+		b.WriteString(l + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// Embed: the /profile card.
+func (c ProfileCard) Embed() *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{Title: truncRunes(c.Name, 250), Description: truncRunes(c.Headline(), 4000), Color: 0xC8873A}
+}
+
+// moreStatsButton: "More stats" for target (private answer).
+func moreStatsButton(target string) discordgo.MessageComponent {
+	return discordgo.Button{Label: "More stats", Style: discordgo.SecondaryButton, CustomID: morePrefix + target}
+}
+
+// profileData: what /profile and More stats both need.
+type profileData struct {
+	ps     []Profile
+	pt     PlaytimeAll
+	ptOK   bool
+	p      *PlayerRating
+	season Season
+	xp     int
+	rank   int
+	board  []*PlayerRating
+}
+
+// loadProfile reads target's profiles, playtime, rating and season XP. err = the game server didn't answer (a failed
+// playtime lookup doesn't fail it, batch 16: XP then counts matches only).
+func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileData, error) {
+	var d profileData
+	var err error
+	if d.ps, err = b.api.Profiles(ctx, target); err != nil {
+		return d, err
+	}
+	if len(d.ps) == 0 {
+		return d, nil
+	}
+	d.pt, err = b.api.Playtime(ctx, target)
+	d.ptOK = err == nil
+	if err != nil {
+		log.Printf("profile playtime %s: %v", target, err)
+	}
+	ratings, _ := b.store.Ratings(ctx)
+	d.p = ratings[target]
+	d.season = b.cfg().SeasonRule().At(b.now())
+	counts, _ := b.store.RatedSessionXP(ctx, d.season.Start, d.season.End)
+	d.xp = b.cfg().SeasonRule().SeasonXP(d.season, d.pt.Days, counts[target])
+	d.rank = RankFor(d.xp)
+	d.board = b.visibleBoardFrom(ctx, guildID, false, ratings)
+	return d, nil
+}
+
+// card: the headline card of target from d.
+func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
+	cfg := b.cfg()
+	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, LevelName: cfg.LevelName(d.rank), XP: d.xp, PlaytimeOK: d.ptOK,
+		Rating: Shown(StartRating), MinN: LeaderboardMinN, Days: cfg.InactiveDays()}
+	if p := d.p; p != nil {
+		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins
+		c.Place = RankOf(d.board, target)
+		c.Inactive = p.Rated > 0 && InactiveText(p, b.now(), cfg.InactiveWindow()) != ""
+	}
+	return c
+}
+
+func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	target := i.Member.User.ID
+	if id := optUserID(opts, "user"); id != "" {
+		target = id
+	}
+	b.defer_(i, false)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	d, err := b.loadProfile(ctx, g.GuildID, target)
+	if err != nil {
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	if len(d.ps) == 0 {
+		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet ("+linkWhere(g)+").")
+		return
+	}
+	c := b.card(g.GuildID, target, d)
+	row := []discordgo.MessageComponent{moreStatsButton(target)}
+	viewer := i.Member.User.ID
+	content := ""
+	if viewer == target {
+		// Batch 16: /history folded in; your own /profile lists your last matches.
+		hist, more := b.historyBlock(ctx, target)
+		if more {
+			row = append(row, historyButton(target, 1)[0].(discordgo.ActionsRow).Components...)
+		}
+		if w := b.waitingLine(ctx, g.GuildID, target); w != "" {
+			hist += "\n" + w
+		}
+		content = truncRunes(hist, 1990)
+	}
+	b.editReplyCard(i, content, c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
+	if viewer != target && CanModerate(g, i.Member) {
+		hist, more := b.historyBlock(ctx, target)
+		comps := []discordgo.MessageComponent{}
+		if more {
+			comps = historyButton(target, 1)
+		}
+		b.followupComps(i, "(Only you can see this.) "+hist, comps)
+	}
+}
+
+// editReplyCard fills in a deferred answer with text, one embed and components (no pings).
+func (b *Bot) editReplyCard(i *discordgo.InteractionCreate, content string, e *discordgo.MessageEmbed, comps []discordgo.MessageComponent) {
+	embeds := []*discordgo.MessageEmbed{e}
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &content, Embeds: &embeds, Components: &comps,
+		AllowedMentions: noMentions()}); err != nil {
+		log.Printf("edit reply: %v", err)
+	}
+}
+
+// onMoreStats: "More stats" of a player, privately. Someone else's playtime stays private when that player hid from
+// the leaderboard (batch 16).
+func (b *Bot) onMoreStats(i *discordgo.InteractionCreate, g *GuildConfig, target string) {
+	if target == "" {
+		return
+	}
+	b.deferPrivate(i)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	d, err := b.loadProfile(ctx, g.GuildID, target)
+	if err != nil {
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	if len(d.ps) == 0 {
+		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet.")
+		return
+	}
+	hidePlaytime := false
+	if target != i.Member.User.ID {
+		if st, err := b.store.Settings(ctx, target); err != nil || st.HideBoard {
+			hidePlaytime = true
+		}
+	}
+	b.editReply(i, truncRunes(b.moreStatsText(ctx, g.GuildID, target, d, hidePlaytime), 1990))
+}
+
+// moreStatsText: everything /profile's card leaves out.
+func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profileData, hidePlaytime bool) string {
+	cfg := b.cfg()
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "**More stats: %s**\n", escapeName(b.displayName(guildID, target)))
+	if p := d.p; p != nil && p.Rated > 0 {
+		fmt.Fprintf(&sb, "Matches won–lost–drawn: %d–%d–%d (%d counted for rating)\n", p.Wins, p.Losses, p.Draws, p.Rated)
+	} else {
+		sb.WriteString("Matches won–lost–drawn: none counted for rating yet\n")
+	}
+	if p := d.p; p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
+		fmt.Fprintf(&sb, "Battles won–lost–drawn: %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
+	}
+	switch {
+	case hidePlaytime:
+		sb.WriteString("Playtime: private\n")
+	case d.ptOK:
+		fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(d.pt.All.ActiveS)/3600, float64(d.pt.Week.ActiveS)/3600)
+	default:
+		sb.WriteString("Playtime: unavailable right now (the level counts matches only)\n")
+	}
+	if d.rank < MaxRank {
+		fmt.Fprintf(&sb, "Season %d: %s · %d XP (%d XP to Level %d)\n", d.season.N, cfg.LevelLabel(d.rank), d.xp, XPToNext(d.xp), d.rank+1)
+	} else {
+		fmt.Fprintf(&sb, "Season %d: %s · %d XP (top level)\n", d.season.N, cfg.LevelLabel(d.rank), d.xp)
+	}
+	if past, err := b.store.SeasonResultsOf(ctx, target); err == nil && len(past) > 0 {
+		var ps []string
+		for _, r := range past {
+			ps = append(ps, fmt.Sprintf("S%d Level %d", r.Season, r.Rank))
+		}
+		fmt.Fprintf(&sb, "Past seasons: %s\n", strings.Join(ps, " · "))
+	}
+	if t := InactiveText(d.p, b.now(), cfg.InactiveWindow()); t != "" {
+		sb.WriteString(t + "\n")
+	}
+	if fin, err := b.store.FinalOf(ctx, target); err == nil {
+		x := Extras(fin, target)
+		if t := ExtrasText(x, b.displayName(guildID, x.Rival)); t != "" {
+			sb.WriteString(t + "\n")
+		}
+	}
+	var names []string
+	for _, pr := range d.ps {
+		names = append(names, escapeName(pr.Name))
+	}
+	fmt.Fprintf(&sb, "In-game names: %s", strings.Join(names, ", "))
+	return sb.String()
+}
