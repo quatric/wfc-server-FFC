@@ -416,6 +416,12 @@ No DMs; nothing reads chat.
   off in offshoots) and only while the role exists. For that ping the bot needs **Mention All Roles** in that channel
   (a channel permission is enough), because the role is not mentionable. Edits never ping.
   Meta keys: `lfb_channel:<guild>`, `lfb_msg:<guild>`, `lfb_role:<guild>`, `lfb_ping_last:<guild>`.
+- **Status additions** (`status17b.go`): the status embed shows "Looking to battle: N" (the board's entries).
+  `/setup status_channel_name:#x` (Manage Server, any approved server; a voice or text channel) renames that channel to
+  "🟢 N online" (a text channel shows it as "🟢-n-online"). Discord allows 2 renames per channel per 10 minutes, so the
+  bot renames at most once every 10 minutes and only when the number changed (nothing while the game server doesn't
+  answer). Needs Manage Channels on that channel. Meta keys: `status_name_channel:<guild>`, `status_name_last:<guild>`,
+  `status_name_at:<guild>`.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`.
 - Database (idempotent, on start): table `lfb_entries`.

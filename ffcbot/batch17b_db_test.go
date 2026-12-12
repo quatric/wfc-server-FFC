@@ -260,3 +260,47 @@ func TestLFBOffshootAndPickPostgres(t *testing.T) {
 		t.Fatal(es)
 	}
 }
+
+// ---------------------------------------------------------------- status additions
+
+func TestStatusAdditionsPostgres(t *testing.T) {
+	b, rd, _, s := bot17b(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	_, _ = s.SetLFB(ctx, LFBEntry{DiscordID: "111", FriendCode: "123456789012", Since: now, ExpiresAt: now.Add(LFBFor)})
+	e := b.statusEmbed17b(StatusEmbed(ServerStatus{Online: 3}, nil))
+	if f := e.Fields[len(e.Fields)-1]; f.Name != "Looking to battle" || f.Value != "1" {
+		t.Fatal(f)
+	}
+	if e := b.statusEmbed17b(StatusEmbed(ServerStatus{}, context.DeadlineExceeded)); len(e.Fields) != 0 {
+		t.Fatal("field on an error embed")
+	}
+	b.onInteraction(b.s, slash(testOff, admin("9"), "setup", chanOpt("status_channel_name", "vc")))
+	rd.take()
+	renames := func() []string {
+		var out []string
+		for _, c := range callsTo(rd.take(), "PATCH", "/channels/vc") {
+			out = append(out, c.Body)
+		}
+		return out
+	}
+	b.statusRename(5, true)
+	if r := renames(); len(r) != 1 || !strings.Contains(r[0], "5 online") {
+		t.Fatal(r)
+	}
+	// Changed count within 10 minutes: no rename; the same count later: none either; a new count after 10: one.
+	now = now.Add(5 * time.Minute)
+	b.statusRename(6, true)
+	now = now.Add(6 * time.Minute)
+	b.statusRename(5, true)
+	b.statusRename(6, false) // game server not answering: nothing
+	if r := renames(); len(r) != 0 {
+		t.Fatal(r)
+	}
+	b.statusRename(7, true)
+	b.statusRename(8, true)
+	if r := renames(); len(r) != 1 || !strings.Contains(r[0], "7 online") {
+		t.Fatal(r)
+	}
+}

@@ -33,6 +33,7 @@ type social17b struct {
 var setupOptions17b = []*discordgo.ApplicationCommandOption{
 	{Type: discordgo.ApplicationCommandOptionChannel, Name: "lfb_channel", Description: "The \"Looking for battle\" board (one pinned message with buttons)",
 		ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+	statusNameOption, // status17b.go
 }
 
 func init() {
@@ -68,6 +69,8 @@ func (b *Bot) setup17b(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		switch o.Name {
 		case "lfb_channel":
 			out += "\n" + b.lfbSetup(g, optID(o))
+		case "status_channel_name":
+			out += "\n" + b.statusNameSetup(g, optID(o))
 		}
 	}
 	return out
@@ -76,4 +79,5 @@ func (b *Bot) setup17b(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 // status17b: the status poll's answer (every minute, statusTick).
 func (b *Bot) status17b(st ServerStatus, err error) {
 	b.lfbSetOnline(st.Online, err == nil)
+	b.statusRename(st.Online, err == nil)
 }

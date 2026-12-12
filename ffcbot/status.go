@@ -156,7 +156,7 @@ func (b *Bot) statusTick() {
 			b.status.presence = p
 		}
 	}
-	b.publishStatus(ctx, StatusEmbed(st, err))
+	b.publishStatus(ctx, b.statusEmbed17b(StatusEmbed(st, err))) // batch 17b: + looking to battle (status17b.go)
 }
 
 // publishStatus edits the main server's status embed when it changed; posts it when there is none (or it was
