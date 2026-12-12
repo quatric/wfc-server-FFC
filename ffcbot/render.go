@@ -79,7 +79,7 @@ func BattleText(m *Match) string {
 	head := fmt.Sprintf("⚔️ **%s** · %s · %s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS))
 	switch r.State {
 	case StatePending:
-		t := head + "\nReport the score for the **whole match**: every battle you two played before disconnecting. " +
+		t := head + "\nPress **Report score** and pick who won the **whole match** (every battle you two played before disconnecting). " +
 			"Only the two players can answer." + ref
 		if m.Reminder == ReminderStale {
 			t += "\n⏳ No score yet: if neither of you reports it " + ts(r.EndedAt.Add(ExpireAfter), "R") + ", this match won't count."

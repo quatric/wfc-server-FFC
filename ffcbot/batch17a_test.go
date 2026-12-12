@@ -286,3 +286,54 @@ func TestGetStartedPanel(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 }
+
+// Item 3: who-won picks are ordinary scores the rating accepts (whoever won more battles); a pick that names the
+// same winner as the other player's answer takes their claim, counts included, so the answers agree.
+func TestQuickClaim(t *testing.T) {
+	for _, c := range []struct {
+		side, pick, other, want string
+		adopted                 bool
+	}{
+		{ClaimA, pickWon, ClaimNone, sc(1, 0, 0), false},
+		{ClaimB, pickWon, ClaimNone, sc(0, 1, 0), false},
+		{ClaimA, pickLost, ClaimNone, sc(0, 1, 0), false},
+		{ClaimB, pickEven, ClaimNone, sc(0, 0, 1), false},
+		{ClaimB, pickLost, sc(3, 2, 1), sc(3, 2, 1), true}, // B says A won; A said 3–2: agree with A's counts
+		{ClaimB, pickWon, sc(3, 2, 1), sc(0, 1, 0), false}, // B says B won: a real mismatch
+		{ClaimA, pickEven, sc(2, 2, 0), sc(2, 2, 0), true},
+		{ClaimA, pickWon, ClaimDNF, sc(1, 0, 0), false},
+		{ClaimA, pickWon, sc(1, 0, 0), sc(1, 0, 0), false}, // the same quick answer: equal anyway
+	} {
+		got, adopted := QuickClaim(c.side, c.pick, c.other)
+		if got != c.want || adopted != c.adopted {
+			t.Fatalf("%+v: %s %v", c, got, adopted)
+		}
+		sc, ok := ParseClaim(got)
+		if !ok {
+			t.Fatal("not a score", got)
+		}
+		want := map[string]float64{pickWon: 1, pickLost: 0, pickEven: 0.5}[c.pick]
+		if c.side == ClaimB && c.pick != pickEven {
+			want = 1 - want
+		}
+		if SessionResult(sc) != want {
+			t.Fatalf("%+v: rating result %v", c, SessionResult(sc))
+		}
+	}
+	if !SameWinner(sc(1, 0, 0), sc(3, 2, 1)) || SameWinner(sc(1, 0, 0), sc(0, 0, 1)) || SameWinner(ClaimDNF, ClaimDNF) {
+		t.Fatal("SameWinner")
+	}
+	text, comps := ResultPicker(&Match{ID: 12})
+	row := comps[0].(discordgo.ActionsRow)
+	if !strings.Contains(text, "`#12`") || len(row.Components) != 4 || row.Components[0].(discordgo.Button).CustomID != "ux:q:12:won" ||
+		row.Components[3].(discordgo.Button).Label != "Didn't finish" {
+		t.Fatal(text, row)
+	}
+	// Same winner, different counts: the private note says so and points at ✅ Agree.
+	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(3, 1, 0), "<@222>", t0); !strings.Contains(s, "same player won") || !strings.Contains(s, "Agree") {
+		t.Fatal(s)
+	}
+	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(0, 1, 0), "<@222>", t0); strings.Contains(s, "same player won") {
+		t.Fatal(s)
+	}
+}

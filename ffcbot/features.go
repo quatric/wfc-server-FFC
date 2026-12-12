@@ -360,7 +360,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpBattles:
 		return strings.Join([]string{"**Battles and reports**",
 			"A **match** is everything you and a linked friend play in one online connection, until one of you disconnects. When it ends, a post appears in " + where + ".",
-			"Press **Report score**: **My wins** = battles you won, **Their wins** = battles your opponent won, **Draws**. Or press **Didn't finish**.",
+			"Press **Report score** and pick **I won**, **They won**, **Even** (the same number of wins) or **Didn't finish**. Then you can add the battle counts (optional): your rating only needs who won more.",
 			"Once one of you has reported, the other can press **✅ Agree** in one go. If your scores don't match, you're asked privately to fix yours or send it to the mods.",
 			"Only one of you reports: it counts after 24 hours (48 hours when the other player isn't in the main server). Nobody reports within 7 days: it doesn't count.",
 			"Modded ROM: the score is filled in for you; press **Dispute** within 24 hours if it's wrong.",

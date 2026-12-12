@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Batch 17a database tests (FFCBOT_TEST_PG, a THROWAWAY database: its tables are wiped).
+
+// b17Match stores a pending match a vs b that ended a minute ago.
+func b17Match(t *testing.T, s *Store, id int64, a, b string, at time.Time) *Match {
+	t.Helper()
+	m := &Match{ID: id, A: a, B: b, APID: 1, BPID: 2, StartedAt: at, EndedAt: at.Add(10 * time.Minute), DurationS: 600}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	if _, err := s.InsertMatch(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// Item 3: Report score opens the who-won card; a pick is saved, the card offers battle counts; the other player's
+// pick for the same winner takes the first answer and the result counts. Tournament sets get the form at once.
+func TestWhoWonFlowPostgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	ctx := context.Background()
+	now := time.Now()
+	b17Match(t, s, 41, "111", "222", now.Add(-time.Hour))
+	b.onInteraction(b.s, button(testMain, member("111"), "rep:41:score"))
+	if out := sentText(fd.take()); !strings.Contains(out, `"type":4`) || !strings.Contains(out, "ux:q:41:won") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("333"), "ux:q:41:won"))
+	if out := sentText(fd.take()); !strings.Contains(out, "isn't your match") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:41:won"))
+	out := sentText(fd.take())
+	if !strings.Contains(out, "Saved: you won.") || !strings.Contains(out, "ux:q:41:counts") {
+		t.Fatal(out)
+	}
+	if got, _ := s.Match(ctx, 41); got.Report.ClaimA != sc(1, 0, 0) || got.Report.State != StateWaiting {
+		t.Fatalf("%+v", got.Report)
+	}
+	// Add battle counts: the usual form, prefilled from the pick.
+	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:41:counts"))
+	if out := sentText(fd.take()); !strings.Contains(out, `"type":9`) || !strings.Contains(out, "score:41") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, modalSubmit(testMain, member("111"), 41, "3", "1", ""))
+	fd.take()
+	// The other player says they lost: that takes 111's counts, the result counts at once.
+	b.onInteraction(b.s, button(testMain, member("222"), "ux:q:41:lost"))
+	out = sentText(fd.take())
+	if !strings.Contains(out, "the same as") || !strings.Contains(out, "result counts now") || strings.Contains(out, "ux:q:41:counts") {
+		t.Fatal(out)
+	}
+	if got, _ := s.Match(ctx, 41); got.Report.State != StateFinal || got.Report.Outcome != sc(3, 1, 0) || !got.Rated {
+		t.Fatalf("%+v", got)
+	}
+	// Didn't finish from the card; a decided match refuses.
+	b17Match(t, s, 42, "111", "222", now.Add(-time.Hour))
+	b.onInteraction(b.s, button(testMain, member("222"), "ux:q:42:dnf"))
+	if out := sentText(fd.take()); !strings.Contains(out, "didn't finish") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:41:won"))
+	if out := sentText(fd.take()); !strings.Contains(out, "already decided") {
+		t.Fatal(out)
+	}
+	// A tournament set's session: the form at once.
+	m := b17Match(t, s, 43, "111", "222", now.Add(-time.Hour))
+	m.TID, m.TKey = 5, 1
+	if _, err := s.pool.Exec(ctx, `UPDATE matches SET t_id = 5, t_key = 1 WHERE id = 43`); err != nil {
+		t.Fatal(err)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), "rep:43:score"))
+	if out := sentText(fd.take()); !strings.Contains(out, `"type":9`) || strings.Contains(out, "ux:q:") {
+		t.Fatal(out)
+	}
+}

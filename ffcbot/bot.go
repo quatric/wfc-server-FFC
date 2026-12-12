@@ -1051,6 +1051,10 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	if answer == "score" || answer == "fix" {
+		if m.TID == 0 { // batch 17a: who won first (quickreport.go); tournament sets need the battle counts
+			b.openResultPicker(i, m)
+			return
+		}
 		prev := m.Report.ClaimA
 		if side == ClaimB {
 			prev = m.Report.ClaimB
@@ -1071,41 +1075,48 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 }
 
-// afterAnswer: the private reply after a player's answer was saved: "saved", or, when it doesn't match the other
-// player's answer, the difference with "Fix mine" (the form again) and "Send to mods" (batch 16, owner: no dispute
-// at once).
+// afterAnswer: the private reply after a player's answer was saved (answerReply), as a followup.
 func (b *Bot) afterAnswer(ctx context.Context, i *discordgo.InteractionCreate, id int64, side, saved string) {
+	text, comps := b.answerReply(ctx, id, side, saved)
+	b.followupComps(i, text, comps)
+}
+
+// answerReply: the private reply after a player's answer was saved: "saved", or, when it doesn't match the other
+// player's answer, the difference with "Fix mine" (the form again) and "Send to mods" (batch 16, owner: no dispute
+// at once). Batch 17a: also fills in the who-won card (quickreport.go).
+func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (string, []discordgo.MessageComponent) {
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.followup(i, saved)
-		return
+		return saved, nil
 	}
 	r := m.Report
 	switch {
 	case r.State == StateDisputed:
-		b.followup(i, "You both stand by different scores, so the mods decide. You'll see their decision on the post.")
-		return
+		return "You both stand by different scores, so the mods decide. You'll see their decision on the post.", nil
 	case r.State == StateFinal:
-		b.followup(i, saved+" You both agree, so the result counts now.")
-		return
+		return saved + " You both agree, so the result counts now.", nil
 	case !r.Mismatch():
-		b.followup(i, saved+" You can change it until the result counts.")
-		return
+		return saved + " You can change it until the result counts.", nil
 	}
 	mine, theirs, other := r.ClaimA, r.ClaimB, m.B
 	if side == ClaimB {
 		mine, theirs, other = r.ClaimB, r.ClaimA, m.A
 	}
 	ids := strconv.FormatInt(id, 10)
-	b.followupComps(i, MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window())),
+	return MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window())),
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Fix mine", Style: discordgo.PrimaryButton, CustomID: "rep:" + ids + ":fix"},
 			discordgo.Button{Label: "Send to mods", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":mods"},
-		}}})
+		}}}
 }
 
 // MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
 func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
+	if SameWinner(mine, theirs) { // batch 17a: e.g. "I won" against their 3–1 for you
+		return fmt.Sprintf("You both say the same player won; only the battle counts differ (yours: %s, %s's: %s). Press **✅ Agree** on "+
+			"the post to use theirs, or **Fix mine**. If you're sure, press **Send to mods**. If nobody changes anything, the mods decide %s.",
+			claimFromSide(side, mine), otherName, claimFromSide(side, theirs), ts(decideAt, "R"))
+	}
 	return fmt.Sprintf("Your answer (%s) doesn't match %s's (%s). If yours is wrong, press **Fix mine**. If you're sure, "+
 		"press **Send to mods**. If nobody changes anything, the mods decide %s.", claimFromSide(side, mine), otherName,
 		claimFromSide(side, theirs), ts(decideAt, "R"))
