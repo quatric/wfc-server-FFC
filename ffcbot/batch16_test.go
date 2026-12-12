@@ -39,7 +39,12 @@ func deferKind(t *testing.T, calls []discordCall) (ephemeral bool) {
 func TestAPICommandsDeferFirst(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/link/start"] = answer(409, `{"error":"linked_to_other_account"}`)
+	// Batch 17a: /link reads the code back first (no API call); its Confirm button defers, then asks the server.
 	b.onInteraction(b.s, slash(testMain, member("1"), "link", strOpt("friend_code", "123456789012")))
+	if calls := fd.take(); len(calls) != 1 || !strings.Contains(calls[0].Body, "ux:fc:ok:123456789012") || len(fs.take()) != 0 {
+		t.Fatal(sentText(calls))
+	}
+	b.onInteraction(b.s, button(testMain, member("1"), "ux:fc:ok:123456789012"))
 	calls := fd.take()
 	if !deferKind(t, calls) || len(calls) != 2 || !strings.Contains(calls[1].Body, "another Discord account") {
 		t.Fatal(sentText(calls))

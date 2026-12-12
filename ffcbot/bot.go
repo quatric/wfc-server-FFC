@@ -347,11 +347,15 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onTransferConfirm(i, g, id)
 		case strings.HasPrefix(id, restoreConfirmPrefix):
 			b.onRestoreConfirm(i, g, id)
+		case strings.HasPrefix(id, uxPrefix): // batch 17a: ux.go
+			b.onUXComponent(i, g, id)
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()
 		if strings.HasPrefix(d.CustomID, scoreModalPrefix) {
 			b.onScoreSubmit(i, d)
+		} else if strings.HasPrefix(d.CustomID, uxPrefix) { // batch 17a: ux.go
+			b.onUXModal(i, g, d)
 		}
 	}
 }
@@ -363,43 +367,6 @@ var linkErrors = map[string]string{
 	"too_many_requests":       "You have 3 link attempts open. Finish one or wait 15 minutes.",
 	"no_free_challenge":       "The server ran out of link codes. Please tell a mod.",
 	"bad_discord_id":          "Something went wrong with your account id. Please tell a mod.",
-}
-
-// cmdLink works in any channel (batch 17a, owner: no "please use /link in #links"); the answer is private wherever
-// it is used, and the public ✅ still goes to the links channel when one is set (announceLink).
-func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	user := i.Member.User.ID
-	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	res, err := b.api.LinkStart(ctx, user, optString(opts, "friend_code"))
-	if err != nil {
-		var ae *APIError
-		if errors.As(err, &ae) && linkErrors[ae.Code] != "" {
-			b.editReply(i, linkErrors[ae.Code])
-			return
-		}
-		log.Printf("link start: %v", err)
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	if res.AlreadyYours {
-		text := fmt.Sprintf("**%s** is already linked to you.", escapeName(res.Name))
-		if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
-			text += "\n" + w
-		}
-		b.editReply(i, text)
-		return
-	}
-	if err := b.store.AddLinkRequest(ctx, LinkRequest{RequestID: res.RequestID, DiscordID: user, GuildID: i.GuildID, ProfileID: res.ProfileID, CreatedAt: b.now()}); err != nil {
-		log.Printf("store link request: %v", err)
-	}
-	b.event(ctx, EventLinkStarted, 0, i.GuildID)
-	text := LinkStepsText(g, b.mainGuild(), res.Name, res.ChallengeCode, b.cfg().AnnounceLinks, b.cfg().MainInviteURL)
-	if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
-		text += "\n" + w
-	}
-	b.editReply(i, truncRunes(text, 1990))
 }
 
 // mainGuild: the main server's effective settings (nil when none is configured).
