@@ -384,12 +384,12 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 }
 
 var linkErrors = map[string]string{
-	"bad_friend_code":         "That isn't a valid friend code. Enter your own 12-digit friend code from the game, e.g. 123456 789012.",
-	"unknown_profile":         "No profile with that friend code has connected to this server yet. Connect once, then try again.",
-	"linked_to_other_account": "That profile is linked to another Discord account. If it's yours, ask a mod.",
-	"too_many_requests":       "You have 3 link attempts open. Finish one or wait 15 minutes.",
+	"bad_friend_code":         "That isn't a valid friend code. Type your own 12 digits from the game, like 123456 789012.",
+	"unknown_profile":         "No game with that friend code has been online here yet. Go online once, then try again.",
+	"linked_to_other_account": "That game is linked to another Discord account. Is it yours? Ask a mod.",
+	"too_many_requests":       "You have 3 link codes open. Finish one, or wait 15 minutes.",
 	"no_free_challenge":       "The server ran out of link codes. Please tell a mod.",
-	"bad_discord_id":          "Something went wrong with your account id. Please tell a mod.",
+	"bad_discord_id":          "Something went wrong with your account. Please tell a mod.",
 }
 
 // mainGuild: the main server's effective settings (nil when none is configured).
@@ -407,26 +407,25 @@ func (b *Bot) mainGuild() *GuildConfig {
 // named is where this player's reports appear: this server's, else the main server's, else no channel at all (never
 // a broken "<#>").
 func LinkStepsText(g, main *GuildConfig, name, code string, announce bool, invite string) string {
-	step3 := "**3.** After a minute, run `/profile`: once the link is done it shows your in-game name."
+	step3 := "3. Wait a minute, then check `/profile`: it shows your game once linked."
 	if announce && g.LinksChannel != "" {
-		step3 = "**3.** Wait for the ✅ message in <#" + g.LinksChannel + ">. It appears within a minute of you connecting."
+		step3 = "3. Wait for the ✅ message in <#" + g.LinksChannel + "> (within a minute)."
 	}
-	where := "in the battle-report channel"
+	where := "in the battle channel"
 	switch {
 	case g.BattleChannel != "":
 		where = "in <#" + g.BattleChannel + ">"
 	case main != nil && main.BattleChannel != "":
 		where = "in the main FFC server's battle-report channel"
 	}
-	return fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
-		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
+	return fmt.Sprintf("**Link %s: 3 steps, within 15 minutes**\n"+
+		"1. In the game, add this friend code to your friend roster:\n"+
 		"# %s\n"+
-		"**2.** Go online: connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu. Reaching the online menu is enough; you don't need to battle.\n"+
+		"2. Go online from the game's Wi-Fi menu (no need to battle).\n"+
 		"%s\n"+
-		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
-		"ℹ️ Once linked, your battles against other linked players are posted %s and count for the public leaderboard. "+
-		"Only battles of 2+ minutes against linked players show up.",
-		escapeName(name), fmtFC(code), step3, where) + LinkHint(g, invite)
+		"• Too late? Run `/link` again. You can delete this friend after.\n"+
+		"• Your battles get posted %s. Which count: %s.",
+		escapeName(name), fmtFC(code), step3, where, HelpRef(HelpBattles)) + LinkHint(g, invite)
 }
 
 // linkWhere: "/link" with the channel to use it in, when the server has a links channel.
@@ -448,7 +447,7 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 		}, s)
 	}
 	if len(ps) == 0 {
-		return nil, "No linked profiles."
+		return nil, "No game linked."
 	}
 	if friendCode == "" {
 		if len(ps) == 1 {
@@ -458,14 +457,14 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 		for _, p := range ps {
 			lines = append(lines, fmt.Sprintf("• %s · %s", escapeName(p.Name), fmtFC(p.FriendCode)))
 		}
-		return nil, "More than one profile is linked; say which friend code:\n" + strings.Join(lines, "\n")
+		return nil, "You linked more than one game. Pick one by friend code:\n" + strings.Join(lines, "\n")
 	}
 	for k := range ps {
 		if digits(ps[k].FriendCode) == digits(friendCode) {
 			return &ps[k], ""
 		}
 	}
-	return nil, "None of the linked profiles has that friend code."
+	return nil, "None of your linked games has that friend code."
 }
 
 func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -484,14 +483,14 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 		return
 	}
 	if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
-		b.editReply(i, "Couldn't unlink that profile. Try again in a minute.")
+		b.editReply(i, "Couldn't unlink that game. Try again in a minute.")
 		return
 	}
 	if len(ps) == 1 {
 		b.dropLinkedRole(ctx, user) // batch 17a: the last profile went
 	}
 	b.lfbUnlinked(ctx, user, []uint32{p.ProfileID}, len(ps) == 1) // batch 17: integration17.go
-	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
+	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and matches stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
 }
 
 func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1807,7 +1806,7 @@ func fmtFC(code string) string {
 // in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately).
 func CodeText(ps []Profile, ign string) (string, bool) {
 	if len(ps) == 0 {
-		return "You haven't linked a profile yet. Use /link with your friend code first.", false
+		return "No game linked yet. Use `/link` with your friend code first.", false
 	}
 	sel := ps
 	if q := strings.TrimSpace(ign); q != "" {
@@ -1822,7 +1821,7 @@ func CodeText(ps []Profile, ign string) (string, bool) {
 			for _, p := range ps {
 				names = append(names, escapeName(p.Name))
 			}
-			return "None of your linked profiles is called **" + escapeName(q) + "**. Yours: " + strings.Join(names, ", "), false
+			return "None of your games is called **" + escapeName(q) + "**. Yours: " + strings.Join(names, ", "), false
 		}
 	}
 	var lines []string

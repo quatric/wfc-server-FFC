@@ -145,9 +145,9 @@ func LinkHint(g *GuildConfig, invite string) string {
 		return ""
 	}
 	if invite != "" {
-		return "\n📣 Your battle reports appear here and in the main FFC server, where any disputes are handled: " + invite
+		return "\n📣 Your reports show here and in the main FFC server (disputes are handled there): " + invite
 	}
-	return "\n📣 Your battle reports appear here and in the main FFC server, where any disputes are handled."
+	return "\n📣 Your reports show here and in the main FFC server (disputes are handled there)."
 }
 
 // CanSetup: Manage Server or Administrator.

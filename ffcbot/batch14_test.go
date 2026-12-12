@@ -161,7 +161,7 @@ func TestErrorAndDNSCommands(t *testing.T) {
 
 func TestDNSText(t *testing.T) {
 	s := DNSText("66.42.113.101")
-	for _, want := range []string{"`66.42.113.101`", "Secondary DNS both to the same", "**Open**", "**WEP**", "power saving", "melonDS", "Delta"} {
+	for _, want := range []string{"`66.42.113.101`", "Secondary DNS both", "**Open**", "**WEP**", "power saving", "melonDS", "Delta"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q: %s", want, s)
 		}

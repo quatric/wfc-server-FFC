@@ -29,11 +29,11 @@ var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.Applicatio
 func PanelMessage() *discordgo.MessageSend {
 	return &discordgo.MessageSend{
 		Embeds: []*discordgo.MessageEmbed{{
-			Title: "👋 New here? Get started with FFC BOT",
-			Description: "**1. Link** your game: press **Link my game** and type your friend code.\n" +
-				"**2. Connect**: go online from the game's Wi-Fi menu. Trouble? Press **Connection help**.\n" +
-				"**3. Battle** a linked friend for 2+ minutes, then report who won on the post.",
-			Footer: &discordgo.MessageEmbedFooter{Text: "Only you see the answers to these buttons."},
+			Title: "👋 New here? Get started",
+			Description: "1. Press **Link my game** and type your friend code\n" +
+				"2. Go online from the game's Wi-Fi menu\n" +
+				"3. Battle a linked friend, then report who won",
+			Footer: &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
 		}},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link", Emoji: &discordgo.ComponentEmoji{Name: "🔗"}},
@@ -61,12 +61,11 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 		}
 		text, _ := CodeText(ps, "")
 		if len(ps) == 0 {
-			text = "You haven't linked a profile yet. Press **Link my game** first."
+			text = "No game linked yet. Press **Link my game** first."
 		}
 		b.editReply(i, text)
-	case "conn":
-		text := HelpTopic(g, HelpConnection) + "\n\n" + DNSText(b.cfg().DNSIP)
-		if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(text, 4000)}}}); err != nil {
+	case "conn": // batch 20: the connection topic; DNS and Wi-Fi tips behind its button
+		if err := b.respondPrivate(i, b.helpCard(g, i.Member, HelpConnection)); err != nil {
 			log.Printf("panel connection help: %v", err)
 		}
 	case "how":

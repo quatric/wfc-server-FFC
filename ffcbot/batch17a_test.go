@@ -209,7 +209,7 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 // turns); the mods topic is offered to and answered for mods only.
 func TestHelpCard(t *testing.T) {
 	idx := HelpIndex(false)
-	for _, step := range []string{"**1. Link**", "**2. Connect**", "**3. Battle**"} {
+	for _, step := range []string{"1. `/link`", "2. Battle", "3. Tap **Report score**", "4. The other player taps ✅ **Agree**"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
 		}
@@ -230,7 +230,7 @@ func TestHelpCard(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpMods))
-	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "**1. Link**") {
+	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "1. `/link` your game") {
 		t.Fatal("mods topic for a member:", out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("2", testModRole), helpSelectID, true, HelpMods))
@@ -400,7 +400,9 @@ func TestProfileCard(t *testing.T) {
 // Item 2: /reports, the /link steps and /profile say which battles show up; /profile counts the short ones.
 func TestShortNote(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, BattleChannel: "B"}
-	if s := LinkStepsText(main, main, "Nate", "999100000123", false, ""); !strings.Contains(s, "Only battles of 2+ minutes against linked players show up.") {
+	// Batch 20: the 2-minute rule lives in /help Battles and reports; the steps point there.
+	if s := LinkStepsText(main, main, "Nate", "999100000123", false, ""); !strings.Contains(s, HelpRef(HelpBattles)) ||
+		!strings.Contains(HelpTopic(main, HelpBattles), "**2+ minute** battles between **linked** players") {
 		t.Fatal(s)
 	}
 	if ShortCountText(0) != "" || ShortCountText(1) != "⏱️ 1 short match (under 2 minutes) not posted in the last 30 days." ||

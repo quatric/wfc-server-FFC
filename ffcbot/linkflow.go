@@ -34,8 +34,7 @@ func ReadBack(typed string) (string, []discordgo.MessageComponent, bool) {
 	if len(d) != 12 {
 		return linkErrors["bad_friend_code"], nil, false
 	}
-	return "**Is this your friend code?**\n# " + fmtFC(d) + "\nCheck it against the code your game shows. " +
-			"Press **Confirm** to get your link code, or **Edit** to fix it.",
+	return "**Is this your friend code?**\n# " + fmtFC(d) + "\nCheck it in your game, then press **Confirm**. Wrong? Press **Edit**.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Confirm", Style: discordgo.SuccessButton, CustomID: uxPrefix + "fc:ok:" + d},
 			discordgo.Button{Label: "Edit", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "fc:edit:" + d},

@@ -193,16 +193,22 @@ func ErrorTextIn(table []ErrorEntry, typed, dnsIP, restoreURL string) string {
 		if shown == "" {
 			shown = truncRunes(strings.TrimSpace(typed), 20)
 		}
-		return fmt.Sprintf("**Error %s**\nWe don't have fix steps for that code yet. Check that your DNS is set (`/dns`), run the connection test in the game's "+
-			"Nintendo WFC Settings, and try again. Still stuck? Ask in this Discord with the code and what you were doing (%s).", escapeName(shown), discordInvite)
+		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (`/dns`) and run the connection test in Nintendo WFC Settings.\n"+
+			"• Still stuck? Ask in this Discord with the code and what you were doing (%s).", escapeName(shown), discordInvite)
 	}
+	// Batch 20: the table's text is kept as it is (mods edit it); each of its lines becomes a bullet.
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "**Error %s: %s**\n%s", code, e.Title, strings.ReplaceAll(e.Fix, restorePage, restoreURL))
+	fmt.Fprintf(&sb, "**Error %s: %s**", code, e.Title)
+	for _, l := range strings.Split(strings.ReplaceAll(e.Fix, restorePage, restoreURL), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			sb.WriteString("\n• " + l)
+		}
+	}
 	if e.DNS {
 		if dnsIP != "" {
-			fmt.Fprintf(&sb, "\nOur DNS: `%s` (Primary and Secondary the same). More tips: `/dns`.", dnsIP)
+			fmt.Fprintf(&sb, "\n• Our DNS: `%s` (Primary and Secondary the same). Tips: `/dns`.", dnsIP)
 		} else {
-			sb.WriteString("\nOur DNS: ask a mod. More tips: `/dns`.")
+			sb.WriteString("\n• Our DNS: ask a mod. Tips: `/dns`.")
 		}
 	}
 	if strings.HasPrefix(e.Src, "unverified") {

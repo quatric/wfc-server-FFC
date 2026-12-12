@@ -23,6 +23,8 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onFCButton(i, g, rest)
 	case "help":
 		b.onHelpSelect(i, g)
+	case helpBtnKind: // batch 20: a help topic button (help_card.go)
+		b.onHelpButton(i, g, rest)
 	case "p":
 		b.onPanelButton(i, g, rest)
 	case "q":

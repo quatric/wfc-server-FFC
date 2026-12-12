@@ -543,14 +543,13 @@ func TestDataPolicy(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your data**") || !strings.Contains(data, p) {
+	// Batch 20: the policy is its own /help topic; Your data points to it; the rules post doesn't carry it.
+	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your data**") || !strings.Contains(data, HelpRef(HelpPolicy)) ||
+		HelpTopic(nil, HelpPolicy) != p {
 		t.Fatal(data)
 	}
 	rules := HelpText(&GuildConfig{Main: true})
-	if strings.Contains(rules, p) || !strings.Contains(rules, "`/help topic:Your data` shows what the bot keeps") || len([]rune(rules)) > 4000 {
+	if strings.Contains(rules, p) || !strings.Contains(rules, "your data") || len([]rune(rules)) > 4000 {
 		t.Fatal(len([]rune(rules)))
-	}
-	if len([]rune(HelpTopic(nil, HelpData))) > 1500 {
-		t.Fatal("help embed too long")
 	}
 }

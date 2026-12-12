@@ -51,7 +51,7 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 	}
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
 	b.onInteraction(b.s, slash(testMain, member("1"), "unlink", strOpt("friend_code", "999")))
-	if calls := fd.take(); !deferKind(t, calls) || !strings.Contains(sentText(calls), "None of the linked profiles") {
+	if calls := fd.take(); !deferKind(t, calls) || !strings.Contains(sentText(calls), "None of your linked games") {
 		t.Fatal(sentText(calls))
 	}
 	// /code answers publicly: a public defer, then the edit.
@@ -66,7 +66,7 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, member("1"), "code", strOpt("ign", "Someone")))
 	calls = fd.take()
 	if deferKind(t, calls) || len(calls) != 3 || calls[1].Method != "DELETE" || !strings.Contains(calls[2].Body, `"flags":64`) ||
-		!strings.Contains(calls[2].Body, "None of your linked profiles") {
+		!strings.Contains(calls[2].Body, "None of your games is called") {
 		t.Fatal(sentText(calls))
 	}
 }
@@ -413,8 +413,8 @@ func TestHelpTopics(t *testing.T) {
 			t.Fatalf("topic %v: %q", c.Value, s)
 		}
 	}
-	if !strings.Contains(HelpTopic(nil, HelpRating), "50 XP per rated match, whatever the result") {
-		t.Fatal(HelpTopic(nil, HelpRating))
+	if !strings.Contains(HelpTopic(nil, HelpLevels), "**50 XP** per rated match, win or lose") {
+		t.Fatal(HelpTopic(nil, HelpLevels))
 	}
 	if HelpTopic(nil, "nope") != "" || len([]rune(HelpText(nil))) > 4000 {
 		t.Fatal("rules post")

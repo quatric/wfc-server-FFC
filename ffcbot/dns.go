@@ -11,24 +11,21 @@ import (
 
 var dnsCommand = &discordgo.ApplicationCommand{Name: "dns", Description: "The DNS to enter in the game, and connection tips"}
 
-// DNSText: the /dns reply.
+// DNSText: the /dns reply and the /help topic "DNS and Wi-Fi" (batch 20: one short line per kind of console).
 func DNSText(dnsIP string) string {
-	value := "Our DNS: **ask a mod** (it isn't set in the bot yet)."
+	value := "• Our DNS: **ask a mod** (it isn't set in the bot yet)."
 	if dnsIP != "" {
-		value = "Our DNS: `" + dnsIP + "`"
+		value = "• Our DNS: `" + dnsIP + "` in **Primary DNS and Secondary DNS both**."
 	}
 	return strings.Join([]string{
-		"**Connecting Fossil Fighters: Champions**",
+		"**DNS and Wi-Fi**",
 		value,
-		"**Where:** in the game: Wi-Fi menu > Nintendo WFC Settings > Nintendo Wi-Fi Connection Settings > your connection. " +
-			"Set **Auto-obtain DNS: No**, then **Primary DNS and Secondary DNS both to the same value** above. Save and run the connection test.",
-		"**Real DS / DS Lite / DSi:** DS games only join an **Open** (no password) or **WEP** Wi-Fi. WPA/WPA2 doesn't work, also for DS games on a 3DS.",
-		"**3DS / 2DS:** put the DNS in System Settings > Internet Settings > Nintendo DS Connections (not your normal 3DS connection, which stays on Auto).",
-		"**Phone hotspot:** a hotspot works if it can be Open or WEP. Turn the phone's hotspot power saving / auto-off off and keep the phone awake, " +
-			"or it drops the console mid-battle.",
-		"**melonDS:** set the DNS in the game's own WFC settings as above, not in your PC's network settings. Its built-in Wi-Fi needs no password.",
-		"**Delta:** if Delta's settings let you choose a Wi-Fi Connection server or DNS, enter ours there; otherwise set it in the game's WFC settings as above.",
-		"An error code? `/error code:<number>`.",
+		"• Where: Wi-Fi menu > Nintendo WFC Settings > your connection. Auto-obtain DNS: **No**. Save and test.",
+		"• DS, DS Lite, DSi: only **Open** or **WEP** Wi-Fi (no WPA/WPA2, also on a 3DS).",
+		"• 3DS / 2DS: System Settings > Internet Settings > **Nintendo DS Connections**. Your normal one stays on Auto.",
+		"• Hotspot: Open or WEP, power saving off, phone awake.",
+		"• melonDS / Delta: set it in the game, not your PC (or in Delta's DNS setting). melonDS: no Wi-Fi password.",
+		"• Error code? `/error code:<number>`",
 	}, "\n")
 }
 
