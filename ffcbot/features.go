@@ -394,7 +394,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
 			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats|error-edit|error-list`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
-			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel`.",
+			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel|export` (export: the bracket and results as JSON and CSV files, privately).",
 			"Match numbers, R-codes, profiles, sets, players and dates have pickers: start typing and choose from the list.",
 			"`/match set-score` and `/match void` show how ratings would change first; press **Confirm** to apply.",
 			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server) and `leaderboard_live` (a self-updating board). Every mod action goes to the mod log."}, "\n")

@@ -374,3 +374,90 @@ func TestBatch17cConfigAndStillIn(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestProgressLine(t *testing.T) {
+	tr := &Tournament{ID: 7, Name: "Winter Cup", Format: FormatDoubleElim, BestOf: 3, State: TStateSignup, CheckInMinutes: 15}
+	if got := ProgressLine(tr, nil); got != "📍 **Sign-ups** → Check-in → Rounds → Finals" {
+		t.Fatal(got)
+	}
+	tr.State = TStateCheckIn
+	if got := ProgressLine(tr, nil); got != "📍 Sign-ups → **Check-in** → Rounds → Finals" {
+		t.Fatal(got)
+	}
+	ms := NewDoubleElim(8, false)
+	ResolveDoubleElim(ms, []string{"1", "2", "3", "4", "5", "6", "7", "8"}, nil)
+	tr.State = TStateRunning
+	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → **Round 1 of 3** → Finals" {
+		t.Fatal(got)
+	}
+	for _, m := range ms {
+		if m.Bracket == BracketWinners {
+			m.State, m.Winner = TMDone, m.A
+		}
+	}
+	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → 3 rounds → **Losers bracket** → Finals" {
+		t.Fatal(got)
+	}
+	for _, m := range ms {
+		if m.Bracket == BracketLosers {
+			m.State = TMDone
+		}
+		if m.Bracket == BracketFinal {
+			m.A, m.B, m.State = "1", "5", TMPlayable
+		}
+	}
+	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → 3 rounds → **Finals**" {
+		t.Fatal(got)
+	}
+	tr.State = TStateFinished
+	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → 3 rounds → Finals → **Finished**" {
+		t.Fatal(got)
+	}
+	sw := &Tournament{Format: FormatSwiss, State: TStateRunning, Round: 2, SwissRounds: 4}
+	if got := ProgressLine(sw, nil); got != "📍 Sign-ups → **Round 2 of 4** → Final standings" {
+		t.Fatal(got)
+	}
+	sw.State = TStateCancelled
+	if got := ProgressLine(sw, nil); got != "📍 Sign-ups → 4 rounds → Final standings → **Cancelled**" {
+		t.Fatal(got)
+	}
+	if got := withProgress("head\n```\nx\n```", "📍 p"); got != "head\n📍 p\n```\nx\n```" {
+		t.Fatal(got)
+	}
+	if got := withProgress("head", "📍 p"); got != "head\n📍 p" {
+		t.Fatal(got)
+	}
+}
+
+func TestTournamentExport(t *testing.T) {
+	at := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	tr := &Tournament{ID: 12, Name: "Winter Cup!", Format: FormatSwiss, BestOf: 3, State: TStateFinished, Round: 2, SwissRounds: 2,
+		CreatedAt: at, StartedAt: at, FinishedAt: at.Add(time.Hour), Champion: "1"}
+	ps := []TPlayer{{ID: "1", Seed: 1, Rating: 1032.4}, {ID: "2", Seed: 2, Rating: 990}, {ID: "3", Seed: 3, Rating: 980, Dropped: true}}
+	ms := []*TMatch{
+		{Key: 0, Bracket: BracketSwiss, Round: 1, A: "1", B: "2", State: TMDone, AWins: 2, BWins: 1, Winner: "1", Loser: "2", DecidedBy: "play"},
+		{Key: 1, Bracket: BracketSwiss, Round: 1, A: "3", B: ByeID, State: TMDone, Winner: "3", DecidedBy: "bye"},
+		{Key: 2, Bracket: BracketSwiss, Round: 2, A: "1", B: "3", State: TMDone, Winner: "1", Loser: "3", Forfeit: true, DecidedBy: "forfeit"},
+	}
+	st := SwissStandings([]string{"1", "2", "3"}, map[string]float64{"1": 1032, "2": 990, "3": 980}, ms)
+	e := BuildExport(tr, ps, ms, st, map[string]string{"1": "Alice", "2": "=cmd()", "3": "Cat"})
+	if len(e.Sets) != 2 || e.Sets[1].Number != 3 || !e.Sets[1].Forfeit || e.Players[0].Rating != 1032 || len(e.Standings) != 3 ||
+		e.Standings[0].Name != "Alice" || e.Tournament.Progress != "Sign-ups → 2 rounds → Final standings → Finished" {
+		t.Fatalf("%+v", e)
+	}
+	js, _ := json.Marshal(e)
+	if !strings.Contains(string(js), `"champion":"1"`) || !strings.Contains(string(js), `"finished_at":"2026-12-12T21:00:00Z"`) {
+		t.Fatal(string(js))
+	}
+	csvText := string(ExportSetsCSV(e))
+	lines := strings.Split(strings.TrimSpace(csvText), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "tournament,set,round,") || !strings.Contains(lines[1], "Winter Cup!,1,Round 1,1,Alice,2,'=cmd(),2,1,1,Alice,done,false,play") {
+		t.Fatal(csvText)
+	}
+	if got := exportFileName(tr, "csv"); got != "winter-cup-12.csv" {
+		t.Fatal(got)
+	}
+	if got := exportFileName(&Tournament{ID: 3, Name: "🏆"}, "json"); got != "tournament-3.json" {
+		t.Fatal(got)
+	}
+}

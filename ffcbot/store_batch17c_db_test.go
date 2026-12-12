@@ -392,6 +392,26 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	if held, _ := s.RoleHolders(ctx, testOff); len(held) != 0 {
 		t.Fatal(held)
 	}
+	if !strings.Contains(sent17(calls), "📍 Sign-ups → 2 rounds → Finals → **Cancelled**") {
+		t.Fatal("no progress line on the bracket post", sent17(calls))
+	}
+	// Export: the mod gets both files privately; a regular member is refused.
+	b.onInteraction(b.s, slash(testOff, member("1001"), "tournament-admin", subOpt("export")))
+	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("export", strOpt("tournament", "Winter Cup"))))
+	calls = rd.take()
+	out = sent17(calls)
+	if !strings.Contains(out, `"flags":64`) || !strings.Contains(out, fmt.Sprintf(`filename="winter-cup-%d.json"`, tr.ID)) ||
+		!strings.Contains(out, fmt.Sprintf(`filename="winter-cup-%d.csv"`, tr.ID)) || !strings.Contains(out, `"state": "cancelled"`) ||
+		!strings.Contains(out, "Export of **Winter Cup**: 4 players") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("export", strOpt("tournament", "Nope"))))
+	if out := sent17(rd.take()); !strings.Contains(out, "no tournament of that name") {
+		t.Fatal(out)
+	}
 }
 
 // Batch 17c: no private threads -> public ones; no threads at all -> the channel as before; each reason once in

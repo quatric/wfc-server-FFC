@@ -183,7 +183,9 @@ func (b *Bot) tournamentEmbed(ctx context.Context, t *Tournament) *discordgo.Mes
 	if t.State == TStateSignup || t.State == TStateCheckIn {
 		signed = ids
 	}
-	return TournamentEmbed(t, ms, st, names, signed)
+	e := TournamentEmbed(t, ms, st, names, signed)
+	e.Description = truncRunes(ProgressLine(t, ms)+"\n"+e.Description, 4000) // batch 17c: tournament_export.go
+	return e
 }
 
 // editReplyEmbed answers a deferred interaction with an embed (no pings).

@@ -64,6 +64,8 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "next-round", Description: "Swiss and round robin: start the next round"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel the tournament"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "The bracket and results as JSON and CSV files (only you see them)",
+			Options: []*discordgo.ApplicationCommandOption{tournamentPickOption}}, // batch 17c: tournament_export.go
 	},
 }
 
@@ -88,7 +90,7 @@ func optBool(opts []*discordgo.ApplicationCommandInteractionDataOption, name str
 // cmdTournament: /tournament (players: admin false) and /tournament-admin (mods: admin true).
 func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData, admin bool) {
 	sub, opts := subOpts(d)
-	mod := map[string]bool{"create": true, "start": true, "forfeit": true, "set-result": true, "next-round": true, "cancel": true}
+	mod := map[string]bool{"create": true, "start": true, "forfeit": true, "set-result": true, "next-round": true, "cancel": true, "export": true}
 	if mod[sub] != admin {
 		return // not a subcommand of that command
 	}
@@ -117,6 +119,8 @@ func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d di
 		b.tNextRound(i, g)
 	case "cancel":
 		b.tCancel(i, g)
+	case "export":
+		b.tExport(i, g, opts)
 	}
 }
 
@@ -723,7 +727,7 @@ func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
 	case FormatRoundRobin:
 		st = RoundRobinStandings(ids, rating, ms)
 	}
-	text := TournamentText(t, ms, st, names)
+	text := withProgress(TournamentText(t, ms, st, names), ProgressLine(t, ms)) // batch 17c: tournament_export.go
 	if t.State == TStateSignup || t.State == TStateCheckIn {
 		var who []string
 		for _, p := range ps {

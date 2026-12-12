@@ -305,7 +305,7 @@ Commands (bulk-overwritten in every server on start and on SIGHUP, so removed co
   admins can change who sees them under Server Settings > Integrations, and the bot's own checks stay the real gate,
   so a mod-role member without Manage Messages needs that override to see them): `/match create|set-score|void`,
   `/mod unlink-player|transfer|export|stats`, `/restore list|resolve|dismiss|undo|check`,
-  `/tournament-admin create|start|forfeit|set-result|next-round|cancel`, `/setup`.
+  `/tournament-admin create|start|forfeit|set-result|next-round|cancel` (batch 17c: `|export`), `/setup`.
 - Gone: `/void`, `/history` (folded into `/profile`), `/transfer`, `/export`, `/stats`, `/unlink-player`,
   `/restore-reviews`, `/restore-review`, `/settings reminders`, `/leaderboard rating:`. `/h2h vs` stays: it is the
   only way to see two other players' record.
@@ -528,6 +528,17 @@ Set threads and the tournament role:
   and `tournament_role_holders` (server, member, tournament); the role id is in meta `tournament_role:<guild>`.
 - Discord permissions in the tournament channel: Create Private Threads (else Create Public Threads), Send Messages
   in Threads, Manage Threads (archiving); server-wide Manage Roles for the tournament role.
+
+Progress line and export:
+- The bracket post (the tournament's announcement in its channel) and `/tournament bracket` show the stage under
+  the title: "📍 Sign-ups → Check-in → **Round 2 of 4** → Finals" (Check-in only when the tournament has one;
+  double elimination: the winners-bracket rounds, "Losers bracket" while only losers sets are left, then Finals;
+  Swiss and round robin: the rounds, then Final standings; then Finished or Cancelled).
+- `/tournament-admin export [tournament]` (this server's mods; default the newest tournament here): the bracket and
+  results as two files, privately: `<name>-<id>.json` (tournament, players with seed, rating at the start, dropped
+  and checked-in, every set with both players, score, winner, forfeit and who decided it, and the standings for
+  Swiss / round robin) and `<name>-<id>.csv` (one row per set). Players appear as Discord id plus the name shown in
+  that server; byes and unneeded bracket resets are left out; names can't start a spreadsheet formula.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
