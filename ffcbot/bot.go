@@ -483,6 +483,7 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 	if len(ps) == 1 {
 		b.dropLinkedRole(ctx, user) // batch 17a: the last profile went
 	}
+	b.lfbUnlinked(ctx, user, []uint32{p.ProfileID}, len(ps) == 1) // batch 17: integration17.go
 	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
 }
 
@@ -515,14 +516,17 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		return
 	}
 	n := 0
+	var gone []uint32
 	for _, p := range targets {
 		if ok, err := b.api.Unlink(ctx, i.Member.User.ID, p.ProfileID, true); err == nil && ok {
 			n++
+			gone = append(gone, p.ProfileID)
 		}
 	}
 	if n == len(ps) {
 		b.dropLinkedRole(ctx, u.ID) // batch 17a: nothing linked any more
 	}
+	b.lfbUnlinked(ctx, u.ID, gone, n == len(ps)) // batch 17: integration17.go
 	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
 	b.modLogMain(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s.", mention(i.Member.User.ID), n, mention(u.ID)))
 	b.editReply(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))

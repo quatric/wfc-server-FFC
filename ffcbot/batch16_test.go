@@ -230,9 +230,28 @@ func TestCommandList(t *testing.T) {
 	}
 	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats,error-edit,error-list",
 		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
-		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,rating_tier"} {
+		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,rating_tier",
+		// batch 17: every /setup option of 17a (panel, leaderboard_live), 17b (lfb_channel, status_channel_name) and
+		// 17c (mod_dashboard), next to the earlier ones.
+		"setup": "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,mod_role,weekly_scope," +
+			"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name"} {
 		if got := subs(byName[n]); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
+		}
+	}
+	for _, c := range commands { // Discord: at most 25 options per command (and per subcommand)
+		if len(c.Options) > 25 {
+			t.Fatalf("/%s has %d options", c.Name, len(c.Options))
+		}
+		for _, o := range c.Options {
+			if len(o.Options) > 25 {
+				t.Fatalf("/%s %s has %d options", c.Name, o.Name, len(o.Options))
+			}
+		}
+	}
+	for _, n := range []string{ViewProfileMenu, ExplainErrorMenu} {
+		if byName[n] == nil {
+			t.Fatalf("context menu %q missing", n)
 		}
 	}
 	// The mod gate stays the bot's own: a regular member who calls a mod command is refused.

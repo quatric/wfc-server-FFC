@@ -356,7 +356,7 @@ real DS by this batch).
   `profiles`, `banned` and `battles` routes; see ffcbot/README.md "Batch 17b".
   Bot batch 17c (pickers, correction previews, tournament threads, events and export, the mod dashboard, the data
   page) is bot-only too: it uses the existing bot routes (`restore_reviews`, `profiles`); see ffcbot/README.md
-  "Batch 17c".
+  "Batch 17c". The final command list and `/setup` options after all three: ffcbot/README.md "Batch 17".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

@@ -605,7 +605,8 @@ func TestViewProfileMenuPostgres(t *testing.T) {
 		}
 	}
 	noDMs(t, calls)
-	if out := sentText(calls); !strings.Contains(out, "In-game names: Nate") {
+	// Batch 17 (with 17a's card): the profile card with its More stats button (in-game names are under More stats).
+	if out := sentText(calls); !strings.Contains(out, "**Rating 1000**") || !strings.Contains(out, morePrefix+"111") {
 		t.Fatal(out)
 	}
 }

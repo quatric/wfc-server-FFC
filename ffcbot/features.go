@@ -367,8 +367,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Only battles of 2+ minutes against linked players show up.",
 			"Modded ROM: the score is filled in for you; press **Dispute** within 24 hours if it's wrong.",
 			"`/reports` lists the matches waiting for your score.",
-			"After a match, either player can press **🔁 Rematch?** on its post to ask for another.",
-			"Looking for someone to battle? Press **I want to battle** on the looking-for-battle board: your friend code is listed for 30 minutes."}, "\n")
+			"Looking for someone to battle? Press **I want to battle** on the looking-for-battle board: your friend code is listed for 30 minutes. After a match, **🔁 Rematch?** on its post asks for another."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating and levels**",
 			"**Rating** (Elo): one per Discord account, starting at 1000. Each match changes it once: whoever won more battles wins the match (equal = a draw).",
@@ -389,9 +388,9 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"**Friend-code restore:** if the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game (error 60000 while connecting is expected then; it still counts)."}, "\n")
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"`/profile`: your level, rating and record (**More stats** for the rest) and last matches (`/profile @someone` for others). `/h2h @player`: your record against them. `/leaderboard`. `/reports`: matches waiting for your score, with a **Report** button each.",
-			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards (and others can't see your playtime). `/settings rating_tier:on` gives you a Bronze/Silver/Gold/… role in servers that use them.",
-			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you.",
+			"`/profile` (**More stats** for the rest; `/profile @someone` for others), `/h2h @player`, `/leaderboard`, and `/reports` with a **Report** button per waiting match.",
+			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards and hides your playtime from others; `rating_tier:on` gives you a Bronze/Silver/Gold/… role where a server uses them.",
+			"`/forget-me` unlinks your profiles and deletes your bot data. The bot never DMs you.",
 			"", DataPolicyText()}, "\n") // batch 17c: data_policy.go
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
@@ -724,6 +723,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		b.followup(i, "Your profiles are unlinked, but deleting the rest failed. Please tell a mod.")
 		return
 	}
+	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
 	b.modLogMain(ctx, "🗑️ A player used /forget-me: profiles unlinked and bot data deleted.")
 	b.followup(i, "Done: your profiles are unlinked and your FFC BOT data is deleted. Old posts are being updated to say "+
 		"\"(deleted player)\" (this can take a few minutes).")
@@ -961,6 +961,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		}
 	}
 	b.removeMemberRoles(ctx, oldID)
+	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
 	undo := fmt.Sprintf("Undo: `/mod transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
 	if !clean {
 		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask an admin.", mention(newID))

@@ -587,7 +587,9 @@ link codes. Change the text when one of those changes.
 >   `/forget-me`. A `/link` code works for 15 minutes.
 > - **Matches**: who played whom, when, for how long, the scores you both reported and the result, and the rating
 >   change. Kept with no end date so ratings stay right. After `/forget-me` you show as "(deleted player)".
-> - **Rating, levels, season results and settings**: kept until `/forget-me`, which deletes them.
+> - **Rating, levels, season results and settings** (also badges and the tier-role choice): kept until
+>   `/forget-me`, which deletes them.
+> - **Looking for battle**: your entry (name and friend code on the board) lasts 30 minutes at most.
 > - **Tournaments**: sign-ups, sets and results. Kept; after `/forget-me` you show as "(deleted player)".
 > - **Playtime**: the game server counts how long each profile is online per day. No end date; `/forget-me`
 >   doesn't remove it (ask a mod).
@@ -605,6 +607,40 @@ link codes. Change the text when one of those changes.
 > - **/forget-me** unlinks every profile and deletes your rating, levels, settings and season results; your old
 >   matches, tournament posts and battle posts then show "(deleted player)". The "✅ linked" post, champion
 >   announcements and the mod log keep what they said until mods delete them.
+
+## Batch 17: integration of 17a, 17b and 17c (2026-12-12)
+The three parts were built side by side and applied in the order 17a, 17b, 17c. Where they meet:
+- **Commands** (final; bulk-overwritten on start and SIGHUP as before):
+  - Players: `/link`, `/code`, `/unlink`, `/profile [user]`, `/leaderboard [scope] [page]`, `/h2h user [vs]`,
+    `/reports`, `/settings hide_from_leaderboard|rating_tier`, `/forget-me`, `/help [topic]`, `/error`, `/dns`,
+    `/tournament join|leave|drop|bracket`.
+  - Mods (Manage Messages by default; the bot's own checks stay the gate): `/match create|set-score|void`,
+    `/mod unlink-player|transfer|export|stats|error-edit|error-list`, `/restore list|resolve|dismiss|undo|check`,
+    `/tournament-admin create|start|forfeit|set-result|next-round|cancel|export`.
+  - Admins (Manage Server): `/setup`.
+  - Context menus (Apps): **View FFC profile** (user), **Explain FFC error** (message).
+- **`/setup` options** (15 of Discord's 25, flat, no restructuring needed): `links_channel`, `battle_channel`,
+  `leaderboard_channel`, `modqueue_channel`, `tournament_channel`, `mod_role`, `weekly_scope`, `log_channel`,
+  `post_rules`, `status_channel` (main server), `panel` (17a, main server), `leaderboard_live` (17a), `mod_dashboard`
+  (17c, main server), `lfb_channel` (17b), `status_channel_name` (17b). The reply lists each one's state.
+  `TestCommandList` pins the list and checks the 25-option limit for every command and subcommand.
+- **/profile**: 17a's card; 17b's badges are the last line of the headline (public), under the short-match note.
+  "View FFC profile" shows the same card privately.
+- **Rematch?** (17b) is added wherever a battle post is (re-)rendered, including after 17a's who-won picks (they go
+  through the same render).
+- **/help**: 17a's card and topic select; 17b's lines (rematch and looking-for-battle in Battles, badges in Rating,
+  the tier choice in Your data, "Explain FFC error" in Connection help) and 17c's (Sign up / Withdraw and private
+  set threads in Tournaments, pickers, previews, export and the dashboard in For mods, which stays mods-only) are in
+  the topics; Your data ends with `DataPolicyText()` (now also naming badges, the tier choice and looking-for-battle
+  entries). The rules post (`post_rules`, one embed) uses the topics with two pointers instead of long parts: Your
+  data points to `/help topic:Your data`, Connection help to `/help topic:Connection help` for the friend-code restore.
+- **Glue** (integration17.go): `/unlink` and `/mod unlink-player` take the player off the looking-for-battle board
+  when the profile it shows goes (the board only lists linked players); `/forget-me` and `/mod transfer` refresh the
+  boards at once (the old account's entry is dropped with its other rows); a transfer gives the new account the
+  "Linked ✅" role right away (the old one loses it as before; badges and the tier choice move in the store hook).
+- Tests: the database tests' fake-Discord helpers of 17b and 17c were renamed (`routeDiscord17b`, `routeDiscord17c`,
+  `b17cBot`) because 17a had the same names. `TestForgetMeRerendersPostsPostgres` uses a snowflake-sized id for the
+  forgotten player (a tournament id 111 made `trn:111:0` and failed it now and then).
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
