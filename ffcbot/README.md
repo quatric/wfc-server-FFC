@@ -518,6 +518,12 @@ own-match refusals; batch 17a: /link anywhere and the read-back, the panel (post
 answers), who-won picks and the flow through the post, Report buttons, short-match counts, the profile card and
 More stats, cap warnings, level names and in-place renames, leaderboard sorts and buttons, the live leaderboard's
 debounce and re-post, the help card, the linked role (most against a fake Discord and game server; the database ones need FFCBOT_TEST_PG);
+batch 17b: the looking-for-battle board (post, pin, edits, 15-minute ping limit, allowed_mentions role-only, offshoot
+without pings, profile menu, expiry, battle removal, forget-me), status field and rename limit, rematch (players only,
+main-server ping only, one per post, too old), achievements (each badge, repeatable, first run unannounced, transfer
+and forget-me), weekly highlights (no pings, hidden players out), season recap (limits, no pings, retry), tier roles
+(off by default, unmentionable, opt-out, forget-me), context menus (private, one defer), mod-edited error codes (seed
+idempotent, edit, list, mod log, fallback);
 restore reviews against a fake game
 server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
 candidates, no DMs; ownership checks: mod-only Check edited in place until verified or expired, with

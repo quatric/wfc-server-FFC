@@ -351,6 +351,9 @@ real DS by this batch).
   is bot-only too: no server or bot API change; see ffcbot/README.md "Batch 16". Bot batch 17a (player UX: Get
   started panel, who-won buttons, profile card, leaderboard buttons, live leaderboard, level names, linked role) is
   bot-only as well: no server or bot API change, no bot database migration; see ffcbot/README.md "Batch 17a".
+  Bot batch 17b (looking-for-battle board, status additions, rematch button, achievements, weekly highlights, season
+  recap, rating-tier roles, context menus, mod-editable error codes) is bot-only too: it reads the existing `status`,
+  `profiles`, `banned` and `battles` routes; see ffcbot/README.md "Batch 17b".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default
