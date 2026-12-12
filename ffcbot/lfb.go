@@ -271,7 +271,7 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	line := "Looking-for-battle board: <#" + ch + ">"
 	if b.cfg().LFBPings(g) {
 		if role := b.lfbRole(ctx, g.GuildID, true); role != "" {
-			line += " · pings <@&" + role + "> (members opt in with the 🔔 button; at most once per 15 minutes; I need **Mention All Roles** in that channel)"
+			line += " · pings <@&" + role + "> (opt-in with 🔔, at most every 15 minutes; I need **Mention All Roles** there)"
 		} else {
 			line += " · pings: couldn't create the \"" + escapeName(b.cfg().LFBPingRole()) + "\" role (I need Manage Roles)"
 		}

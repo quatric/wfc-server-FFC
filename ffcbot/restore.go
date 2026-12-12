@@ -100,7 +100,7 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 			}
 		}
 	}
-	b.WriteString("Resolve: `/restore resolve ref:R-n profile:<id>` · Dismiss: `/restore dismiss ref:R-n` · Check: `/restore check ref:R-n profile:<id> player:@user`")
+	b.WriteString("• Resolve: `/restore resolve ref:R-n profile:<id>`\n• Dismiss: `/restore dismiss ref:R-n`\n• Check: `/restore check ref:R-n profile:<id> player:@user`")
 	return truncRunes(b.String(), 1900)
 }
 

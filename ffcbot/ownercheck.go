@@ -158,11 +158,11 @@ func checksFor(cs []OwnerCheck, ref string, pid uint32) []OwnerCheck {
 // RestoreCheckPublicText: the steps for the player, posted where the mod ran the check. No candidate profile id and
 // no typed friend code (mod-only data); the R-code is the player's own.
 func RestoreCheckPublicText(ref int64, player string, st OwnerCheckStart) string {
-	return fmt.Sprintf("%s: a mod is checking restore %s. Show that the profile is your console, until %s (%s):\n"+
-		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
+	return fmt.Sprintf("%s: a mod is checking restore %s. Do this by %s (%s):\n"+
+		"1. In the game, add this friend code to your friend roster:\n"+
 		"# %s\n"+
-		"**2.** Connect to Nintendo Wi-Fi Connection. If the game shows error 60000, that's expected: the attempt still counts.\n"+
-		"This post updates itself. The friend never comes online; delete it afterwards.",
+		"2. Go online from the Wi-Fi menu. Error 60000 is normal here: it still counts.\n"+
+		"-# This post updates itself. You can delete the friend after.",
 		mention(player), refText(ref), ts(st.ExpiresAt, "t"), ts(st.ExpiresAt, "R"), fmtFC(st.ChallengeCode))
 }
 
@@ -172,8 +172,8 @@ func RestoreCheckStatusText(ref int64, player string, st OwnerCheckStart, o Owne
 	case "verified":
 		return fmt.Sprintf("✅ %s: the code for restore %s was added in the game. A mod takes it from here.", mention(player), refText(ref))
 	case "connected":
-		return RestoreCheckPublicText(ref, player, st) + "\n📶 Your console connected. If you can, add the code too and connect again " +
-			"(that is the stronger check); a mod takes it from here."
+		return RestoreCheckPublicText(ref, player, st) + "\n📶 Your console connected. If you can, add the code too and go online again " +
+			"(a stronger check). A mod takes it from here."
 	case "pending":
 		return RestoreCheckPublicText(ref, player, st)
 	}
@@ -216,8 +216,8 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
 	b.modLogMain(ctx, fmt.Sprintf("🔎 %s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
-	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/restore list` shows the result "+
-		"under the candidate. A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
+	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/restore list` shows the result.\n"+
+		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID
 	go b.watchCheck(st, func(o OwnerCheck) {
 		text := RestoreCheckStatusText(ref, playerID, st, o)

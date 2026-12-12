@@ -293,10 +293,10 @@ func ModalValues(comps []discordgo.MessageComponent) map[string]string {
 
 // ModQueueText: the #mod-queue post for a disputed session.
 func ModQueueText(m *Match) string {
-	base := fmt.Sprintf("Disputed session `#%d`: %s vs %s · %s · %s\n%s reported %s\n%s reported %s", m.ID, mention(m.A), mention(m.B),
+	base := fmt.Sprintf("Disputed match `#%d`: %s vs %s · %s · %s\n• %s reported %s\n• %s reported %s", m.ID, mention(m.A), mention(m.B),
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimText(m, m.Report.ClaimA), mention(m.B), claimText(m, m.Report.ClaimB))
 	if m.Report.DisputedBy != "" {
-		base = fmt.Sprintf("Disputed modded-ROM result `#%d`: %s vs %s · %s · %s\nThe modded ROM reported %s\n%s says that's wrong.",
+		base = fmt.Sprintf("Disputed modded-ROM result `#%d`: %s vs %s · %s · %s\n• The modded ROM reported %s\n• %s says that's wrong.",
 			m.ID, mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
 	}
 	switch m.Report.State {

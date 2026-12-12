@@ -310,9 +310,9 @@ func SetupText(g GuildConfig) string {
 	if g.ModRole != "" {
 		role = "<@&" + g.ModRole + ">"
 	}
-	trust := "offshoot server (battle reports and disputes are handled in the main server; mods here run tournaments)"
+	trust := "offshoot (reports and disputes: main server; tournaments: here)"
 	if g.Main {
-		trust = "main server (battle reports, disputes and result changes happen here)"
+		trust = "main server (reports, disputes and result changes happen here)"
 	}
 	weekly := "everyone"
 	if g.EffectiveWeeklyScope() == ScopeServer {

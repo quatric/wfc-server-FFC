@@ -1177,7 +1177,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			hs := b.setsWithSessions(ctx, t.ID)
 			ok, blockers := CanRollback(ms, set.Key, t.Format == FormatSwiss, func(k int) bool { return k != set.Key && hs[k] })
 			if !ok {
-				modNote = fmt.Sprintf("⚠️ **%s** match %d (%s vs %s): a session changed after the set was decided, so its result would now be %d–%d, but later sets (%s) were already played. Check it and use `/tournament-admin set-result` if needed.",
+				modNote = fmt.Sprintf("⚠️ **%s** match %d (%s vs %s): a match changed after the set was decided. It would now be %d–%d, but later sets (%s) were played. Check it; fix with `/tournament-admin set-result` if needed.",
 					escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, keyList(blockers))
 				break
 			}
@@ -1201,7 +1201,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			SetResult(set, aw, bw, "play")
 		case tie && !set.TieFlagged:
 			set.TieFlagged = true
-			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (the next session counts) unless you decide it with `/tournament-admin set-result`.",
+			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (their next match counts) unless you decide it with `/tournament-admin set-result`.",
 				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf))
 		case (aw != prevA || bw != prevB) && aw+bw > 0:
 			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next match counts too.",
