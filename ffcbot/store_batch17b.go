@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,6 +34,12 @@ CREATE TABLE IF NOT EXISTS achievements (
 	PRIMARY KEY (discord_id, badge)
 );
 CREATE INDEX IF NOT EXISTS achievements_created_idx ON achievements (created_at);
+-- Rating-tier roles (tiers.go): who opted in (/settings rating_tier), and the roles per server (found by id).
+-- gone: the account was deleted or transferred; its row stays until its tier roles were removed everywhere.
+CREATE TABLE IF NOT EXISTS rating_tier_optin (
+	discord_id text PRIMARY KEY, on_ boolean NOT NULL, gone boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS tier_roles (guild_id text NOT NULL, name text NOT NULL, role_id text NOT NULL, PRIMARY KEY (guild_id, name));
 `
 
 // memberRewriteHooks run inside RewriteMember's transaction (/forget-me: forget=true, to is a tombstone; /mod
@@ -59,6 +66,18 @@ var memberRewriteHooks = []func(ctx context.Context, tx pgx.Tx, from, to string,
 			}
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM achievements WHERE discord_id = $1`, from)
+		return err
+	},
+	// Tier opt-in: a transfer carries it to the new account; the old account's row is marked gone either way, so the
+	// next tier check removes its roles and then deletes the row.
+	func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
+		if !forget {
+			if _, err := tx.Exec(ctx, `INSERT INTO rating_tier_optin (discord_id, on_) SELECT $2, on_ FROM rating_tier_optin
+				WHERE discord_id = $1 AND NOT gone ON CONFLICT (discord_id) DO NOTHING`, from, to); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE rating_tier_optin SET on_ = false, gone = true, updated_at = now() WHERE discord_id = $1`, from)
 		return err
 	},
 }
@@ -249,4 +268,76 @@ func (s *Store) LinkedBetween(ctx context.Context, from, to time.Time) ([]string
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// TierOptInRow is a rating_tier_optin row.
+type TierOptInRow struct {
+	ID       string
+	On, Gone bool
+}
+
+// SetTierOptIn saves a member's /settings rating_tier.
+func (s *Store) SetTierOptIn(ctx context.Context, id string, on bool) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO rating_tier_optin (discord_id, on_) VALUES ($1, $2)
+		ON CONFLICT (discord_id) DO UPDATE SET on_ = EXCLUDED.on_, gone = false, updated_at = now()`, id, on)
+	return err
+}
+
+// TierOptIn: whether a member opted in (false when never asked).
+func (s *Store) TierOptIn(ctx context.Context, id string) (bool, error) {
+	var on bool
+	err := s.pool.QueryRow(ctx, `SELECT on_ FROM rating_tier_optin WHERE discord_id = $1 AND NOT gone`, id).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return on, err
+}
+
+// TierOptIns: every row (opted in, opted out, gone).
+func (s *Store) TierOptIns(ctx context.Context) ([]TierOptInRow, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, on_, gone FROM rating_tier_optin ORDER BY discord_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TierOptInRow
+	for rows.Next() {
+		var r TierOptInRow
+		if err := rows.Scan(&r.ID, &r.On, &r.Gone); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DropGoneTierOptIns deletes the rows of deleted or transferred accounts (after their roles were removed).
+func (s *Store) DropGoneTierOptIns(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM rating_tier_optin WHERE gone`)
+	return err
+}
+
+// TierRoles: tier name -> role id in guild.
+func (s *Store) TierRoles(ctx context.Context, guildID string) (map[string]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT name, role_id FROM tier_roles WHERE guild_id = $1`, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var n, id string
+		if err := rows.Scan(&n, &id); err != nil {
+			return nil, err
+		}
+		out[n] = id
+	}
+	return out, rows.Err()
+}
+
+// SetTierRole stores a tier's role id in guild.
+func (s *Store) SetTierRole(ctx context.Context, guildID, name, roleID string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO tier_roles (guild_id, name, role_id) VALUES ($1, $2, $3)
+		ON CONFLICT (guild_id, name) DO UPDATE SET role_id = EXCLUDED.role_id`, guildID, name, roleID)
+	return err
 }

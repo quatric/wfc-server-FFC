@@ -454,9 +454,20 @@ No DMs; nothing reads chat.
   allowed_mentions empty: no pings. Hidden, banned and deleted players are left out; servers with `weekly_scope`
   "server" list their members only. The players go in embeds within Discord's limits (the rest as "…and N more
   players"). A failed post is retried every 10 min for 24 h (meta `season_recap_pending`, `season_recap:<guild>`).
+- **Rating-tier roles** (`tiers.go`, optional twice over): a server gives them only when `rating_tiers.guilds` lists it
+  (off everywhere by default), and a player only after `/settings rating_tier:on` (off by default; `off` removes the
+  role). The tier is the highest band of `rating_tiers.tiers` (default FFC Bronze 0, FFC Silver 1000, FFC Gold 1100,
+  FFC Platinum 1200; names and mins in the config, ascending) that the shown rating reaches, once the player has 5
+  matches that counted for rating (like the leaderboard). Banned and deleted players get none. The roles are created
+  when missing, never mentionable (an existing mentionable one is switched off), not hoisted, found again by stored id
+  (table `tier_roles`), never deleted. Checked every 15 min and right after `/settings`, role changes paced like the
+  level roles. `/forget-me` and `/mod transfer` mark the old account's row gone (table `rating_tier_optin`), so the
+  next check removes its role and drops the row; a transfer carries the choice to the new account. Keep the bot's role
+  above the tier roles.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
-  "pings": {"<guild id>": true|false}}`.
-- Database (idempotent, on start): table `lfb_entries`.
+  "pings": {"<guild id>": true|false}}`, `"rating_tiers": {"guilds": {"<guild id>": true}, "tiers": [{"name": "FFC Bronze",
+  "min": 0}, …]}` (at most 10 tiers, unique names, mins ascending).
+- Database (idempotent, on start): tables `lfb_entries`, `rematches`, `achievements`, `rating_tier_optin`, `tier_roles`.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

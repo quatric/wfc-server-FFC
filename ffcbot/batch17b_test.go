@@ -231,3 +231,27 @@ func TestSeasonRecap(t *testing.T) {
 		t.Fatal("recap may ping")
 	}
 }
+
+func TestTierFor(t *testing.T) {
+	tiers := DefaultTiers
+	for _, c := range []struct {
+		r     float64
+		rated int
+		want  int
+	}{{900, 5, 0}, {999.6, 5, 1}, {1000, 5, 1}, {1150, 9, 2}, {1300, 5, 3}, {1300, 4, -1}} {
+		if got := TierFor(tiers, &PlayerRating{Rating: c.r, Rated: c.rated}); got != c.want {
+			t.Errorf("%v/%d: %d", c.r, c.rated, got)
+		}
+	}
+	if TierFor(tiers, nil) != -1 {
+		t.Fatal("nil")
+	}
+	c := &Config{Guilds: []GuildConfig{{GuildID: "100000000000000001", Main: true}}}
+	if c.TiersIn("100000000000000001") || len(c.TierList()) != 4 {
+		t.Fatal("tiers must be off by default")
+	}
+	c.RatingTiers = TiersConfig{Guilds: map[string]bool{"100000000000000001": true}, Tiers: []Tier{{"A", 0}, {"A", 0}}}
+	if len(c.validateBatch17b()) != 2 {
+		t.Fatal(c.validateBatch17b())
+	}
+}

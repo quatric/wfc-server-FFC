@@ -26,9 +26,11 @@ type social17b struct {
 	timer     *time.Timer
 	shown     map[string]string // guild -> last board text + buttons sent (edits only on change)
 	started   bool              // the first tick refreshed the boards
-	sync      bool              // tests: refresh the board at once instead of after lfbDebounce
+	sync      bool              // tests: board refreshes and tier checks run at once (not debounced, not in the background)
 	refreshMu sync.Mutex        // one board refresh at a time
 	pingMu    sync.Mutex        // the 15-minute ping limit is checked and set one server at a time
+	tierAt    time.Time         // last tier-role check started (tiers.go)
+	tierMu    sync.Mutex        // one tier-role check at a time
 }
 
 // setupOptions17b: the /setup options this batch adds.
@@ -40,8 +42,11 @@ var setupOptions17b = []*discordgo.ApplicationCommandOption{
 
 func init() {
 	for _, c := range commands {
-		if c.Name == "setup" {
+		switch c.Name {
+		case "setup":
 			c.Options = append(c.Options, setupOptions17b...)
+		case "settings":
+			c.Options = append(c.Options, tierSettingOption) // tiers.go
 		}
 	}
 }
@@ -66,6 +71,7 @@ func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 // tick17b runs every minute from tick().
 func (b *Bot) tick17b() {
 	b.lfbTick()
+	b.tierTick()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	b.achievementsTick(ctx)

@@ -389,7 +389,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
 			"`/profile`: your level, rating and record (**More stats** for the rest) and last matches (`/profile @someone` for others). `/h2h @player`: your record against them. `/leaderboard`. `/reports`: matches waiting for your score, with a **Report** button each.",
-			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards (and others can't see your playtime).",
+			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards (and others can't see your playtime). `/settings rating_tier:on` gives you a Bronze/Silver/Gold/… role in servers that use them.",
 			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you."}, "\n")
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
@@ -464,7 +464,7 @@ func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 			return
 		}
 	}
-	b.replyEphemeral(i, SettingsText(st, changed))
+	b.replyEphemeral(i, SettingsText(st, changed)+b.settingsTier17b(ctx, user, opts)) // batch 17b: tiers.go
 }
 
 // SettingsText: a member's settings for the /settings reply. (Batch 16: the reminders setting was cut; reminder lines

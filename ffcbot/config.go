@@ -32,7 +32,7 @@ type Config struct {
 	Batch14              // dns_ip, leaderboard_inactive_days, integrity_summary, watchdog_minutes (config_batch14.go)
 	Batch16              // restore_url (config_batch16.go)
 	Batch17A             // player UX keys (config_batch17a.go)
-	Batch17b             // batch 17b social features: lfb, ... (config_batch17b.go)
+	Batch17b             // batch 17b social features: lfb, rating_tiers (config_batch17b.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
 	seasons SeasonRule // from RatingDay + Seasons, set by Validate

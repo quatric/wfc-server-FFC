@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -59,7 +60,7 @@ func bot17b(t *testing.T) (*Bot, *routeDiscord17b, *fakeServer, *Store) {
 }
 
 // tables17b: every batch 17b table (wiped before each test).
-var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests"}
+var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests", "rating_tier_optin", "tier_roles", "ratings"}
 
 func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}
@@ -529,5 +530,61 @@ func TestSeasonRecapPostgres(t *testing.T) {
 	}
 	if v, _ := s.Meta(ctx, metaSeasonRecap); v != "" {
 		t.Fatal("still pending", v)
+	}
+}
+
+// ---------------------------------------------------------------- rating tiers
+
+func TestRatingTiersPostgres(t *testing.T) {
+	b, rd, _, s := bot17b(t)
+	ctx := context.Background()
+	cfg := *b.cfg()
+	cfg.RatingTiers = TiersConfig{Guilds: map[string]bool{testMain: true}}
+	b.cfgp.Store(&cfg)
+	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[]`)
+	n := 0
+	rd.mu.Lock()
+	rd.routes["POST /api/v9/guilds/"+testMain+"/roles"] = func() (int, string) { n++; return 200, `{"id":"tier` + strconv.Itoa(n) + `"}` }
+	rd.mu.Unlock()
+	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":[]}`)
+	_, _ = s.pool.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses) VALUES ('111', 1120, 6, 4, 2)`)
+	// Off by default: no roles at all.
+	b.syncTiers()
+	if c := rd.take(); len(callsTo(c, "POST", "/guilds/"+testMain+"/roles")) != 0 {
+		t.Fatal(sentText(c))
+	}
+	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rating_tier", "on")))
+	calls := rd.take()
+	created := callsTo(calls, "POST", "/guilds/"+testMain+"/roles")
+	if len(created) != 4 {
+		t.Fatal(sentText(calls))
+	}
+	for _, c := range created {
+		if !strings.Contains(c.Body, `"mentionable":false`) {
+			t.Fatal("mentionable tier role", c.Body)
+		}
+	}
+	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "rating tier role: on") {
+		t.Fatal(sentText(calls)) // 1120 = Gold (the third)
+	}
+	// Turned off: the role goes; the roles are found again by id (no new ones).
+	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"tier1"},{"id":"tier2"},{"id":"tier3"},{"id":"tier4"}]`)
+	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":["tier3"]}`)
+	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rating_tier", "off")))
+	calls = rd.take()
+	if len(callsTo(calls, "DELETE", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || len(callsTo(calls, "POST", "/guilds/"+testMain+"/roles")) != 0 {
+		t.Fatal(sentText(calls))
+	}
+	// /forget-me: the row is marked gone, the next check removes the role and then drops the row.
+	_ = s.SetTierOptIn(ctx, "111", true)
+	if err := s.RewriteMember(ctx, "111", NewTombstone(), true); err != nil {
+		t.Fatal(err)
+	}
+	b.syncTiers()
+	if c := rd.take(); len(callsTo(c, "DELETE", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 {
+		t.Fatal(sentText(c))
+	}
+	if rows, _ := s.TierOptIns(ctx); len(rows) != 0 {
+		t.Fatal(rows)
 	}
 }
