@@ -324,32 +324,7 @@ func SetupWarnings(g GuildConfig) string {
 	return "\n" + strings.Join(out, "\n")
 }
 
-// cmdLeaderboardScoped: global board with this server's names; scope "here" keeps only this server's members. page
-// (1-based, 20 a page; 0 = 1) and a footer with the viewer's own place.
-func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int) {
-	b.defer_(i, false)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	board, err := b.visibleBoard(ctx, g.GuildID, scope == "here")
-	if err != nil {
-		b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
-		return
-	}
-	if page < 1 {
-		page = 1
-	}
-	const per = 20
-	if pages := (len(board) + per - 1) / per; pages > 0 && page > pages {
-		page = pages
-	}
-	names, igns := b.boardNames(ctx, g.GuildID, board, page, per)
-	title := ""
-	if scope == "here" {
-		title = "**This server's players**\n"
-	}
-	viewer := i.Member.User.ID
-	b.editReply(i, title+LeaderboardPageOf(board, names, igns, page, per, viewer, RankOf(board, viewer), BoardView{Days: b.cfg().InactiveDays()}))
-}
+// cmdLeaderboardScoped: board_v2.go (batch 17a).
 
 // sendTo posts text in a channel with only the given users pingable.
 func (b *Bot) sendTo(channel, text string, comps []discordgo.MessageComponent, users []string) (*discordgo.Message, error) {

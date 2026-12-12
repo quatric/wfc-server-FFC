@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -479,5 +480,65 @@ func TestCapWarnings(t *testing.T) {
 	// The match being posted isn't counted against itself.
 	if c := RatedOnDay(finals, "x", day(t0), day, 3); c.Pair["y"] != 2 {
 		t.Fatal(c)
+	}
+}
+
+// Item 9: leaderboard sorts, provisional marks, page buttons and the sort select.
+func TestBoardV2(t *testing.T) {
+	var board []*PlayerRating
+	names := map[string]string{}
+	for k := 0; k < 45; k++ {
+		id := fmt.Sprintf("p%02d", k)
+		board = append(board, &PlayerRating{DiscordID: id, Rating: float64(1500 - k), Rated: 5 + k%10, Wins: k})
+		names[id] = "N" + id
+	}
+	levels := map[string]int{"p40": 9, "p03": 9, "p10": 2}
+	active := map[string]int{"p44": 30, "p01": 3}
+	if s := SortBoard(board, SortLevel, levels, nil); s[0].DiscordID != "p03" || s[1].DiscordID != "p40" || s[2].DiscordID != "p10" || s[3].DiscordID != "p00" {
+		t.Fatal(s[0], s[1], s[2], s[3])
+	}
+	if s := SortBoard(board, SortActive, nil, active); s[0].DiscordID != "p44" || s[1].DiscordID != "p01" || s[2].DiscordID != "p00" {
+		t.Fatal(s[0])
+	}
+	if board[0].DiscordID != "p00" {
+		t.Fatal("sorted in place")
+	}
+	d := BoardData{Board: board, Names: names, Days: 30}
+	s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "p30")
+	if !strings.Contains(s, "page 1/3") || !strings.Contains(s, "1. Np00 · 1500 · 0–0–0 🆕") || !strings.Contains(s, "6. Np05 · 1495 · 5–0–0\n") ||
+		!strings.Contains(s, "You are #31.") || !strings.Contains(s, "🆕 = provisional") || strings.Contains(s, "21. ") {
+		t.Fatal(s)
+	}
+	d.Levels, d.Active = levels, active
+	if s := BoardText(d, BoardQuery{Sort: SortLevel, Page: 1}, ""); !strings.Contains(s, "by level") || !strings.Contains(s, "1. Np00 · Lv 1 · 1500") {
+		t.Fatal(s)
+	}
+	if s := BoardText(d, BoardQuery{Sort: SortActive, Page: 9}, ""); !strings.Contains(s, "page 3/3") || !strings.Contains(s, "41. Np40 · 0 matches · 1460") {
+		t.Fatal(s)
+	}
+	if s := BoardText(BoardData{Days: 30}, BoardQuery{Sort: SortRating}, ""); !strings.Contains(s, "No one on the board yet") {
+		t.Fatal(s)
+	}
+	comps := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortLevel, Page: 1, Owner: "u1"}, 45)
+	row := comps[0].(discordgo.ActionsRow).Components
+	if !row[0].(discordgo.Button).Disabled || row[1].(discordgo.Button).Disabled || row[2].(discordgo.Button).CustomID != "ux:lb:g:l:1:u1:me" {
+		t.Fatal(row)
+	}
+	sel := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	if sel.CustomID != "ux:lbs:g:u1" || len(sel.Options) != 3 || !sel.Options[1].Default || sel.Options[0].Default {
+		t.Fatal(sel)
+	}
+	if row := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 3, Owner: "u1"}, 45)[0].(discordgo.ActionsRow).Components; !row[1].(discordgo.Button).Disabled {
+		t.Fatal("next on the last page")
+	}
+	for id, want := range map[string]bool{"ux:lb:g:l:2:u1:next": true, "ux:lb:x:l:2:u1:next": false, "ux:lb:g:z:2:u1:next": false, "ux:lb:g:l:two:u1:next": false, "ux:lb:g:l:2:u1": false} {
+		if _, _, ok := ParseBoardButton(id); ok != want {
+			t.Fatal(id)
+		}
+	}
+	for _, id := range []string{"ux:lb:g:a:12:12345678901234567890:prev", "ux:lbs:h:12345678901234567890"} {
+		if len(id) > 100 {
+			t.Fatal("custom id too long", id)
+		}
 	}
 }

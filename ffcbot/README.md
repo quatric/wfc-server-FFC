@@ -158,7 +158,7 @@ Reminders and the mod log
 
 New commands
 - `/help` (private), `/setup post_rules` (rules post, pinned when the bot may).
-- `/leaderboard [page]` (25 a page; "You are #k"); names show "DiscordName (in-game name)" when they differ.
+- `/leaderboard [page]` (20 a page; "You are #k"); names show "DiscordName (in-game name)" when they differ.
 - `/h2h @player` (sessions W–L–D, battles, rated count). (`/history` was folded into `/profile` in batch 16.)
 - `/profile`: also win/loss streak (2+), best rating, rival (most-played opponent) and past seasons' levels.
 - `/settings hide_from_leaderboard` (batch 16: `reminders` cut).

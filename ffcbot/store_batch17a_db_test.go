@@ -197,3 +197,54 @@ func TestCapWarningsPostgres(t *testing.T) {
 
 // dayIsToday: t is on today's server day (a test near the 06:00 reset could straddle it).
 func (b *Bot) dayIsToday(t time.Time) bool { return b.cfg().DayOf()(t) == b.cfg().DayOf()(b.now()) }
+
+// Item 9: /leaderboard has page buttons and a sort select; the member who asked turns their message, anyone else
+// gets a private copy; "Jump to me" goes to the viewer's page.
+func TestLeaderboardButtonsPostgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	ctx := context.Background()
+	now := time.Now()
+	var id int64 = 100
+	// 25 players with 5 rated wins each against "opp" (opp is on the board too), every 5 hours over the last 26
+	// days (inside the inactivity window, under the daily caps).
+	n := 0
+	for r := 0; r < 5; r++ {
+		for k := 0; k < 25; k++ {
+			id++
+			n++
+			at := now.Add(-time.Duration(n) * 5 * time.Hour)
+			m := b17Match(t, s, id, "p"+strconv.Itoa(10+k), "opp", at)
+			m.Report.Answer(ClaimA, sc(1+k%3, 0, 0), at.Add(time.Hour))
+			m.Report.Answer(ClaimB, sc(1+k%3, 0, 0), at.Add(time.Hour))
+			_ = s.SaveReport(ctx, m)
+		}
+	}
+	b.replay(ctx)
+	b.onInteraction(b.s, slash(testMain, member("p34"), "leaderboard"))
+	out := sentText(fd.take())
+	if !strings.Contains(out, "page 1/2") || !strings.Contains(out, "ux:lb:g:r:1:p34:next") || !strings.Contains(out, "ux:lbs:g:p34") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("p34"), "ux:lb:g:r:1:p34:next"))
+	calls := fd.take()
+	if !strings.Contains(calls[0].Body, `"type":6`) || !strings.Contains(sentText(calls), "page 2/2") {
+		t.Fatal(sentText(calls))
+	}
+	b.onInteraction(b.s, button(testMain, member("p20"), "ux:lb:g:r:1:p34:me"))
+	calls = fd.take()
+	if !deferKind(t, calls) || !strings.Contains(sentText(calls), "ux:lb:g:r:") || !strings.Contains(sentText(calls), ":p20:") {
+		t.Fatal(sentText(calls))
+	}
+	b.onInteraction(b.s, selectMenu(testMain, member("p34"), "ux:lbs:g:p34", false, SortActive))
+	if out := sentText(fd.take()); !strings.Contains(out, "most active") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · 555`) {
+		t.Fatal(out)
+	}
+	if lv, err := s.LevelsNow(ctx, 1); err != nil || lv == nil {
+		t.Fatal(lv, err)
+	}
+	_ = s.SetMemberRank(ctx, testMain, "p20", 4, b.cfg().SeasonRule().At(now).N)
+	b.onInteraction(b.s, selectMenu(testMain, member("p34"), "ux:lbs:g:p34", false, SortLevel))
+	if out := sentText(fd.take()); !strings.Contains(out, "by level") || !strings.Contains(out, `1. \\(left the server\\) · Lv 4 ·`) {
+		t.Fatal(out)
+	}
+}

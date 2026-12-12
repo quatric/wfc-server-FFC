@@ -28,6 +28,8 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onQuickPick(i, rest)
 	case "pm":
 		b.onMoreStats(i, g, rest)
+	case "lb", "lbs":
+		b.onBoardComponent(i, g, id)
 	}
 }
 
