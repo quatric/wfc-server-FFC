@@ -355,7 +355,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	switch topic {
 	case HelpLinking:
 		return strings.Join([]string{"**Linking your game**",
-			"`/link <friend code>` gives you a one-time friend code. Add it to your friend roster in the game, then go online (the Wi-Fi menu). Your profile is linked within a minute; the code works for 15 minutes.",
+			"`/link <friend code>` (any channel, or **Link my game** on the pinned panel) shows your code back: check it and press **Confirm**. You get a one-time friend code: add it to your friend roster in the game, then go online (the Wi-Fi menu). Your profile is linked within a minute; the code works for 15 minutes.",
 			"`/code` shows your friend codes so others can add you. `/unlink` removes a profile. You can link more than one profile."}, "\n")
 	case HelpBattles:
 		return strings.Join([]string{"**Battles and reports**",
@@ -363,14 +363,16 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Press **Report score** and pick **I won**, **They won**, **Even** (the same number of wins) or **Didn't finish**. Then you can add the battle counts (optional): your rating only needs who won more.",
 			"Once one of you has reported, the other can press **✅ Agree** in one go. If your scores don't match, you're asked privately to fix yours or send it to the mods.",
 			"Only one of you reports: it counts after 24 hours (48 hours when the other player isn't in the main server). Nobody reports within 7 days: it doesn't count.",
+			"Only battles of 2+ minutes against linked players show up.",
 			"Modded ROM: the score is filled in for you; press **Dispute** within 24 hours if it's wrong.",
 			"`/reports` lists the matches waiting for your score."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating and levels**",
 			"**Rating** (Elo): one per Discord account, starting at 1000. Each match changes it once: whoever won more battles wins the match (equal = a draw).",
 			fmt.Sprintf("Per day (the day starts at 6 AM Eastern), only your first %d matches against the same player and %d matches in total change your rating; later ones still count in your battle record.", PairDailyRated, PlayerDailyRated),
-			fmt.Sprintf("Leaderboard: %d matches that counted for rating, and one in the last 30 days. Play again and you're back.", LeaderboardMinN),
-			fmt.Sprintf("**Levels** 1–10 from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d XP per rated match, whatever the result.", XPMatch),
+			fmt.Sprintf("Your first %d rated matches are **provisional** (🆕): your rating moves faster. Your own `/profile` shows how many rated matches you have left today.", ProvisionalN),
+			fmt.Sprintf("Leaderboard: %d matches that counted for rating, and one in the last 30 days. Play again and you're back. Its buttons turn the page, jump to you, or sort by level or activity.", LeaderboardMinN),
+			fmt.Sprintf("**Levels** 1–10 (Fossil Digger to Fossil Champion) from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d XP per rated match, whatever the result.", XPMatch),
 			"Seasons last three months: levels start again at 1, your rating stays."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
@@ -383,14 +385,14 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"**Friend-code restore:** if the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game (error 60000 while connecting is expected then; it still counts)."}, "\n")
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"`/profile`: your rating, record, playtime, level and last matches (`/profile @someone` for others). `/h2h @player`: your record against them. `/leaderboard`. `/reports`: matches waiting for your score.",
+			"`/profile`: your level, rating and record (**More stats** for the rest) and last matches (`/profile @someone` for others). `/h2h @player`: your record against them. `/leaderboard`. `/reports`: matches waiting for your score, with a **Report** button each.",
 			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards (and others can't see your playtime).",
 			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you."}, "\n")
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
 			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
 			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel`.",
-			"Server admins (Manage Server): `/setup` for channels, the mod role and the rules post. Every mod action goes to the mod log."}, "\n")
+			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server) and `leaderboard_live` (a self-updating board). Every mod action goes to the mod log."}, "\n")
 	}
 	return ""
 }

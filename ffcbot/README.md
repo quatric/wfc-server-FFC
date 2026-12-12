@@ -5,7 +5,7 @@ through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and k
 database. No privileged gateway intents; it cannot read chat.
 
 ## What it does (owner decisions, 2026-12-06)
-- `/link <friend code>` (only in the links channel): the player gets, privately, a one-time friend code to add in game
+- `/link <friend code>` (any channel since batch 17a; it reads the code back with Confirm / Edit first): the player gets, privately, a one-time friend code to add in game
   within 15 minutes; when the game server sees that friend added, the profile is linked. A public "✅ @user linked
   <name> (melonDS|DS)" follows (`announce_links`). One Discord account can link many profiles; a profile belongs to
   one account. `/unlink [friend_code]`. Mods: `/mod unlink-player @user [friend_code]`.
@@ -31,7 +31,8 @@ database. No privileged gateway intents; it cannot read chat.
   key alone still means that hour in UTC): Discord names as plain text (server nickname, else display name), rating
   and rated session W–L–D, players with 5+ rated sessions and one in the last 30 days.
 - `/profile [@user]`: rating, leaderboard place, session W–L–D (rated), battle W–L–D (every confirmed battle), active
-  playtime, season level and XP, last season's final level, in-game names.
+  playtime, season level and XP, last season's final level, in-game names (batch 17a: a card with the headline, the
+  rest under **More stats**).
 - XP and levels (per SEASON; called "rank" in the code): playtime XP = 36 XP per active hour (1 XP per 100 s), at most 144 XP (4 hours) per
   server day (days = the game server's playtime rows); match XP per RATED session: 50, the same for a win, draw
   or loss (batch 16, owner 2026-12-12: "give everyone the same amount"; was win 100, draw 30, loss 10. Sessions over a daily cap, voided, expired or didn't
@@ -43,9 +44,9 @@ database. No privileged gateway intents; it cannot read chat.
   Batch 16 kept the thresholds with the new match XP (the same day is 222 XP, ≈ 20,200 a season: Level 9, just short of 10); they get
   retuned after Season 1. XP is recomputed from the stored sessions every time, so the new values apply to the whole
   current season at once (past seasons' saved final levels don't change). Roles
-  "FFC Level 1" .. "FFC Level 10" are created under the bot's role, ordered so Level 10 is highest; each linked member
-  holds exactly their current level's role (checked every 15 min). Existing roles are renamed in place (e.g. "FFC Rank N" ->
-  "FFC Level N"), so members keep them; the bot only ever deletes roles of the first level system by their stored
+  "Lv 1 · Fossil Digger" .. "Lv 10 · Fossil Champion" (batch 17a, config `level_names`; "FFC Level N" before) are created under the bot's role, ordered so Level 10 is highest; each linked member
+  holds exactly their current level's role (checked every 15 min). Existing roles are renamed in place by their stored id (e.g. "FFC Rank N" ->
+  "FFC Level N" -> "Lv N · name"), so members keep them; the bot only ever deletes roles of the first level system by their stored
   id, never by name.
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
   except Season 1, which runs from launch to `seasons.first_season_end` (default 2027-04-01: the Jan 1 2027 reset
@@ -344,6 +345,61 @@ Other fixes
 Database (idempotent, on start): `matches.confirm_a`, `matches.confirm_b`, `matches.long_window` (boolean, default
 false), `matches.cap_kind` (text, default ''). No wwfc change.
 
+## Batch 17a: player UX and onboarding (owner, 2026-12-12)
+Bot-only: no game-server or bot API change, no bot database migration (new state lives in the `meta` table). No DMs:
+every answer below is ephemeral, a channel post or an edit, and nothing new pings.
+- **Get started panel**: `/setup panel:#channel` (main-server admins, Manage Server) posts ONE pinned message with
+  **Link my game** (friend-code form, then the /link flow), **My friend code**, **Connection help** (the connection
+  help topic and /dns) and **How it works** (the /help card). Every answer is private. Meta `panel_channel:<guild>`,
+  `panel_msg:<guild>`; checked every 10 minutes and posted (and pinned) again when deleted.
+- **/link anywhere**: no "please use /link in #links" refusal; the answer is private wherever it is used, and the
+  public ✅ still goes to the links channel when one is set. **Friend-code read-back**: /link and the form first show
+  the code the way the game shows it ("123456 789012", the same 6+6 grouping as `/code`; not 4-4-4) with **Confirm** /
+  **Edit**; only Confirm asks the game server. A code that isn't 12 digits is refused without a call.
+- **Who won?**: **Report score** (and **Fix mine**) opens a private card: **I won / They won / Even / Didn't
+  finish**, then an optional **Add battle counts** (the usual form). Picks are ordinary score claims, so the batch 16
+  state machine (✅ Agree, mismatch prompt, Send to mods, 24/48 h window) is unchanged: I won = 1–0, They won = 0–1,
+  Even = one draw; the rating only uses who won more battles. A pick naming the same winner as the other player's
+  answer takes that answer (with its counts), so the result counts at once. Without counts a pick adds that one
+  battle to the battle record. A same-winner count mismatch gets a clearer private note. Tournament sets skip the card
+  (their battle wins decide the set) and open the form as before. `/reports` has a **Report #n** button per waiting
+  match (the card as a new private message, so the list stays).
+- **Missing battles explained**: `/reports`, the /link steps and `/profile` say "Only battles of 2+ minutes against
+  linked players show up." `/profile` adds "N short matches (under 2 minutes) not posted in the last 30 days": the
+  game server sends every battle, the bot stores those between two linked players (short ones as skipped), so short
+  matches against linked players are counted; matches against unlinked players are never stored and can't be.
+- **/profile card** (an embed; Components V2 exists in discordgo v0.29.0, but a deferred answer is filled in with
+  WebhookEdit, which has no flags field to switch a message to V2): title = name, thumbnail = server (else own)
+  avatar, parts split by a separator line: **Level N · name** with a text bar (`▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4`),
+  **Rating** with its place, "🆕 Provisional (n/10 matches)" under 10 rated matches, "12 matches won · 31 battles
+  won", and on your own profile "🎯 Rated matches left today: N (none left vs …)". **More stats** (private): full
+  records, playtime (private for hidden players, as before), season XP, past seasons, streak, best rating, rival,
+  in-game names.
+- **Daily-limit warning**: an open battle post starts with "⚠️ Won't count for rating: …" when the pair's (3) or a
+  player's (20) cap for that server day is already full (counted from that day's rated final matches; the replay
+  stays the authority).
+- **Level names** (config `level_names`, 10 names, ≤ 32 characters, no `@`/`<`, no repeats; reloaded on SIGHUP):
+  defaults 1 Fossil Digger, 2 Rock Breaker, 3 Bone Cleaner, 4 Vivosaur Reviver, 5 Vivosaur Trainer, 6 Fossil
+  Battler, 7 Ace Fighter, 8 Master Digger, 9 Caliosteo Hero, 10 Fossil Champion. Roles are "Lv 3 · Bone Cleaner"
+  (the name alone past 40 characters), renamed in place by stored id at the next level sync.
+- **Leaderboard buttons**: `/leaderboard` gets ◀ ▶, **Jump to me** and a sort select (Rating, Level = this season
+  from the last level sync, Most active = final matches in the last 30 days); the same players, 20 a page,
+  provisional ones marked 🆕. The member who asked turns their message; anyone else gets a private copy.
+- **Live leaderboard**: `/setup leaderboard_live:#channel` (Manage Server, any approved server) keeps one message
+  that edits itself when the board changes, at most once per 5 minutes (minute loop), with the same buttons and
+  select (presses answer privately); scope = the server's weekly scope; posted again when deleted. Meta
+  `lblive_channel:<guild>`, `lblive_msg:<guild>`. The weekly post stays.
+- **/help**: one card with three numbered steps (link, connect, battle) and a topic select; topics turn the same
+  private card; the mods topic is offered to mods only. `/help topic:` still works.
+- **Linked role**: config `linked_role` in a guild entry (a role name, ≤ 100 characters, no `@`/`<`). Created when
+  missing (not mentionable, no permissions), id in meta `linked_role_id:<guild>`, renamed in place when the name
+  changes. Given after a successful link and by a 15-minute sync (hourly full); taken on `/unlink` of the last
+  profile, `/mod unlink-player` of all of them, `/forget-me` and a `/mod transfer` away. Without privileged intents
+  the bot can't list members, so it never removes the role by scanning. Keep the bot's role above it.
+- Config keys (all optional): `level_names` (top level), `linked_role` (per guild). `/setup` options: `panel`,
+  `leaderboard_live`. New loop: `uxTick` every minute (main.go). Custom ids of every new button, select and form start
+  with `ux:` (ux.go).
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
@@ -373,7 +429,10 @@ flags, watchdog detection, status embed edited in place / re-posted when deleted
 and tick, round robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases;
 batch 16: mismatch flow and ✅ Agree, cap kinds, cooldowns, help topics, the command list, deferred
 answers, waiting reports and the 48 h window, forget-me re-render, transfer confirm, season-end posts, ban fallback,
-own-match refusals (most against a fake Discord and game server; the database ones need FFCBOT_TEST_PG);
+own-match refusals; batch 17a: /link anywhere and the read-back, the panel (posted, pinned, re-posted, private
+answers), who-won picks and the flow through the post, Report buttons, short-match counts, the profile card and
+More stats, cap warnings, level names and in-place renames, leaderboard sorts and buttons, the live leaderboard's
+debounce and re-post, the help card, the linked role (most against a fake Discord and game server; the database ones need FFCBOT_TEST_PG);
 restore reviews against a fake game
 server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
 candidates, no DMs; ownership checks: mod-only Check edited in place until verified or expired, with

@@ -348,7 +348,9 @@ real DS by this batch).
   `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
   Bot batch 14 (no-show forfeits, round robin, the bracket embed, tournament edge-case fixes) is bot-only: no server
   or bot API change; see ffcbot/README.md "Tournaments, batch 14". Bot batch 16 (command merges, report flow, XP)
-  is bot-only too: no server or bot API change; see ffcbot/README.md "Batch 16".
+  is bot-only too: no server or bot API change; see ffcbot/README.md "Batch 16". Bot batch 17a (player UX: Get
+  started panel, who-won buttons, profile card, leaderboard buttons, live leaderboard, level names, linked role) is
+  bot-only as well: no server or bot API change, no bot database migration; see ffcbot/README.md "Batch 17a".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default
