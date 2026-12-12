@@ -416,7 +416,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• One rating (Elo) per Discord account. Everyone starts at **1000**.",
 			"• Each match changes it once: more battle wins = you won. Same wins = a draw.",
 			fmt.Sprintf("• Daily limit: only your first **%d** matches vs the same player and **%d** in total change it. The day starts at 6 AM Eastern.", PairDailyRated, PlayerDailyRated),
-			"• Matches over the limit still count in your battle record.",
+			"• Matches over the limit still count in your battle record. Your own `/profile` shows how many rated matches are left today.",
 			fmt.Sprintf("• 🆕 Your first **%d** rated matches move your rating faster.", ProvisionalN),
 			fmt.Sprintf("• `/leaderboard`: after **%d** rated matches, with one in the last 30 days.", LeaderboardMinN)}, "\n")
 	case HelpLevels:
