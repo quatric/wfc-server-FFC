@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -440,5 +441,43 @@ func TestShortNote(t *testing.T) {
 	}
 	if MinSessionS != 120 {
 		t.Fatal("the note says 2 minutes")
+	}
+}
+
+// Item 5: the rated matches left today, and the battle post's up-front note when a cap is already full.
+func TestCapWarnings(t *testing.T) {
+	day := func(tm time.Time) string { return tm.Format("2006-01-02") }
+	fin := func(id int64, a, b string, at time.Time, rated bool) *Match {
+		return &Match{ID: id, A: a, B: b, StartedAt: at, Rated: rated, Report: Report{State: StateFinal}}
+	}
+	var finals []*Match
+	for k := int64(1); k <= 3; k++ {
+		finals = append(finals, fin(k, "x", "y", t0, true))
+	}
+	finals = append(finals, fin(4, "z", "x", t0, true), fin(5, "x", "w", t0, false), fin(6, "x", "y", t0.Add(-48*time.Hour), true))
+	c := RatedOnDay(finals, "x", day(t0), day, 0)
+	if c.Total != 4 || c.Pair["y"] != 3 || c.Pair["z"] != 1 || c.Pair["w"] != 0 {
+		t.Fatal(c)
+	}
+	name := func(id string) string { return map[string]string{"y": "Tyra", "z": "Max"}[id] }
+	if s := CapsLeftText(c, name); s != "🎯 Rated matches left today: 16 (none left vs Tyra)" {
+		t.Fatal(s)
+	}
+	if s := CapsLeftText(DayCount{Total: 25}, name); !strings.Contains(s, "left today: 0") {
+		t.Fatal(s)
+	}
+	cy := RatedOnDay(finals, "y", day(t0), day, 0)
+	if s := CapNote(c, cy, "y"); !strings.HasPrefix(s, "⚠️ **Won't count for rating**: you two already played 3") {
+		t.Fatal(s)
+	}
+	if s := CapNote(c, RatedOnDay(finals, "z", day(t0), day, 0), "z"); s != "" {
+		t.Fatal(s)
+	}
+	if s := CapNote(DayCount{Total: PlayerDailyRated, Pair: map[string]int{}}, DayCount{}, "q"); !strings.Contains(s, "one of you") {
+		t.Fatal(s)
+	}
+	// The match being posted isn't counted against itself.
+	if c := RatedOnDay(finals, "x", day(t0), day, 3); c.Pair["y"] != 2 {
+		t.Fatal(c)
 	}
 }

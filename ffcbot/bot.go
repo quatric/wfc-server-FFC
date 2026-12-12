@@ -639,7 +639,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 		log.Printf("posts of %d: %v", m.ID, err)
 		return
 	}
-	label := b.tournamentLabel(ctx, m)
+	label := b.tournamentLabel(ctx, m) + b.capNote(ctx, m) // batch 17a: capnote.go
 	for _, p := range posts {
 		var text string
 		var comps []discordgo.MessageComponent
@@ -756,7 +756,7 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	b.applyModded(ctx, m)
 	b.mu.Unlock()
 	text := BattleText(m)
-	if label := b.tournamentLabel(ctx, m); label != "" {
+	if label := b.tournamentLabel(ctx, m) + b.capNote(ctx, m); label != "" { // batch 17a: capnote.go
 		text = label + "\n" + text
 	}
 	have := map[string]bool{}

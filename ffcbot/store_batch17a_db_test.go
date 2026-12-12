@@ -159,3 +159,41 @@ func TestShortMatchesPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// Item 5: a battle post says up front that it won't count when the pair's daily cap is full; /profile shows the
+// rated matches left today.
+func TestCapWarningsPostgres(t *testing.T) {
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	now := time.Now()
+	for k := int64(1); k <= 3; k++ {
+		m := b17Match(t, s, 80+k, "111", "222", now.Add(-time.Duration(k)*time.Minute))
+		m.Report.Answer(ClaimA, sc(1, 0, 0), now)
+		m.Report.Answer(ClaimB, sc(1, 0, 0), now)
+		_ = s.SaveReport(ctx, m)
+	}
+	b.replay(ctx)
+	m := b17Match(t, s, 90, "111", "222", now)
+	_ = s.AddPost(ctx, Post{MatchID: 90, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p90"})
+	b.render(ctx, m)
+	if out := sentText(fd.take()); !strings.Contains(out, "Won't count for rating") {
+		t.Fatal(out)
+	}
+	if b.dayIsToday(now) {
+		b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "none left vs") {
+			t.Fatal(out)
+		}
+	}
+	// Another pair the same day: no note.
+	o := b17Match(t, s, 91, "111", "333", now)
+	_ = s.AddPost(ctx, Post{MatchID: 91, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p91"})
+	b.render(ctx, o)
+	if out := sentText(fd.take()); strings.Contains(out, "Won't count") {
+		t.Fatal(out)
+	}
+}
+
+// dayIsToday: t is on today's server day (a test near the 06:00 reset could straddle it).
+func (b *Bot) dayIsToday(t time.Time) bool { return b.cfg().DayOf()(t) == b.cfg().DayOf()(b.now()) }

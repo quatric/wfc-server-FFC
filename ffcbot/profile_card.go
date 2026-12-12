@@ -186,6 +186,9 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	viewer := i.Member.User.ID
 	content := ""
 	if viewer == target {
+		if t := b.capsLine(ctx, g.GuildID, target); t != "" { // batch 17a: capnote.go
+			c.Lines = append([]string{t}, c.Lines...)
+		}
 		// Batch 16: /history folded in; your own /profile lists your last matches.
 		hist, more := b.historyBlock(ctx, target)
 		if more {
