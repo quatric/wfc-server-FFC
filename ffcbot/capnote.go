@@ -42,7 +42,7 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 	}
 	t := fmt.Sprintf("🎯 Rated matches left today: %d", left)
 	if left == 0 {
-		return t + " (the day resets at 6 AM Eastern)"
+		return t + " (new day at 6 AM Eastern)"
 	}
 	var full []string
 	for opp, n := range c.Pair {
@@ -63,11 +63,11 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 
 // CapNote: the battle post's first line when a cap is already full for the match's day ("" = it can still count).
 func CapNote(a, b DayCount, bID string) string {
-	switch {
+	switch { // batch 20: the limits are explained in /help Rating only
 	case a.Pair[bID] >= PairDailyRated:
-		return fmt.Sprintf("⚠️ **Won't count for rating**: you two already played %d matches that counted today.", PairDailyRated)
+		return "⚠️ **Won't count for rating**: you two reached today's limit (" + HelpRef(HelpRating) + ")."
 	case a.Total >= PlayerDailyRated || b.Total >= PlayerDailyRated:
-		return fmt.Sprintf("⚠️ **Won't count for rating**: one of you already played %d matches that counted today.", PlayerDailyRated)
+		return "⚠️ **Won't count for rating**: one of you reached today's limit (" + HelpRef(HelpRating) + ")."
 	}
 	return ""
 }

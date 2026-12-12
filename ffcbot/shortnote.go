@@ -13,8 +13,8 @@ import (
 // sessions against linked players (stored as skipped, never posted); sessions against unlinked players aren't
 // stored at all, so they can't be counted.
 
-// ShortNote: the one-line explanation.
-const ShortNote = "ℹ️ Only battles of 2+ minutes against linked players show up."
+// ShortNote: the one-line pointer (batch 20: the rule itself lives in /help Battles and reports).
+var ShortNote = "ℹ️ Missing a battle? See " + HelpRef(HelpBattles) + "."
 
 // shortWindow: how far back /profile counts short matches.
 const shortWindow = 30 * 24 * time.Hour

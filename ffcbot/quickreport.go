@@ -74,8 +74,7 @@ func ResultPicker(m *Match) (string, []discordgo.MessageComponent) {
 	btn := func(label, pick string, style discordgo.ButtonStyle) discordgo.MessageComponent {
 		return discordgo.Button{Label: label, Style: style, CustomID: uxPrefix + "q:" + id + ":" + pick}
 	}
-	return "**Who won match `#" + id + "`?** Count every battle you two played before disconnecting: whoever won more battles " +
-			"won the match. You can add the battle counts afterwards.",
+	return "**Who won match `#" + id + "`?**\nMore battle wins = won. You can add the battle counts after.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			btn("I won", pickWon, discordgo.SuccessButton),
 			btn("They won", pickLost, discordgo.PrimaryButton),
@@ -179,7 +178,7 @@ func QuickSavedText(side, pick, claim string, adopted bool, otherName string) st
 	case pickLost:
 		return "Saved: they won."
 	case pickEven:
-		return "Saved: even (the same number of wins)."
+		return "Saved: even (same number of wins)."
 	}
 	return "Saved: it didn't finish."
 }

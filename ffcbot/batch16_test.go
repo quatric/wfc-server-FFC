@@ -355,7 +355,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	}
 	m.Report.Answer(ClaimB, ClaimDNF, t0.Add(time.Minute))
 	s := BattleText(m)
-	if !strings.Contains(s, "<@111> says <@111> 3–2 <@222> (1 draw); <@222> says it didn't finish") || !strings.Contains(s, "the mods decide") {
+	if !strings.Contains(s, "<@111> says <@111> 3–2 <@222> (1 draw) · <@222> says it didn't finish") || !strings.Contains(s, "a mod decides") {
 		t.Fatal(s)
 	}
 	row = BattleButtons(m, "Nate", strings.Repeat("T", 50))[0].(discordgo.ActionsRow)
@@ -363,7 +363,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✅ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
 		t.Fatal(row.Components)
 	}
-	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Your answer (didn't finish) doesn't match <@111>'s (you 2, them 3, 1 draw)") {
+	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {
 		t.Fatal(s)
 	}
 }

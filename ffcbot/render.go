@@ -76,22 +76,22 @@ func BattleText(m *Match) string {
 	vs := mention(m.A) + " vs " + mention(m.B)
 	ref := fmt.Sprintf(" · `#%d`", m.ID)
 	r := m.Report
-	head := fmt.Sprintf("⚔️ **%s** · %s · %s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS))
+	// Batch 20: the head line carries the match number; the next line is the action; why comes last, if at all.
+	head := fmt.Sprintf("⚔️ **%s** · %s · %s%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS), ref)
 	switch r.State {
 	case StatePending:
-		t := head + "\nPress **Report score** and pick who won the **whole match** (every battle you two played before disconnecting). " +
-			"Only the two players can answer." + ref
+		t := head + "\nPress **Report score**: who won more battles?"
 		if m.Reminder == ReminderStale {
-			t += "\n⏳ No score yet: if neither of you reports it " + ts(r.EndedAt.Add(ExpireAfter), "R") + ", this match won't count."
+			t += "\n⏳ No score yet. This match stops counting " + ts(r.EndedAt.Add(ExpireAfter), "R") + "."
 		}
 		return t
 	case StateWaiting:
 		if r.Mismatch() {
-			t := fmt.Sprintf("%s\n%s says %s; %s says %s. These don't match: fix yours with **Report score**, or press ✅ Agree. "+
-				"Still different %s = the mods decide.%s", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
-				ts(r.FirstAt.Add(r.Window()), "R"), ref)
+			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: press ✅ **Agree** or **Report score** to fix yours. "+
+				"Else a mod decides %s.", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
+				ts(r.FirstAt.Add(r.Window()), "R"))
 			if m.Reminder == ReminderWindow {
-				t += "\n⏳ About 6 h left to agree before the mods decide."
+				t += "\n⏳ About 6 h left to agree."
 			}
 			return t
 		}
@@ -99,25 +99,25 @@ func BattleText(m *Match) string {
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		t := fmt.Sprintf("%s\n%s reported %s. Counts %s unless %s reports something different.%s", head,
-			mention(who), claimText(m, claim), ts(r.FirstAt.Add(r.Window()), "R"), mention(silent), ref)
+		t := fmt.Sprintf("%s\n%s reported %s.\n%s: press ✅ **Agree**, or **Report score** if it's wrong. It counts %s otherwise.", head,
+			mention(who), claimText(m, claim), mention(silent), ts(r.FirstAt.Add(r.Window()), "R"))
 		if m.Reminder == ReminderWindow {
 			name := "the other player"
 			if m.ReminderNamed {
 				name = mention(silent)
 			}
-			t += "\n⏳ This counts in about 6 h unless " + name + " disagrees."
+			t += "\n⏳ Counts in about 6 h unless " + name + " disagrees."
 		}
 		return t
 	case StateDisputed:
 		if r.DisputedBy != "" {
-			return "⚠️ " + vs + " · " + mention(r.DisputedBy) + " says the automatic score is wrong: the mods decide" + ref
+			return "⚠️ " + vs + " · " + mention(r.DisputedBy) + " disputes the automatic score: a mod decides" + ref
 		}
-		return "⚠️ " + vs + " · the scores differ: the mods decide" + ref
+		return "⚠️ " + vs + " · the scores differ: a mod decides" + ref
 	case StateExpired:
-		return "⌛ " + vs + " · nobody reported the score within 7 days, so it doesn't count" + ref
+		return "⌛ " + vs + " · no score within 7 days: doesn't count" + ref
 	case StateVoid:
-		return "🚫 " + vs + " · cancelled by a mod, so it doesn't count" + ref
+		return "🚫 " + vs + " · cancelled by a mod: doesn't count" + ref
 	case StateSkipped:
 		if m.SkipReason == "banned" {
 			return "⏭️ " + vs + " · not posted (a player is banned)" + ref
@@ -133,9 +133,9 @@ func BattleText(m *Match) string {
 		}
 		t := FinalLine(m, sc) + ref
 		if r.FinalBy == FinalByModded {
-			t += "\n🎮 Score filled in automatically (your games reported each battle)."
+			t += "\n🎮 Score filled in by your games."
 			if !m.AutoWindowDone {
-				t += " Wrong? Either player can press **Dispute** until " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+				t += " Wrong? Press **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
 			}
 		}
 		if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
@@ -181,13 +181,14 @@ func FinalLine(m *Match, sc Score) string {
 // B can press it; "agreeb" the other way round).
 // CapText: why a final match didn't count for rating (a daily limit), in plain words.
 func CapText(kind string) string {
+	// Batch 20: the limits themselves are explained in /help Rating only.
 	switch kind {
 	case CapPair:
-		return fmt.Sprintf("(didn't count for rating: you two already played %d matches that counted today)", PairDailyRated)
+		return "(didn't count for rating: you two reached today's limit)"
 	case CapPlayer:
-		return fmt.Sprintf("(didn't count for rating: one of you already played %d matches that counted today)", PlayerDailyRated)
+		return "(didn't count for rating: one of you reached today's limit)"
 	}
-	return fmt.Sprintf("(didn't count for rating: daily limit of %d matches per opponent, %d in total)", PairDailyRated, PlayerDailyRated)
+	return "(didn't count for rating: daily limit)"
 }
 
 func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {

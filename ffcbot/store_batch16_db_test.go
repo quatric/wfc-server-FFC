@@ -461,7 +461,7 @@ func TestMismatchPromptPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, modalSubmit(testMain, member("222"), 21, "3", "2", "")) // 222 says THEY won 3-2
 	out := sentText(fd.take())
-	if !strings.Contains(out, "rep:21:fix") || !strings.Contains(out, "rep:21:mods") || !strings.Contains(out, "doesn't match") ||
+	if !strings.Contains(out, "rep:21:fix") || !strings.Contains(out, "rep:21:mods") || !strings.Contains(out, "don't match") ||
 		strings.Contains(out, "/channels/mq/") {
 		t.Fatal(out)
 	}

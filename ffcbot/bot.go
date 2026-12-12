@@ -952,7 +952,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		}
 		b.ackUpdate(i)
 		if b.applyClaim(ctx, i, id, side, claim) {
-			b.followup(i, "Thanks: you agreed, so the result counts now.")
+			b.followup(i, "Thanks! You agreed, so it counts now.")
 		}
 		return
 	case "mods": // batch 16: "Send to mods" from the private mismatch prompt
@@ -1002,11 +1002,11 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 	r := m.Report
 	switch {
 	case r.State == StateDisputed:
-		return "You both stand by different scores, so the mods decide. You'll see their decision on the post.", nil
+		return "Your scores still differ, so a mod decides. You'll see it on the post.", nil
 	case r.State == StateFinal:
-		return saved + " You both agree, so the result counts now.", nil
+		return saved + " You agree, so it counts now. ✅", nil
 	case !r.Mismatch():
-		return saved + " You can change it until the result counts.", nil
+		return saved + " You can change it until it counts.", nil
 	}
 	mine, theirs, other := r.ClaimA, r.ClaimB, m.B
 	if side == ClaimB {
@@ -1022,13 +1022,14 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 
 // MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
 func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
+	// Batch 20: the action first; the deadline last.
 	if SameWinner(mine, theirs) { // batch 17a: e.g. "I won" against their 3–1 for you
-		return fmt.Sprintf("You both say the same player won; only the battle counts differ (yours: %s, %s's: %s). Press **✅ Agree** on "+
-			"the post to use theirs, or **Fix mine**. If you're sure, press **Send to mods**. If nobody changes anything, the mods decide %s.",
+		return fmt.Sprintf("**Same winner, different battle counts.**\n• Yours: %s · %s: %s\n"+
+			"Press **✅ Agree** on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
 			claimFromSide(side, mine), otherName, claimFromSide(side, theirs), ts(decideAt, "R"))
 	}
-	return fmt.Sprintf("Your answer (%s) doesn't match %s's (%s). If yours is wrong, press **Fix mine**. If you're sure, "+
-		"press **Send to mods**. If nobody changes anything, the mods decide %s.", claimFromSide(side, mine), otherName,
+	return fmt.Sprintf("**Your answers don't match.**\n• Yours: %s · %s: %s\n"+
+		"Wrong? Press **Fix mine**. Sure? Press **Send to mods**.\n-# No change: a mod decides %s.", claimFromSide(side, mine), otherName,
 		claimFromSide(side, theirs), ts(decideAt, "R"))
 }
 
@@ -1062,7 +1063,7 @@ func (b *Bot) escalate(ctx context.Context, i *discordgo.InteractionCreate, id i
 	}
 	prev := m.Report.State
 	if !m.Report.Escalate(side, b.now()) {
-		b.followup(i, "There's nothing to send: the answers match now, or the result was already decided.")
+		b.followup(i, "Nothing to send: the answers match now, or it's already decided.")
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1121,7 +1122,7 @@ func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate,
 	}
 	prev := m.Report.State
 	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
-		b.followup(i, "This result can't be disputed any more (the 24 h window is over). Ask a mod.")
+		b.followup(i, "Too late to dispute (the 24 h are over). Ask a mod.")
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1130,7 +1131,7 @@ func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate,
 	}
 	b.event(ctx, EventDisputed, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
-	b.followup(i, "Sent to the mods. They'll keep the automatic score or cancel the match.")
+	b.followup(i, "Sent to the mods. They keep the automatic score or cancel the match.")
 }
 
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded.

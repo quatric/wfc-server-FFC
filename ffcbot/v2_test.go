@@ -63,11 +63,11 @@ func TestUnratedTournamentLabel(t *testing.T) {
 	}
 	// Batch 16: which cap, in plain words.
 	m.CapKind = CapPair
-	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "you two already played 3 matches that counted today") {
+	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "you two reached today's limit") {
 		t.Error(s)
 	}
 	m.CapKind = CapPlayer
-	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "one of you already played 20 matches") {
+	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "one of you reached today's limit") {
 		t.Error(s)
 	}
 	m.Capped = false

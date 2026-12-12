@@ -549,7 +549,7 @@ func TestPermissions(t *testing.T) {
 
 func TestRender(t *testing.T) {
 	mt := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Report: Report{State: StatePending, EndedAt: t0}}
-	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || !strings.Contains(s, "whole match") {
+	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || !strings.Contains(s, "who won more battles") || !strings.Contains(s, "`#7`") {
 		t.Fatal(s)
 	}
 	btns := BattleButtons(mt, "Nate", "Tyra")
@@ -584,7 +584,7 @@ func TestRender(t *testing.T) {
 	mt.Report.Outcome = sc(3, 2, 1)
 	mt.Rated, mt.Capped = false, true
 	mt.CapKind = CapPair
-	if s := BattleText(mt); s != "🏆 <@111> won 3–2 vs <@222> (1 draw) (didn't count for rating: you two already played 3 matches that counted today) · `#7`" {
+	if s := BattleText(mt); s != "🏆 <@111> won 3–2 vs <@222> (1 draw) (didn't count for rating: you two reached today's limit) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	mt.Report = Report{State: StateFinal, Outcome: ClaimDNF}
@@ -592,7 +592,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateWaiting, ClaimB: sc(0, 2, 0), FirstAt: t0}
-	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "unless <@111> reports something different") {
+	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: press ✅ **Agree**") {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}

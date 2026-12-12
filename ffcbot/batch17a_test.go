@@ -335,10 +335,10 @@ func TestQuickClaim(t *testing.T) {
 		t.Fatal(text, row)
 	}
 	// Same winner, different counts: the private note says so and points at ✅ Agree.
-	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(3, 1, 0), "<@222>", t0); !strings.Contains(s, "same player won") || !strings.Contains(s, "Agree") {
+	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(3, 1, 0), "<@222>", t0); !strings.Contains(s, "Same winner") || !strings.Contains(s, "Agree") {
 		t.Fatal(s)
 	}
-	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(0, 1, 0), "<@222>", t0); strings.Contains(s, "same player won") {
+	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(0, 1, 0), "<@222>", t0); strings.Contains(s, "Same winner") {
 		t.Fatal(s)
 	}
 }
@@ -437,7 +437,7 @@ func TestCapWarnings(t *testing.T) {
 		t.Fatal(s)
 	}
 	cy := RatedOnDay(finals, "y", day(t0), day, 0)
-	if s := CapNote(c, cy, "y"); !strings.HasPrefix(s, "⚠️ **Won't count for rating**: you two already played 3") {
+	if s := CapNote(c, cy, "y"); !strings.HasPrefix(s, "⚠️ **Won't count for rating**: you two reached today's limit") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
 	if s := CapNote(c, RatedOnDay(finals, "z", day(t0), day, 0), "z"); s != "" {

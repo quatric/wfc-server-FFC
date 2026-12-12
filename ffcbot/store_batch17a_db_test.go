@@ -57,7 +57,7 @@ func TestWhoWonFlowPostgres(t *testing.T) {
 	// The other player says they lost: that takes 111's counts, the result counts at once.
 	b.onInteraction(b.s, button(testMain, member("222"), "ux:q:41:lost"))
 	out = sentText(fd.take())
-	if !strings.Contains(out, "the same as") || !strings.Contains(out, "result counts now") || strings.Contains(out, "ux:q:41:counts") {
+	if !strings.Contains(out, "the same as") || !strings.Contains(out, "so it counts now") || strings.Contains(out, "ux:q:41:counts") {
 		t.Fatal(out)
 	}
 	if got, _ := s.Match(ctx, 41); got.Report.State != StateFinal || got.Report.Outcome != sc(3, 1, 0) || !got.Rated {
@@ -152,11 +152,11 @@ func TestShortMatchesPostgres(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
-	if out := sentText(fd.take()); !strings.Contains(out, "2 short matches (under 2 minutes)") || !strings.Contains(out, "Only battles of 2+ minutes") {
+	if out := sentText(fd.take()); !strings.Contains(out, "2 short matches (under 2 minutes)") || !strings.Contains(out, "Missing a battle?") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("333"), "reports"))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only battles of 2+ minutes") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Missing a battle?") {
 		t.Fatal(out)
 	}
 }
