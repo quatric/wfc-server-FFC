@@ -525,7 +525,28 @@ func TestStatusEmbedEditedInPlace(t *testing.T) {
 	if c := gd.take(); len(c) != 2 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[1].Body, "only for the main FFC server") {
 		t.Fatal(sentText(c))
 	}
-	if msg := b.setupStatusChannel(nil, b.guild(testMain), "newch"); msg != "" || kvs.m["status_channel:"+testMain] != "newch" || kvs.m["status_msg:"+testMain] != "" {
-		t.Fatal(msg, kvs.m)
+	if msg := b.setupStatusChannel(nil, b.guild(testMain), "newch"); msg != "" {
+		t.Fatal(msg)
+	}
+	// setupStatusChannel starts a status poll in the background, which posts the embed in the new channel and saves
+	// its id. Wait for it (locked reads only) and for it to let go of b.status.mu, so it can't outlive this test: a
+	// race run caught the old unlocked kvs.m reads here against that poll's SetMeta (batch 17).
+	ctx := context.Background()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if v, _ := kvs.Meta(ctx, "status_msg:"+testMain); v != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no status embed in the new channel")
+		}
+	}
+	b.status.mu.Lock()
+	b.status.mu.Unlock() // (only waits for the background poll)
+	if ch, _ := kvs.Meta(ctx, "status_channel:"+testMain); ch != "newch" {
+		t.Fatal(ch)
+	}
+	out := sentText(gd.take())
+	if !strings.Contains(out, "DELETE /api/v9/channels/statusch/messages/") || !strings.Contains(out, "POST /api/v9/channels/newch/messages") {
+		t.Fatal(out)
 	}
 }
