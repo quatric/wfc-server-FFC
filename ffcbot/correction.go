@@ -1,0 +1,212 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Correction preview (batch 17c, owner-approved): /match set-score and /match void first replay the ratings with the
+// change on a copy and show the effect privately ("This changes 6 players' ratings: @A 1032→1018 …") with Confirm and
+// Cancel buttons that only the acting mod can press. Nothing is saved before Confirm; Confirm runs the same checks
+// again (applySetScore / applyVoid), so a match that changed in between is refused or set as asked, never twice.
+
+const (
+	CorrSetScore = "s"
+	CorrVoid     = "v"
+)
+
+// correctionTTL: how long a preview can be confirmed (Discord's interaction token lasts 15 minutes too).
+const correctionTTL = 15 * time.Minute
+
+// RatingChange: one player's shown rating before and after a correction.
+type RatingChange struct {
+	ID            string
+	Before, After int
+}
+
+// CorrectionEffect replays the ratings without and with `changed` (a modified copy of one session; it counts when
+// final) and returns the players whose shown rating moves, biggest change first (ties by id).
+func CorrectionEffect(finals []*Match, changed *Match, dayOf DayFunc) []RatingChange {
+	var with []*Match
+	for _, m := range finals {
+		if m.ID != changed.ID {
+			with = append(with, m)
+		}
+	}
+	if changed.Report.State == StateFinal {
+		with = append(with, changed)
+	}
+	before, _ := ReplayWith(ratedInputs(finals), dayOf)
+	after, _ := ReplayWith(ratedInputs(with), dayOf)
+	shown := func(ps map[string]*PlayerRating, id string) int {
+		if p := ps[id]; p != nil {
+			return Shown(p.Rating)
+		}
+		return Shown(StartRating)
+	}
+	ids := map[string]bool{}
+	for id := range before {
+		ids[id] = true
+	}
+	for id := range after {
+		ids[id] = true
+	}
+	var out []RatingChange
+	for id := range ids {
+		if c := (RatingChange{ID: id, Before: shown(before, id), After: shown(after, id)}); c.Before != c.After {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		di, dj := abs(out[i].After-out[i].Before), abs(out[j].After-out[j].Before)
+		if di != dj {
+			return di > dj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// correctionShown: how many players the preview names (the rest are counted).
+const correctionShown = 12
+
+// CorrectionPreviewText: the private preview for the mod.
+func CorrectionPreviewText(head string, changes []RatingChange, tournament bool) string {
+	var b strings.Builder
+	b.WriteString(head + "\n")
+	switch len(changes) {
+	case 0:
+		b.WriteString("No player's rating changes.")
+	default:
+		parts := make([]string, 0, correctionShown)
+		for k, c := range changes {
+			if k == correctionShown {
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%s %d→%d", mention(c.ID), c.Before, c.After))
+		}
+		fmt.Fprintf(&b, "This changes %s: %s", plural(len(changes), "player's rating", "players' ratings"), strings.Join(parts, ", "))
+		if len(changes) > correctionShown {
+			fmt.Fprintf(&b, " … and %d more", len(changes)-correctionShown)
+		}
+		b.WriteString(".")
+	}
+	if tournament {
+		b.WriteString("\nIt is a tournament match: its set is recomputed too (tournament matches never change ratings).")
+	}
+	b.WriteString("\nNothing changes until you press **Confirm**.")
+	return truncRunes(b.String(), 1900)
+}
+
+// CorrectionButtons: Confirm / Cancel ("x17:cf:<kind>:<mod>:<unix>:<id>:<claim>", "x17:cx:<mod>").
+func CorrectionButtons(kind, mod string, id int64, claim string, now time.Time) []discordgo.MessageComponent {
+	style, label := discordgo.PrimaryButton, "Confirm"
+	if kind == CorrVoid {
+		style, label, claim = discordgo.DangerButton, "Confirm void", "-"
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: label, Style: style, CustomID: fmt.Sprintf("%scf:%s:%s:%d:%d:%s", b17Prefix, kind, mod, now.Unix(), id, claim)},
+		discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
+	}}}
+}
+
+// parseCorrection: the Confirm button's fields.
+func parseCorrection(customID string) (kind, mod string, at time.Time, id int64, claim string, ok bool) {
+	parts := strings.Split(strings.TrimPrefix(customID, b17Prefix+"cf:"), ":")
+	if !strings.HasPrefix(customID, b17Prefix+"cf:") || len(parts) != 5 || (parts[0] != CorrSetScore && parts[0] != CorrVoid) {
+		return "", "", time.Time{}, 0, "", false
+	}
+	unix, err1 := strconv.ParseInt(parts[2], 10, 64)
+	id, err2 := strconv.ParseInt(parts[3], 10, 64)
+	if err1 != nil || err2 != nil || parts[1] == "" {
+		return "", "", time.Time{}, 0, "", false
+	}
+	return parts[0], parts[1], time.Unix(unix, 0), id, parts[4], true
+}
+
+// previewCorrection answers the deferred /match set-score or void with the preview (or the refusal).
+func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, kind string, id int64, claim string) {
+	mod := i.Member.User.ID
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.editReply(i, "No match with that number.")
+		return
+	}
+	if PlayedIn(mod, m.A, m.B) {
+		b.editReply(i, OwnMatchText)
+		return
+	}
+	cp := *m
+	var head string
+	if kind == CorrVoid {
+		if !cp.Report.Void(mod, b.now()) {
+			b.editReply(i, VoidRefusedText)
+			return
+		}
+		head = fmt.Sprintf("**Void match `#%d` (%s vs %s)?**", m.ID, mention(m.A), mention(m.B))
+	} else {
+		if !cp.Report.SetScore(claim, mod, b.now()) {
+			b.editReply(i, "That match can't be changed (it was voided or never posted).")
+			return
+		}
+		head = fmt.Sprintf("**Set match `#%d` (%s vs %s) to %s?**", m.ID, mention(m.A), mention(m.B), claimText(m, claim))
+	}
+	finals, err := b.store.FinalMatches(ctx)
+	if err != nil {
+		b.editReply(i, "Couldn't read the matches. Try again.")
+		return
+	}
+	text := CorrectionPreviewText(head, CorrectionEffect(finals, &cp, b.cfg().DayOf()), m.TID != 0)
+	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim, b.now()))
+}
+
+// onCorrectionButton: Confirm (cf) or Cancel (cx) of a preview. Only the mod who asked (still a main-server mod).
+func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	if strings.HasPrefix(customID, b17Prefix+"cx:") {
+		if strings.TrimPrefix(customID, b17Prefix+"cx:") != i.Member.User.ID {
+			b.replyEphemeral(i, "That button isn't yours.")
+			return
+		}
+		b.ackUpdate(i)
+		b.replaceComponentMessage(i, "Cancelled: nothing changed.")
+		return
+	}
+	kind, mod, at, id, claim, ok := parseCorrection(customID)
+	if !ok {
+		return
+	}
+	if mod != i.Member.User.ID {
+		b.replyEphemeral(i, "That button isn't yours.")
+		return
+	}
+	b.ackUpdate(i)
+	if b.now().Sub(at) > correctionTTL {
+		b.replaceComponentMessage(i, "This preview has expired: nothing changed. Run the command again.")
+		return
+	}
+	var text string
+	if kind == CorrVoid {
+		text = b.applyVoid(mod, id)
+	} else {
+		text = b.applySetScore(mod, i.GuildID, id, claim)
+	}
+	b.replaceComponentMessage(i, text)
+}

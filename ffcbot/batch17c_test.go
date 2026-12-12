@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -259,5 +260,73 @@ func TestPickerTexts(t *testing.T) {
 	b := &Bot{names: map[string]nameEntry{"g:5": {name: "Cached"}}, ignOf: map[string]string{"6": "IGN"}}
 	if b.quickName("g", "5") != "Cached" || b.quickName("g", "6") != "IGN" || b.quickName("g", "123456789") != "player …6789" {
 		t.Fatal(b.quickName("g", "5"), b.quickName("g", "6"), b.quickName("g", "123456789"))
+	}
+}
+
+func TestCorrectionEffect(t *testing.T) {
+	at := time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC)
+	fin := func(id int64, a, b string, sc Score, k int) *Match {
+		return &Match{ID: id, A: a, B: b, StartedAt: at.Add(time.Duration(k) * time.Hour), Report: Report{State: StateFinal, Outcome: sc.Claim(), FinalAt: at.Add(time.Duration(k) * time.Hour)}}
+	}
+	finals := []*Match{fin(1, "a", "b", Score{2, 0, 0}, 0), fin(2, "b", "c", Score{2, 1, 0}, 1), fin(3, "c", "d", Score{0, 2, 0}, 2)}
+	// Voiding match 1 moves a and b, and through b's rating the later match with c (and so c, not d's own result... d too).
+	cp := *finals[0]
+	if !cp.Report.Void("m", at.Add(3*time.Hour)) {
+		t.Fatal("void")
+	}
+	ch := CorrectionEffect(finals, &cp, defaultServerDay)
+	got := map[string][2]int{}
+	for _, c := range ch {
+		got[c.ID] = [2]int{c.Before, c.After}
+	}
+	if got["a"] != [2]int{1020, 1000} || got["b"][1] == got["b"][0] || len(ch) < 3 {
+		t.Fatal(ch)
+	}
+	if abs(ch[0].After-ch[0].Before) < abs(ch[len(ch)-1].After-ch[len(ch)-1].Before) {
+		t.Fatal("not biggest first", ch)
+	}
+	// Setting the same score changes nothing.
+	same := *finals[2]
+	same.Report.SetScore(Score{0, 2, 0}.Claim(), "m", at)
+	if ch := CorrectionEffect(finals, &same, defaultServerDay); len(ch) != 0 {
+		t.Fatal(ch)
+	}
+	// A pending match that becomes final enters the replay.
+	open := &Match{ID: 4, A: "e", B: "f", StartedAt: at.Add(5 * time.Hour), Report: Report{State: StatePending}}
+	open.Report.SetScore(Score{1, 0, 0}.Claim(), "m", at)
+	if ch := CorrectionEffect(finals, open, defaultServerDay); len(ch) != 2 || ch[0].Before != 1000 {
+		t.Fatal(ch)
+	}
+	text := CorrectionPreviewText("**Void?**", []RatingChange{{"1", 1032, 1018}, {"2", 990, 1004}}, true)
+	if !strings.Contains(text, "This changes 2 players' ratings: <@1> 1032→1018, <@2> 990→1004.") || !strings.Contains(text, "tournament") ||
+		!strings.HasSuffix(text, "Nothing changes until you press **Confirm**.") {
+		t.Fatal(text)
+	}
+	var many []RatingChange
+	for k := 0; k < 15; k++ {
+		many = append(many, RatingChange{strconv.Itoa(k), 1000, 1001})
+	}
+	if text := CorrectionPreviewText("h", many, false); !strings.Contains(text, "… and 3 more.") || strings.Contains(text, "tournament") {
+		t.Fatal(text)
+	}
+	if text := CorrectionPreviewText("h", nil, false); !strings.Contains(text, "No player's rating changes.") {
+		t.Fatal(text)
+	}
+	now := time.Unix(1765000000, 0)
+	for _, kind := range []string{CorrSetScore, CorrVoid} {
+		comps := CorrectionButtons(kind, "42", 123, Score{3, 2, 1}.Claim(), now)
+		id := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
+		k, mod, when, mid, claim, ok := parseCorrection(id)
+		if !ok || k != kind || mod != "42" || !when.Equal(now) || mid != 123 || len(id) > 100 {
+			t.Fatal(id)
+		}
+		if kind == CorrSetScore && claim != "s3-2-1" {
+			t.Fatal(claim)
+		}
+	}
+	for _, bad := range []string{"x17:cf:", "x17:cf:q:1:2:3:x", "x17:cf:v:42:a:1:-", "x17:cf:v::1:2:-"} {
+		if _, _, _, _, _, ok := parseCorrection(bad); ok {
+			t.Fatal(bad)
+		}
 	}
 }

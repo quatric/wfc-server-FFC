@@ -88,3 +88,111 @@ func TestPickersPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 }
+
+// sent17: sentText with JSON's \u003c / \u003e / \u0026 turned back into < > &.
+func sent17(calls []discordCall) string {
+	return strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(sentText(calls))
+}
+
+// customIDs: every button custom_id in the calls, in order.
+func customIDs(calls []discordCall) []string {
+	var out []string
+	for _, c := range calls {
+		rest := c.Body
+		for {
+			k := strings.Index(rest, `"custom_id":"`)
+			if k < 0 {
+				break
+			}
+			rest = rest[k+len(`"custom_id":"`):]
+			out = append(out, rest[:strings.Index(rest, `"`)])
+		}
+	}
+	return out
+}
+
+// Batch 17c: /match void and set-score show the rating effect first; only the asking mod's Confirm changes anything.
+func TestCorrectionPreviewPostgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	ctx := context.Background()
+	at := time.Now().Add(-3 * time.Hour)
+	for k, pair := range [][2]string{{"1", "2"}, {"2", "3"}} {
+		m := &Match{ID: int64(20 + k), A: pair[0], B: pair[1], APID: 1, BPID: 2, MType: 3, StartedAt: at.Add(time.Duration(k) * time.Minute),
+			EndedAt: at.Add(10 * time.Minute), DurationS: 600}
+		_, _ = s.InsertMatch(ctx, m)
+		m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+		m.Report.SetScore(sc(2, 0, 0), "9", at.Add(time.Hour))
+		_ = s.SaveReport(ctx, m)
+	}
+	b.replay(ctx)
+	before, _ := s.Ratings(ctx)
+	mod, other := member(testMod, testModRole), member("777", testModRole)
+	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("void", intOpt("match", 20))))
+	calls := fd.take()
+	out := sent17(calls)
+	if !strings.Contains(out, "Void match `#20`") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
+		!strings.Contains(out, "Nothing changes until you press **Confirm**") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	ids := customIDs(calls)
+	if len(ids) != 2 || !strings.HasPrefix(ids[0], "x17:cf:v:"+testMod+":") || ids[1] != "x17:cx:"+testMod {
+		t.Fatal(ids)
+	}
+	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal {
+		t.Fatal("changed before Confirm")
+	}
+	// Another mod, or a non-mod, can't press it.
+	b.onInteraction(b.s, button(testMain, other, ids[0]))
+	if out := sent17(fd.take()); !strings.Contains(out, "That button isn't yours.") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member(testMod), ids[0]))
+	if out := sent17(fd.take()); !strings.Contains(out, "Only mods") {
+		t.Fatal(out)
+	}
+	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal {
+		t.Fatal("changed by someone else's press")
+	}
+	// Cancel: nothing changes, the buttons go.
+	b.onInteraction(b.s, button(testMain, mod, ids[1]))
+	if out := sent17(fd.take()); !strings.Contains(out, "Cancelled: nothing changed.") || !strings.Contains(out, `"components":[]`) {
+		t.Fatal(out)
+	}
+	// Confirm voids and replays.
+	b.onInteraction(b.s, button(testMain, mod, ids[0]))
+	out = sent17(fd.take())
+	if !strings.Contains(out, "Match `#20` voided; ratings recalculated.") || !strings.Contains(out, "voided match `#20`") {
+		t.Fatal(out)
+	}
+	if m, _ := s.Match(ctx, 20); m.Report.State != StateVoid {
+		t.Fatal(m.Report.State)
+	}
+	after, _ := s.Ratings(ctx)
+	if Shown(before["1"].Rating) != 1020 || after["1"] != nil && Shown(after["1"].Rating) != 1000 {
+		t.Fatal(before["1"], after["1"])
+	}
+	// set-score: the preview names the new score; an expired preview changes nothing.
+	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("set-score", intOpt("match", 21), intOpt("a_wins", 0), intOpt("b_wins", 2))))
+	calls = fd.take()
+	if out := sent17(calls); !strings.Contains(out, "Set match `#21`") || !strings.Contains(out, "<@3> 2–0") && !strings.Contains(out, "0–2") {
+		t.Fatal(out)
+	}
+	ids = customIDs(calls)
+	real := b.now
+	b.now = func() time.Time { return real().Add(20 * time.Minute) }
+	b.onInteraction(b.s, button(testMain, mod, ids[0]))
+	if out := sent17(fd.take()); !strings.Contains(out, "expired") {
+		t.Fatal(out)
+	}
+	b.now = real
+	if m, _ := s.Match(ctx, 21); m.Report.Outcome != sc(2, 0, 0) {
+		t.Fatal(m.Report.Outcome)
+	}
+	b.onInteraction(b.s, button(testMain, mod, ids[0]))
+	if out := sent17(fd.take()); !strings.Contains(out, "Match `#21` set to") {
+		t.Fatal(out)
+	}
+	if m, _ := s.Match(ctx, 21); m.Report.Outcome != sc(0, 2, 0) {
+		t.Fatal(m.Report.Outcome)
+	}
+}

@@ -1,0 +1,18 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// b17Prefix: every batch 17c button ("x17:<kind>:..."), routed here from onInteraction.
+const b17Prefix = "x17:"
+
+func (b *Bot) onB17Button(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
+	rest := strings.TrimPrefix(customID, b17Prefix)
+	switch {
+	case strings.HasPrefix(rest, "cf:"), strings.HasPrefix(rest, "cx:"):
+		b.onCorrectionButton(i, g, customID)
+	}
+}

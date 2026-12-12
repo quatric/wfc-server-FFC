@@ -502,6 +502,13 @@ non-mods; autocomplete can't wait, so names come from the bot's caches (else the
   (as before), `in 90 min`, `tonight 9:30pm`, `tomorrow 7pm`, `saturday 2pm`, `9pm` (a bare hour is PM), all Eastern.
   The reply shows the time as a Discord timestamp (in the reader's own time zone) to confirm.
 
+Correction preview: `/match set-score` and `/match void` first replay the ratings with the change on a copy and
+answer privately with the effect ("This changes 6 players' ratings: @A 1032→1018, @B 990→1004 …", biggest change
+first, 12 named, the rest counted; a tournament match says its set is recomputed too), with **Confirm** and
+**Cancel**. Only the mod who asked can press them (another mod is told "That button isn't yours"); nothing is saved
+before Confirm, which runs the same checks again (own match, void window) and then does exactly what the command did
+before. A preview can be confirmed for 15 minutes.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

@@ -361,6 +361,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onRestoreConfirm(i, g, id)
 		case strings.HasPrefix(id, uxPrefix): // batch 17a: ux.go
 			b.onUXComponent(i, g, id)
+		case strings.HasPrefix(id, b17Prefix):
+			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()
@@ -1293,33 +1295,37 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	id := optInt(opts, "match")
 	b.defer_(i, true)
+	b.previewCorrection(i, CorrVoid, id, "") // batch 17c: the effect first, Confirm applies it (correction.go)
+}
+
+// applyVoid voids match id for mod (after the preview's Confirm) and returns the answer for the mod.
+func (b *Bot) applyVoid(mod string, id int64) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.editReply(i, "No match with that number.")
-		return
+		return "No match with that number."
 	}
-	if PlayedIn(i.Member.User.ID, m.A, m.B) {
-		b.editReply(i, OwnMatchText)
-		return
+	if PlayedIn(mod, m.A, m.B) {
+		return OwnMatchText
 	}
 	prev := m.Report.State
-	if !m.Report.Void(i.Member.User.ID, b.now()) {
-		b.editReply(i, "That match can't be voided (already void, expired or skipped, or its result is more than 7 days old).")
-		return
+	if !m.Report.Void(mod, b.now()) {
+		return VoidRefusedText
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
-		b.editReply(i, "Couldn't save that. Try again.")
-		return
+		return "Couldn't save that. Try again."
 	}
-	log.Printf("mod %s voided match %d", i.Member.User.ID, id)
+	log.Printf("mod %s voided match %d", mod, id)
 	b.afterChange(ctx, m, prev)
-	b.modLogMain(ctx, fmt.Sprintf("🚫 %s voided match `#%d` (%s vs %s).", mention(i.Member.User.ID), id, mention(m.A), mention(m.B)))
-	b.editReply(i, fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id))
+	b.modLogMain(ctx, fmt.Sprintf("🚫 %s voided match `#%d` (%s vs %s).", mention(mod), id, mention(m.A), mention(m.B)))
+	return fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id)
 }
+
+// VoidRefusedText: why /match void can't void a match.
+const VoidRefusedText = "That match can't be voided (already void, expired or skipped, or its result is more than 7 days old)."
 
 // tick applies the 24 h / 7 day rules, reminders, the dispute reminder, the end of modded-result dispute windows,
 // retries missing posts and failed replays, runs tournament deadlines and check-ins, then the weekly post and the

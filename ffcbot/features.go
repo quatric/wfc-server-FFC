@@ -396,6 +396,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats|error-edit|error-list`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
 			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel`.",
 			"Match numbers, R-codes, profiles, sets, players and dates have pickers: start typing and choose from the list.",
+			"`/match set-score` and `/match void` show how ratings would change first; press **Confirm** to apply.",
 			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server) and `leaderboard_live` (a self-updating board). Every mod action goes to the mod log."}, "\n")
 	}
 	return ""
@@ -1143,35 +1144,36 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.Ap
 		return
 	}
 	b.defer_(i, true)
+	b.previewCorrection(i, CorrSetScore, id, claim) // batch 17c: the effect first, Confirm applies it (correction.go)
+}
+
+// applySetScore sets match id's score for mod (after the preview's Confirm) and returns the answer for the mod.
+func (b *Bot) applySetScore(mod, guildID string, id int64, claim string) string {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.mu.Lock()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		b.mu.Unlock()
-		b.editReply(i, "No match with that number.")
-		return
+		return "No match with that number."
 	}
-	if PlayedIn(i.Member.User.ID, m.A, m.B) {
+	if PlayedIn(mod, m.A, m.B) {
 		b.mu.Unlock()
-		b.editReply(i, OwnMatchText)
-		return
+		return OwnMatchText
 	}
 	prev := m.Report.State
-	if !m.Report.SetScore(claim, i.Member.User.ID, b.now()) {
+	if !m.Report.SetScore(claim, mod, b.now()) {
 		b.mu.Unlock()
-		b.editReply(i, "That match can't be changed (it was voided or never posted).")
-		return
+		return "That match can't be changed (it was voided or never posted)."
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
 		b.mu.Unlock()
-		b.editReply(i, "Couldn't save that. Try again.")
-		return
+		return "Couldn't save that. Try again."
 	}
-	b.event(ctx, EventModScore, m.ID, i.GuildID)
+	b.event(ctx, EventModScore, m.ID, guildID)
 	b.afterChangeForce(ctx, m, prev, true)
 	b.mu.Unlock()
 	what := claimText(m, claim)
-	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s set match `#%d` (%s vs %s) to %s.", mention(i.Member.User.ID), m.ID, mention(m.A), mention(m.B), what))
-	b.editReply(i, fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, what))
+	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s set match `#%d` (%s vs %s) to %s.", mention(mod), m.ID, mention(m.A), mention(m.B), what))
+	return fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, what)
 }
