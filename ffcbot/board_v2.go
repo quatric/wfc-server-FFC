@@ -85,7 +85,7 @@ func clampPage(page, n int) int {
 // BoardText: one page of the board; viewer "" = no "You are #k" line.
 func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	if len(d.Board) == 0 {
-		return fmt.Sprintf("No one on the board yet: it takes %d matches that counted for rating, with one in the last %d days.", LeaderboardMinN, d.Days)
+		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "." // batch 20: the rule lives there
 	}
 	page := clampPage(q.Page, len(d.Board))
 	var b strings.Builder
@@ -93,9 +93,9 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	case SortLevel:
 		b.WriteString("**FFC leaderboard** · by level (rating)")
 	case SortActive:
-		b.WriteString("**FFC leaderboard** · most active, last 30 days (matches · rating)")
+		b.WriteString("**FFC leaderboard** · most active, 30 days (matches · rating)")
 	default:
-		b.WriteString("**FFC leaderboard** (rating · matches won–lost–drawn)")
+		b.WriteString("**FFC leaderboard** · rating · won–lost–drawn")
 	}
 	if p := pages(len(d.Board)); p > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, p)
@@ -130,9 +130,9 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		}
 	}
 	if provisional {
-		fmt.Fprintf(&b, "-# 🆕 = provisional: fewer than %d matches that counted for rating.\n", ProvisionalN)
+		fmt.Fprintf(&b, "-# 🆕 = new: under %d rated matches.\n", ProvisionalN)
 	}
-	fmt.Fprintf(&b, "-# You appear after %d matches that counted for rating, with one in the last %d days.", LeaderboardMinN, d.Days)
+	b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
 	return truncRunes(b.String(), 1990)
 }
 

@@ -23,5 +23,5 @@ func InactiveText(p *PlayerRating, now time.Time, window time.Duration) string {
 		return ""
 	}
 	days := int(window / (24 * time.Hour))
-	return fmt.Sprintf("Inactive: no match that counted for rating in %d days, so not on the leaderboard; the next one brings them back.", days)
+	return fmt.Sprintf("Inactive: no rated match in %d days, so off the leaderboard until the next one.", days)
 }

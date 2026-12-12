@@ -237,10 +237,11 @@ func TestInactiveBoard(t *testing.T) {
 func TestLeaderboardPageOf(t *testing.T) {
 	board := []*PlayerRating{{DiscordID: "1", Rating: 1043, Wins: 5, Losses: 1, Draws: 2}}
 	s := LeaderboardPageOf(board, map[string]string{"1": "Tyra"}, nil, 1, 20, "", 0, BoardView{Days: 14})
-	if strings.Contains(s, "Season") || !strings.Contains(s, "last 14 days") || !strings.Contains(s, "1. Tyra · 1043") {
+	// Batch 20: who appears is explained in /help Rating; the board points there.
+	if strings.Contains(s, "Season") || !strings.Contains(s, HelpRef(HelpRating)) || !strings.Contains(s, "1. Tyra · 1043") {
 		t.Fatal(s)
 	}
-	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "last 30 days") {
+	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "No one on the board yet") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
 	// Batch 16: the season rating is gone; the Elo is the single rating.

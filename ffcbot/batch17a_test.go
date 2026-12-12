@@ -392,7 +392,7 @@ func TestProfileCard(t *testing.T) {
 		t.Fatal(h)
 	}
 	c.Rated, c.PlaytimeOK = 0, false
-	if h := c.Headline(); !strings.Contains(h, "no match has counted") || !strings.Contains(h, "Provisional (0/10") || !strings.Contains(h, "Playtime unavailable") {
+	if h := c.Headline(); !strings.Contains(h, "no rated match yet") || !strings.Contains(h, "Provisional (0/10") || !strings.Contains(h, "Playtime unavailable") {
 		t.Fatal(h)
 	}
 }
@@ -475,7 +475,7 @@ func TestBoardV2(t *testing.T) {
 	d := BoardData{Board: board, Names: names, Days: 30}
 	s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "p30")
 	if !strings.Contains(s, "page 1/3") || !strings.Contains(s, "1. Np00 · 1500 · 0–0–0 🆕") || !strings.Contains(s, "6. Np05 · 1495 · 5–0–0\n") ||
-		!strings.Contains(s, "You are #31.") || !strings.Contains(s, "🆕 = provisional") || strings.Contains(s, "21. ") {
+		!strings.Contains(s, "You are #31.") || !strings.Contains(s, "🆕 = new: under 10 rated matches") || strings.Contains(s, "21. ") {
 		t.Fatal(s)
 	}
 	d.Levels, d.Active = levels, active

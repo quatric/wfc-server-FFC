@@ -641,8 +641,8 @@ func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*dis
 		b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**: no finished matches yet.", na, nb))
 		return
 	}
-	b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**\nMatches won–lost–drawn: %d–%d–%d · %d counted for rating · %d played\nBattles won–lost–drawn: %d–%d–%d",
-		na, nb, h.W, h.L, h.D, h.Rated, h.Sessions, h.BW, h.BL, h.BD))
+	b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**\n• Matches won–lost–drawn: %d–%d–%d (%d played, %d rated)\n• Battles won–lost–drawn: %d–%d–%d",
+		na, nb, h.W, h.L, h.D, h.Sessions, h.Rated, h.BW, h.BL, h.BD))
 }
 
 // ---------------------------------------------------------------- /profile extras

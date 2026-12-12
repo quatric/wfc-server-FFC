@@ -72,17 +72,17 @@ func (c ProfileCard) Headline() string {
 		fmt.Fprintf(&level, "%s · %d XP to Level %d", bar, toNext, c.Level+1)
 	}
 	if !c.PlaytimeOK {
-		level.WriteString("\n-# Playtime unavailable right now: the level counts matches only.")
+		level.WriteString("\n-# Playtime unavailable right now: XP counts matches only.")
 	}
-	switch {
+	switch { // batch 20: how to get on the leaderboard is explained in /help Rating only
 	case c.Rated == 0:
-		fmt.Fprintf(&rating, "**Rating %d** · no match has counted for rating yet", c.Rating)
+		fmt.Fprintf(&rating, "**Rating %d** · no rated match yet", c.Rating)
 	case c.Place > 0:
 		fmt.Fprintf(&rating, "**Rating %d** · #%d on the leaderboard", c.Rating, c.Place)
 	case c.Inactive:
-		fmt.Fprintf(&rating, "**Rating %d** · inactive, off the leaderboard until the next rated match", c.Rating)
+		fmt.Fprintf(&rating, "**Rating %d** · inactive: play a rated match to get back on the leaderboard", c.Rating)
 	default:
-		fmt.Fprintf(&rating, "**Rating %d** · not on the leaderboard yet (%d rated matches, one in the last %d days)", c.Rating, c.MinN, c.Days)
+		fmt.Fprintf(&rating, "**Rating %d** · not on the leaderboard yet", c.Rating)
 	}
 	if c.Rated < ProvisionalN {
 		fmt.Fprintf(&rating, "\n🆕 Provisional (%d/%d matches)", c.Rated, ProvisionalN)
@@ -98,12 +98,16 @@ func (c ProfileCard) Headline() string {
 // Embed: the /profile card: the player's name, their avatar as the thumbnail, the headline, a footer.
 func (c ProfileCard) Embed() *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{Title: truncRunes(c.Name, 250), Description: truncRunes(c.Headline(), 4000), Color: 0xC8873A,
-		Footer: &discordgo.MessageEmbedFooter{Text: "More stats: the button below"}}
+		Footer: &discordgo.MessageEmbedFooter{Text: profileFooter}}
 	if c.AvatarURL != "" {
 		e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: c.AvatarURL}
 	}
 	return e
 }
+
+// profileFooter: the card's footer (batch 20: the missing-battle pointer moved here from the card's lines; footers
+// show no markdown).
+var profileFooter = "Missing a battle? /help → " + helpLabel(HelpBattles)
 
 // moreStatsButton: "More stats" for target (private answer).
 func moreStatsButton(target string) discordgo.MessageComponent {
@@ -175,7 +179,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	if len(d.ps) == 0 {
-		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet ("+linkWhere(g)+").")
+		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a game yet ("+linkWhere(g)+").")
 		return
 	}
 	c := b.card(g.GuildID, target, d)
@@ -236,7 +240,7 @@ func (b *Bot) onMoreStats(i *discordgo.InteractionCreate, g *GuildConfig, target
 		return
 	}
 	if len(d.ps) == 0 {
-		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet.")
+		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a game yet.")
 		return
 	}
 	hidePlaytime := false
@@ -252,49 +256,50 @@ func (b *Bot) onMoreStats(i *discordgo.InteractionCreate, g *GuildConfig, target
 func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profileData, hidePlaytime bool) string {
 	cfg := b.cfg()
 	var sb strings.Builder
+	// Batch 20: one short "label: value" line each.
 	fmt.Fprintf(&sb, "**More stats: %s**\n", escapeName(b.displayName(guildID, target)))
 	if p := d.p; p != nil && p.Rated > 0 {
-		fmt.Fprintf(&sb, "Matches won–lost–drawn: %d–%d–%d (%d counted for rating)\n", p.Wins, p.Losses, p.Draws, p.Rated)
+		fmt.Fprintf(&sb, "• Matches won–lost–drawn: %d–%d–%d (%d rated)\n", p.Wins, p.Losses, p.Draws, p.Rated)
 	} else {
-		sb.WriteString("Matches won–lost–drawn: none counted for rating yet\n")
+		sb.WriteString("• Matches won–lost–drawn: no rated match yet\n")
 	}
 	if p := d.p; p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
-		fmt.Fprintf(&sb, "Battles won–lost–drawn: %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
+		fmt.Fprintf(&sb, "• Battles won–lost–drawn: %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
 	switch {
 	case hidePlaytime:
-		sb.WriteString("Playtime: private\n")
+		sb.WriteString("• Playtime: private\n")
 	case d.ptOK:
-		fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(d.pt.All.ActiveS)/3600, float64(d.pt.Week.ActiveS)/3600)
+		fmt.Fprintf(&sb, "• Playtime: %.1f h (%.1f h this week)\n", float64(d.pt.All.ActiveS)/3600, float64(d.pt.Week.ActiveS)/3600)
 	default:
-		sb.WriteString("Playtime: unavailable right now (the level counts matches only)\n")
+		sb.WriteString("• Playtime: unavailable right now (XP counts matches only)\n")
 	}
 	if d.rank < MaxRank {
-		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (%d XP to Level %d)\n", d.season.N, d.rank, d.xp, XPToNext(d.xp), d.rank+1)
+		fmt.Fprintf(&sb, "• Season %d: Level %d · %d XP (%d XP to Level %d)\n", d.season.N, d.rank, d.xp, XPToNext(d.xp), d.rank+1)
 	} else {
-		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (top level)\n", d.season.N, d.rank, d.xp)
+		fmt.Fprintf(&sb, "• Season %d: Level %d · %d XP (top level)\n", d.season.N, d.rank, d.xp)
 	}
 	if past, err := b.store.SeasonResultsOf(ctx, target); err == nil && len(past) > 0 {
 		var ps []string
 		for _, r := range past {
 			ps = append(ps, fmt.Sprintf("S%d Level %d", r.Season, r.Rank))
 		}
-		fmt.Fprintf(&sb, "Past seasons: %s\n", strings.Join(ps, " · "))
+		fmt.Fprintf(&sb, "• Past seasons: %s\n", strings.Join(ps, " · "))
 	}
 	if t := InactiveText(d.p, b.now(), cfg.InactiveWindow()); t != "" {
-		sb.WriteString(t + "\n")
+		sb.WriteString("• " + t + "\n")
 	}
 	if fin, err := b.store.FinalOf(ctx, target); err == nil {
 		x := Extras(fin, target)
 		if t := ExtrasText(x, b.displayName(guildID, x.Rival)); t != "" {
-			sb.WriteString(t + "\n")
+			sb.WriteString("• " + strings.ReplaceAll(t, "\n", "\n• ") + "\n")
 		}
 	}
 	var names []string
 	for _, pr := range d.ps {
 		names = append(names, escapeName(pr.Name))
 	}
-	fmt.Fprintf(&sb, "In-game names: %s", strings.Join(names, ", "))
+	fmt.Fprintf(&sb, "• In-game names: %s", strings.Join(names, ", "))
 	return sb.String()
 }
 

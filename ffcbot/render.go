@@ -386,7 +386,7 @@ type BoardView struct {
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
 func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int, v BoardView) string {
 	if len(board) == 0 {
-		return fmt.Sprintf("No one on the board yet: it takes %d matches that counted for rating, with one in the last %d days.", LeaderboardMinN, v.Days)
+		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "."
 	}
 	pages := (len(board) + per - 1) / per
 	if page < 1 {
@@ -396,7 +396,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 		page = pages
 	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** (rating · matches won–lost–drawn)")
+	b.WriteString("**FFC leaderboard** · rating · won–lost–drawn")
 	if pages > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, pages)
 	}
@@ -416,7 +416,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 			b.WriteString("You're not on this board yet.\n")
 		}
 	}
-	fmt.Fprintf(&b, "-# You appear after %d matches that counted for rating, with one in the last %d days.", LeaderboardMinN, v.Days)
+	b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".")
 	return truncRunes(b.String(), 1990)
 }
 

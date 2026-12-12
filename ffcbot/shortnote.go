@@ -27,9 +27,9 @@ func ShortCountText(n int) string {
 	return fmt.Sprintf("⏱️ %s (under 2 minutes) not posted in the last 30 days.", plural(n, "short match", "short matches"))
 }
 
-// shortLines: the /profile lines for player id.
+// shortLines: the /profile lines for player id (batch 20: the count only; the pointer is the card's footer).
 func (b *Bot) shortLines(ctx context.Context, id string) []string {
-	lines := []string{ShortNote}
+	var lines []string
 	if b.store == nil {
 		return lines
 	}
