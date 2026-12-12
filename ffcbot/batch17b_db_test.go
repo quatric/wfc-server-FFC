@@ -588,3 +588,24 @@ func TestRatingTiersPostgres(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+// "View FFC profile" answers with that member's profile, privately (one private defer, no public answer).
+func TestViewProfileMenuPostgres(t *testing.T) {
+	b, rd, fs, _ := bot17b(t)
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	b.onInteraction(b.s, menu(testMain, member("222"), ViewProfileMenu, discordgo.UserApplicationCommand, "111", nil))
+	calls := rd.take()
+	cb := callsTo(calls, "POST", "/interactions/i1/tok/callback")
+	if len(cb) != 1 || !strings.Contains(cb[0].Body, `"type":5`) || !strings.Contains(cb[0].Body, `"flags":64`) {
+		t.Fatal("not one private defer:", sentText(calls))
+	}
+	for _, c := range calls {
+		if c.Method == "POST" && strings.HasPrefix(c.Path, "/api/v9/channels/") {
+			t.Fatal("posted in a channel", c)
+		}
+	}
+	noDMs(t, calls)
+	if out := sentText(calls); !strings.Contains(out, "In-game names: Nate") {
+		t.Fatal(out)
+	}
+}

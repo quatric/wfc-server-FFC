@@ -255,3 +255,18 @@ func TestTierFor(t *testing.T) {
 		t.Fatal(c.validateBatch17b())
 	}
 }
+
+func TestFindErrorCodes(t *testing.T) {
+	known := func(c string) bool { _, _, ok := LookupError(c); return ok }
+	got := FindErrorCodes("got 86420 then 60000,86420! fc 123456 789012, phone 5551234567, 020110 and 12345", known, 5)
+	if strings.Join(got, " ") != "86420 60000 020110" {
+		t.Fatal(got)
+	}
+	if out := ExplainText("hello 99", nil, known); out != "No error code found in that message." {
+		t.Fatal(out)
+	}
+	out := ExplainText("I get 86420", func(c string) string { return ErrorTextURL(c, "", DefaultRestoreURL) }, known)
+	if !strings.Contains(out, "Error 86420") {
+		t.Fatal(out)
+	}
+}

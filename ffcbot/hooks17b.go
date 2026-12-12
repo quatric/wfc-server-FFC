@@ -31,6 +31,8 @@ type social17b struct {
 	pingMu    sync.Mutex        // the 15-minute ping limit is checked and set one server at a time
 	tierAt    time.Time         // last tier-role check started (tiers.go)
 	tierMu    sync.Mutex        // one tier-role check at a time
+	// preDeferred: interactions already deferred privately by a context menu (contextmenu.go).
+	preDeferred sync.Map
 }
 
 // setupOptions17b: the /setup options this batch adds.
@@ -49,11 +51,14 @@ func init() {
 			c.Options = append(c.Options, tierSettingOption) // tiers.go
 		}
 	}
+	commands = append(commands, contextMenus17b...) // contextmenu.go
 }
 
 // route17b handles the interactions this batch adds; true = handled (onInteraction returns).
 func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	switch i.Type {
+	case discordgo.InteractionApplicationCommand:
+		return b.onContextMenu(i, g)
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID
 		switch {

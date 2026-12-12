@@ -230,6 +230,9 @@ func (b *Bot) replyEphemeral(i *discordgo.InteractionCreate, text string) {
 }
 
 func (b *Bot) defer_(i *discordgo.InteractionCreate, ephemeral bool) {
+	if b.preDeferred17b(i) { // batch 17b: a context menu already deferred it privately (contextmenu.go)
+		return
+	}
 	var flags discordgo.MessageFlags
 	if ephemeral {
 		flags = discordgo.MessageFlagsEphemeral

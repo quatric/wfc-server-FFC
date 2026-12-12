@@ -464,6 +464,13 @@ No DMs; nothing reads chat.
   level roles. `/forget-me` and `/mod transfer` mark the old account's row gone (table `rating_tier_optin`), so the
   next check removes its role and drops the row; a transfer carries the choice to the new account. Keep the bot's role
   above the tier roles.
+- **Context menus** (`contextmenu.go`; registered with the other commands): right-click (long-press) a member, Apps,
+  **View FFC profile**: that member's `/profile` (the same render), answered privately. Right-click a message, Apps,
+  **Explain FFC error**: the 5-6 digit numbers in that message that are in the `/error` table (up to 3), each with its
+  `/error` explanation, privately; "No error code found in that message." otherwise. No intent needed: Discord sends the
+  clicked message in the interaction (`data.resolved.messages[target_id]`) and its content is one of the documented
+  exceptions to the message-content intent ("Content of the message a message context menu command is used on",
+  developer docs, Gateway > Message Content Intent). Nothing is stored.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`, `"rating_tiers": {"guilds": {"<guild id>": true}, "tiers": [{"name": "FFC Bronze",
   "min": 0}, …]}` (at most 10 tiers, unique names, mins ascending).

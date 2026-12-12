@@ -384,7 +384,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Tournament matches never change your rating."}, "\n")
 	case HelpConnection:
 		return strings.Join([]string{"**Connection help**",
-			"`/error code:<number>` explains an error code. `/dns` shows our DNS and Wi-Fi tips.",
+			"`/error code:<number>` explains an error code (or right-click a message > Apps > **Explain FFC error**). `/dns` shows our DNS and Wi-Fi tips.",
 			"**Friend-code restore:** if the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game (error 60000 while connecting is expected then; it still counts)."}, "\n")
 	case HelpData:
 		return strings.Join([]string{"**Your data**",

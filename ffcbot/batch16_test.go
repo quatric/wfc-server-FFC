@@ -218,7 +218,7 @@ func TestCommandList(t *testing.T) {
 			t.Fatalf("/%s should be gone", gone)
 		}
 	}
-	if len(byName) != len(players)+len(mods)+1 {
+	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b) { // batch 17b: + the two context menus
 		t.Fatalf("unexpected commands: %d", len(byName))
 	}
 	subs := func(c *discordgo.ApplicationCommand) string {
