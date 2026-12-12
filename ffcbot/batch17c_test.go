@@ -528,3 +528,29 @@ func TestDashboardTexts(t *testing.T) {
 		t.Fatal(DashboardText(d))
 	}
 }
+
+func TestDataPolicy(t *testing.T) {
+	p := DataPolicyText()
+	for _, want := range []string{"15 minutes", "after 1 year", "after 30 days", "/forget-me", "can't read it", "never sends any", "IP addresses",
+		"Playtime", "Restore requests", "mod log", "(deleted player)"} {
+		if !strings.Contains(p, want) {
+			t.Fatal(want)
+		}
+	}
+	// Only periods the code has: no invented ones.
+	for _, bad := range []string{"90 days", "6 months", "2 years", "deleted after 7"} {
+		if strings.Contains(p, bad) {
+			t.Fatal(bad)
+		}
+	}
+	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your data**") || !strings.Contains(data, p) {
+		t.Fatal(data)
+	}
+	rules := HelpText(&GuildConfig{Main: true})
+	if strings.Contains(rules, p) || !strings.Contains(rules, "`/help topic:Your data` shows what the bot keeps") || len([]rune(rules)) > 4000 {
+		t.Fatal(len([]rune(rules)))
+	}
+	if len([]rune(HelpTopic(nil, HelpData))) > 1500 {
+		t.Fatal("help embed too long")
+	}
+}

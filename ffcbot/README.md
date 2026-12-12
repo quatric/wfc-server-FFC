@@ -575,6 +575,37 @@ message there that edits itself:
   edited only when what it shows changed; a deleted one is posted again. Meta `dashboard_channel:<guild>`,
   `dashboard_msg:<guild>`; no schema change.
 
+Privacy and data: `/help topic:Your data` ends with a short "what the bot keeps and for how long"
+(`DataPolicyText()` in data_policy.go; batch 17a's new /help can call it). The rules post (`/setup post_rules`) only
+points to it, so it stays within one embed. Every period is one the code has: the bot deletes nothing on a timer;
+the game server's `purge` (personalDataRetentionDays, default 365) and its 30-day ownership-check sweep; 15-minute
+link codes. Change the text when one of those changes.
+
+### What the bot keeps (for the owner to paste into the rules post)
+> **What FFC BOT keeps, and for how long**
+> - **Links**: which game profile is yours (friend code, in-game name). Kept until you `/unlink` it or use
+>   `/forget-me`. A `/link` code works for 15 minutes.
+> - **Matches**: who played whom, when, for how long, the scores you both reported and the result, and the rating
+>   change. Kept with no end date so ratings stay right. After `/forget-me` you show as "(deleted player)".
+> - **Rating, levels, season results and settings**: kept until `/forget-me`, which deletes them.
+> - **Tournaments**: sign-ups, sets and results. Kept; after `/forget-me` you show as "(deleted player)".
+> - **Playtime**: the game server counts how long each profile is online per day. No end date; `/forget-me`
+>   doesn't remove it (ask a mod).
+> - **Restore requests (R-codes)**: the name and friend code typed on the restore page and the matching profiles,
+>   kept on the game server. The connection's IP address is cleared after 1 year; ownership checks are deleted
+>   after 30 days.
+> - **Bot activity counts**: what the bot did and when (link attempts, battle posts, reports), never message text.
+>   No end date.
+> - **Mod log**: a mods-only channel with what mods did (voids, results, restores, with R-codes only) and
+>   `/forget-me` requests (never the reason). Mods delete old posts by hand.
+> - **Game server**: IP addresses, device IDs, friend codes, last in-game names and raw battle reports are cleared
+>   after 1 year.
+> - **Never**: your chat messages (the bot can't read chat), DMs (the bot never sends any), IP addresses or
+>   locations (the bot never sees them).
+> - **/forget-me** unlinks every profile and deletes your rating, levels, settings and season results; your old
+>   matches, tournament posts and battle posts then show "(deleted player)". The "✅ linked" post, champion
+>   announcements and the mod log keep what they said until mods delete them.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

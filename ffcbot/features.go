@@ -391,7 +391,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Your data**",
 			"`/profile`: your level, rating and record (**More stats** for the rest) and last matches (`/profile @someone` for others). `/h2h @player`: your record against them. `/leaderboard`. `/reports`: matches waiting for your score, with a **Report** button each.",
 			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards (and others can't see your playtime). `/settings rating_tier:on` gives you a Bronze/Silver/Gold/… role in servers that use them.",
-			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you."}, "\n")
+			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you.",
+			"", DataPolicyText()}, "\n") // batch 17c: data_policy.go
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
 			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats|error-edit|error-list`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
@@ -407,7 +408,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 func HelpText(g *GuildConfig) string {
 	var parts []string
 	for _, t := range []string{HelpLinking, HelpBattles, HelpRating, HelpTournaments, HelpConnection, HelpData} {
-		parts = append(parts, HelpTopic(g, t))
+		parts = append(parts, rulesTopic(g, t)) // batch 17c: the data topic without the long policy (data_policy.go)
 	}
 	return strings.Join(parts, "\n\n")
 }
