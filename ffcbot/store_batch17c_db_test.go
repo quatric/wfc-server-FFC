@@ -349,7 +349,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
 	calls = rd.take()
 	out = sent17(calls)
-	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "This thread is now closed") {
+	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "This thread is closed") {
 		t.Fatal(out)
 	}
 	if countCalls(calls, "DELETE", "/roles/role17") != 0 {

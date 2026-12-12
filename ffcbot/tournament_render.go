@@ -151,7 +151,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
 	if m.State == TMDone {
 		if m.Forfeit && m.DecidedBy == DecidedNoShow {
-			return fmt.Sprintf("%s\n✅ %s advances: %s didn't press **Ready** within %d minutes (no-show). A mod can change this with `/tournament-admin set-result`.",
+			return fmt.Sprintf("%s\n✅ %s advances: %s didn't press **Ready** within %d minutes (no-show). A mod can change it (`/tournament-admin set-result`).",
 				head, mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
 		}
 		if m.Forfeit {
@@ -178,9 +178,9 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	switch {
 	case m.RemindHour:
-		line += "\n⏰ Less than an hour left (" + ts(m.Deadline, "R") + ")."
+		line += "\n⏰ Under an hour left (" + ts(m.Deadline, "R") + ")."
 	case m.RemindHalf:
-		line += "\n⏰ Half the time is gone: the deadline is " + ts(m.Deadline, "R") + "."
+		line += "\n⏰ Half the time is gone. Deadline " + ts(m.Deadline, "R") + "."
 	}
 	ready := ""
 	switch {
@@ -193,17 +193,18 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	switch {
 	case m.NoShowFlagged:
-		ready += fmt.Sprintf("\n⏰ Neither player pressed **Ready** within %d minutes; the mods were told.", t.NoShowMinutes)
+		ready += fmt.Sprintf("\n⏰ Neither player pressed **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
 	case t.NoShowMinutes > 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
-		ready += fmt.Sprintf("\nPress **Ready** by %s: if only your opponent is ready by then, the set is theirs (no-show).",
+		ready += fmt.Sprintf("\n⏰ Press **Ready** by %s, or a ready opponent wins the set (no-show).",
 			ts(NoShowAt(m, t.NoShowMinutes), "t"))
 	}
 	progress := ""
 	if m.AWins+m.BWins > 0 {
 		progress = fmt.Sprintf("\nSo far: %d–%d (first to %d).", m.AWins, m.BWins, Need(t.BestOf))
 	}
-	return head + "\n" + line + "\nDo a friend battle; report the match's score in its battle-report post as usual. First to " +
-		fmt.Sprintf("%d wins takes the set. Press **Ready** when you can play.", Need(t.BestOf)) + progress + ready
+	// Batch 20: the action first, one short line.
+	return head + "\n" + line + fmt.Sprintf("\nPress **Ready**, then battle and report as usual. First to %d wins takes the set.", Need(t.BestOf)) +
+		progress + ready
 }
 
 // PairingButtons: Ready (only while the set is open).
@@ -228,7 +229,7 @@ func CheckInText(t *Tournament, ps []TPlayer) string {
 	}
 	text := fmt.Sprintf("🏟️ **%s** check-in", escapeName(t.Name))
 	if t.State == TStateCheckIn {
-		text += " is open until " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + "). Press **Check in** to play; players who don't check in are left out."
+		text += ": press **Check in** by " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + ") to play, or you're left out."
 	} else {
 		text += " is closed."
 	}

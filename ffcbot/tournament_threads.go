@@ -188,7 +188,7 @@ func (b *Bot) syncThread(ctx context.Context, t *Tournament, m *TMatch) {
 
 // SetDoneLine: the closing line of a set thread (no pings).
 func SetDoneLine(t *Tournament, m *TMatch) string {
-	return fmt.Sprintf("🏁 Match %d is decided (see the post above). This thread is now closed; the bracket is in the tournament channel.", m.Key+1)
+	return fmt.Sprintf("🏁 Match %d is decided (see above). This thread is closed; the bracket is in the tournament channel.", m.Key+1)
 }
 
 // setChannel: where notes about set m go: its thread while it is open, else the tournament channel.

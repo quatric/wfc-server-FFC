@@ -73,7 +73,7 @@ func EventDescription(t *Tournament, ms []*TMatch, channel string) string {
 		if channel != "" {
 			where = "<#" + channel + ">"
 		}
-		lines = append(lines, "Sign up in "+where+" with the Sign up button, or /tournament join (link your game first with /link).")
+		lines = append(lines, "Sign up: the Sign up button in "+where+", or /tournament join. Link your game first (/link).")
 	}
 	lines = append(lines, strings.NewReplacer("**", "", "📍 ", "Stage: ").Replace(ProgressLine(t, ms)))
 	return truncRunes(strings.Join(lines, "\n"), 1000)

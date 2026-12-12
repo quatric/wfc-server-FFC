@@ -221,11 +221,11 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	if len(ps) == 0 {
-		b.editReply(i, "Link your game profile first with /link, then join.")
+		b.editReply(i, "Link your game first (`/link`), then join.")
 		return
 	}
 	if b.bannedSet(ctx)[user] {
-		b.editReply(i, "A banned game profile can't join tournaments.")
+		b.editReply(i, "A banned game can't join tournaments.")
 		return
 	}
 	rating := StartRating
@@ -253,7 +253,7 @@ func (b *Bot) tLeave(i *discordgo.InteractionCreate, g *GuildConfig) {
 	defer b.mu.Unlock()
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
-		b.editReply(i, "You can only leave before the tournament starts (use `/tournament drop` after that).")
+		b.editReply(i, "You can only leave before the start. After it, use `/tournament drop`.")
 		return
 	}
 	if ok, _ := b.store.RemovePlayer(ctx, t.ID, i.Member.User.ID); !ok {
@@ -512,7 +512,7 @@ func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
 	_ = b.store.SavePlayers(ctx, t.ID, ps)
 	b.advance(ctx, t)
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("🏟️ %s dropped out of **%s** (remaining sets forfeited).", mention(user), escapeName(t.Name)))
-	b.editReply(i, "You've dropped out of **"+escapeName(t.Name)+"**; your remaining sets are forfeited.")
+	b.editReply(i, "You dropped out of **"+escapeName(t.Name)+"**. Your remaining sets are forfeited.")
 }
 
 // SwissRoundMatches: the next round's matches (keys after the existing ones). Byes are decided at once.
@@ -1187,7 +1187,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			} else {
 				Reopen(set)
 				set.AWins, set.BWins = aw, bw
-				notes = append(notes, fmt.Sprintf("↩️ **%s** match %d: a match was cancelled by a mod, so the set is open again at %d–%d (first to %d).",
+				notes = append(notes, fmt.Sprintf("↩️ **%s** match %d: a mod cancelled a match. The set is open again at %d–%d (first to %d).",
 					escapeName(t.Name), set.Key+1, aw, bw, Need(t.BestOf)))
 			}
 			b.modLog(ctx, t.GuildID, fmt.Sprintf("🏟️ **%s** match %d was recomputed after a session change: %s %d–%d %s.",
@@ -1204,7 +1204,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (the next session counts) unless you decide it with `/tournament-admin set-result`.",
 				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf))
 		case (aw != prevA || bw != prevB) && aw+bw > 0:
-			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next match counts toward the set (or a mod sets the result).",
+			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next match counts too.",
 				set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf)))
 		}
 	}

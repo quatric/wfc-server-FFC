@@ -475,7 +475,7 @@ func TestEventStatusAndText(t *testing.T) {
 	}
 	tr := &Tournament{Name: "Cup", Format: FormatDoubleElim, BestOf: 3, State: TStateSignup}
 	d := EventDescription(tr, nil, "tch")
-	if !strings.Contains(d, "double elimination · best of 3") || !strings.Contains(d, "Sign up in <#tch>") || !strings.Contains(d, "Stage: Sign-ups → Rounds → Finals") ||
+	if !strings.Contains(d, "double elimination · best of 3") || !strings.Contains(d, "Sign up button in <#tch>") || !strings.Contains(d, "Stage: Sign-ups → Rounds → Finals") ||
 		strings.Contains(d, "**") {
 		t.Fatal(d)
 	}
