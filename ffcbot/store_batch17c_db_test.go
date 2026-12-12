@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // Batch 17c database tests (FFCBOT_TEST_PG: a THROWAWAY database; skipped without it).
@@ -520,5 +522,55 @@ func TestTournamentEventPostgres(t *testing.T) {
 	b.renderTournament(ctx, late)
 	if n := countCalls(rd.take(), "POST", "/scheduled-events"); n != 0 {
 		t.Fatal("tried again", n)
+	}
+}
+
+// Batch 17c: Sign up / Withdraw on the bracket post do what /tournament join and leave do; they go at the start.
+func TestSignupButtonsPostgres(t *testing.T) {
+	b, rd, fs, s := b17cBot(t)
+	ctx := context.Background()
+	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
+	omod := member("9", testModRole)
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 3))))
+	calls := rd.take()
+	tr, _ := s.ActiveTournament(ctx, testOff)
+	ids := customIDs(calls)
+	join, leave := fmt.Sprintf("x17:sj:%d", tr.ID), fmt.Sprintf("x17:sl:%d", tr.ID)
+	if len(ids) != 2 || ids[0] != join || ids[1] != leave || countCalls(calls, "POST", "/channels/tch/messages") != 1 {
+		t.Fatal(ids, sent17(calls))
+	}
+	b.onInteraction(b.s, button(testOff, member("1001"), join))
+	out := sent17(rd.take())
+	if !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "You're in **Winter Cup**") || !strings.Contains(out, "Signed up (1)") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testOff, member("1001"), join))
+	if out := sent17(rd.take()); !strings.Contains(out, "You're already in") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testOff, member("1001"), leave))
+	if out := sent17(rd.take()); !strings.Contains(out, "You've left **Winter Cup**") {
+		t.Fatal(out)
+	}
+	if ps, _ := s.Players(ctx, tr.ID); len(ps) != 0 {
+		t.Fatal(ps)
+	}
+	for _, id := range []string{"1001", "1002"} {
+		b.onInteraction(b.s, button(testOff, member(id), join))
+	}
+	rd.take()
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	if out := sent17(rd.take()); !strings.Contains(out, `"components":[]`) {
+		t.Fatal("buttons kept after the start", out)
+	}
+	b.onInteraction(b.s, button(testOff, member("1003"), join))
+	if out := sent17(rd.take()); !strings.Contains(out, "Sign-ups for this tournament are closed.") {
+		t.Fatal(out)
+	}
+	if ps, _ := s.Players(ctx, tr.ID); len(ps) != 2 {
+		t.Fatal(ps)
+	}
+	if got := SignupButtons(&Tournament{ID: 3, State: TStateCheckIn}); len(got) != 1 || len(got[0].(discordgo.ActionsRow).Components) != 1 {
+		t.Fatal(got)
 	}
 }

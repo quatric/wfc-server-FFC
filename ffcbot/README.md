@@ -554,6 +554,10 @@ Discord event per tournament:
 - Config (optional): `"tournament_events": true`. Database (idempotent): new table `tournament_events`
   (tournament, starts_at, event id, what it shows, status).
 
+Sign-up buttons: the bracket post (the tournament's announcement) has **Sign up** and **Withdraw** while sign-ups
+are open (only Withdraw during check-in); they do exactly what `/tournament join` and `/tournament leave` do (same
+checks, private answers) and go when the tournament starts. An old post's buttons never act on a newer tournament.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

@@ -709,15 +709,16 @@ func (b *Bot) codeMap(ctx context.Context) map[string]string {
 
 // renderTournament posts or edits the bracket message.
 func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
-	defer b.afterTournamentChange(ctx, t) // batch 17c: role, threads (tournament17c.go)
+	defer b.afterTournamentChange(ctx, t) // batch 17c: role, threads, event (tournament17c.go)
 	text := b.tournamentText(ctx, t)
+	comps := SignupButtons(t) // batch 17c: Sign up / Withdraw (tournament_signup.go)
 	if t.BracketMsg != "" {
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.BracketMsg, Channel: t.BracketChannel, Content: &text,
-			AllowedMentions: noMentions()}); err == nil {
+			Components: &comps, AllowedMentions: noMentions()}); err == nil {
 			return
 		}
 	}
-	msg, err := b.sendTo(b.tChannel(t), text, nil, nil)
+	msg, err := b.sendTo(b.tChannel(t), text, comps, nil)
 	if err != nil {
 		log.Printf("bracket post %d: %v", t.ID, err)
 		return

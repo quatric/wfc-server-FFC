@@ -379,7 +379,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"**Badges** (first match, 10/50/100 matches, 5 wins in a row, tournament finalist and more) show on `/profile`; new ones are listed in the weekly post."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
-			"`/tournament join` when one is open, `/tournament leave` before it starts, `/tournament drop` to stop playing, `/tournament bracket` to see it.",
+			"`/tournament join` (or **Sign up** on the tournament post) when one is open, `/tournament leave` (**Withdraw**) before it starts, `/tournament drop` to stop playing, `/tournament bracket` to see it.",
 			"Play your set as a normal friend battle and report it as usual; the first to the needed wins (best of 1, 3 or 5) takes the set. Your pairing post is in a private thread with your opponent; press **Ready** there. If the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set.",
 			"Tournament matches never change your rating."}, "\n")
 	case HelpConnection:
