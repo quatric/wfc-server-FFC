@@ -56,44 +56,54 @@ type ProfileCard struct {
 	BattlesWon int // battles won in every final match
 	Inactive   bool
 	Lines      []string // extra lines under the headline
+	AvatarURL  string   // the thumbnail ("" = none)
 }
 
-// Headline: the card's text.
+// cardSeparator: the line between the card's parts (short enough for a phone screen).
+const cardSeparator = "━━━━━━━━━━━━"
+
+// Headline: the card's text: the level, the rating and record, the extra lines; a separator between the parts.
 func (c ProfileCard) Headline() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "**Level %d · %s**\n", c.Level, c.LevelName)
+	var level, rating strings.Builder
+	fmt.Fprintf(&level, "**Level %d · %s**\n", c.Level, c.LevelName)
 	bar, _, toNext := LevelProgress(c.XP)
 	if c.Level >= MaxRank {
-		fmt.Fprintf(&b, "%s · top level\n", bar)
+		fmt.Fprintf(&level, "%s · top level", bar)
 	} else {
-		fmt.Fprintf(&b, "%s · %d XP to Level %d\n", bar, toNext, c.Level+1)
+		fmt.Fprintf(&level, "%s · %d XP to Level %d", bar, toNext, c.Level+1)
 	}
 	if !c.PlaytimeOK {
-		b.WriteString("-# Playtime unavailable right now: the level counts matches only.\n")
+		level.WriteString("\n-# Playtime unavailable right now: the level counts matches only.")
 	}
 	switch {
 	case c.Rated == 0:
-		fmt.Fprintf(&b, "**Rating %d** · no match has counted for rating yet\n", c.Rating)
+		fmt.Fprintf(&rating, "**Rating %d** · no match has counted for rating yet", c.Rating)
 	case c.Place > 0:
-		fmt.Fprintf(&b, "**Rating %d** · #%d on the leaderboard\n", c.Rating, c.Place)
+		fmt.Fprintf(&rating, "**Rating %d** · #%d on the leaderboard", c.Rating, c.Place)
 	case c.Inactive:
-		fmt.Fprintf(&b, "**Rating %d** · inactive, off the leaderboard until the next rated match\n", c.Rating)
+		fmt.Fprintf(&rating, "**Rating %d** · inactive, off the leaderboard until the next rated match", c.Rating)
 	default:
-		fmt.Fprintf(&b, "**Rating %d** · not on the leaderboard yet (%d rated matches, one in the last %d days)\n", c.Rating, c.MinN, c.Days)
+		fmt.Fprintf(&rating, "**Rating %d** · not on the leaderboard yet (%d rated matches, one in the last %d days)", c.Rating, c.MinN, c.Days)
 	}
 	if c.Rated < ProvisionalN {
-		fmt.Fprintf(&b, "🆕 Provisional (%d/%d matches)\n", c.Rated, ProvisionalN)
+		fmt.Fprintf(&rating, "\n🆕 Provisional (%d/%d matches)", c.Rated, ProvisionalN)
 	}
-	fmt.Fprintf(&b, "%s won · %s won\n", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
-	for _, l := range c.Lines {
-		b.WriteString(l + "\n")
+	fmt.Fprintf(&rating, "\n%s won · %s won", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
+	parts := []string{level.String(), rating.String()}
+	if len(c.Lines) > 0 {
+		parts = append(parts, strings.Join(c.Lines, "\n"))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return strings.Join(parts, "\n"+cardSeparator+"\n")
 }
 
-// Embed: the /profile card.
+// Embed: the /profile card: the player's name, their avatar as the thumbnail, the headline, a footer.
 func (c ProfileCard) Embed() *discordgo.MessageEmbed {
-	return &discordgo.MessageEmbed{Title: truncRunes(c.Name, 250), Description: truncRunes(c.Headline(), 4000), Color: 0xC8873A}
+	e := &discordgo.MessageEmbed{Title: truncRunes(c.Name, 250), Description: truncRunes(c.Headline(), 4000), Color: 0xC8873A,
+		Footer: &discordgo.MessageEmbedFooter{Text: "More stats: the button below"}}
+	if c.AvatarURL != "" {
+		e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: c.AvatarURL}
+	}
+	return e
 }
 
 // moreStatsButton: "More stats" for target (private answer).
@@ -170,6 +180,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	c := b.card(g.GuildID, target, d)
+	c.AvatarURL = b.avatarURL(g.GuildID, target, i.Member)
 	row := []discordgo.MessageComponent{moreStatsButton(target)}
 	viewer := i.Member.User.ID
 	content := ""
@@ -279,4 +290,20 @@ func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profi
 	}
 	fmt.Fprintf(&sb, "In-game names: %s", strings.Join(names, ", "))
 	return sb.String()
+}
+
+// avatarURL: target's avatar in the server (their server avatar, else their own), "" when unknown. The viewer's own
+// member data comes with the interaction; anyone else's is one lookup.
+func (b *Bot) avatarURL(guildID, target string, viewer *discordgo.Member) string {
+	var m discordgo.Member
+	if viewer != nil && viewer.User != nil && viewer.User.ID == target {
+		m = *viewer
+	} else if mem, err := b.s.GuildMember(guildID, target); err == nil && mem != nil {
+		m = *mem
+	}
+	if m.User == nil || m.User.ID != target {
+		return ""
+	}
+	m.GuildID = guildID
+	return m.AvatarURL("128")
 }
