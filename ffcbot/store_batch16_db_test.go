@@ -202,8 +202,11 @@ func TestForgetMeRerendersPostsPostgres(t *testing.T) {
 	b, fd, fs, s := dbBot(t)
 	ctx := context.Background()
 	b.noPace = true
+	// The forgotten player has a snowflake-sized id: a short one like "111" could also be a tournament id
+	// (trn:111:0) or a message id in an edit and fail the check below for nothing.
+	const gone = "731900000000000111"
 	fs.answers["/api/ffc/bot/unlink"] = answer(200, `{"unlinked":true}`)
-	m := &Match{ID: 77, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
+	m := &Match{ID: 77, A: gone, B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
 	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
 	if _, err := s.InsertMatch(ctx, m); err != nil {
 		t.Fatal(err)
@@ -221,15 +224,15 @@ func TestForgetMeRerendersPostsPostgres(t *testing.T) {
 	if err := s.CreateTournament(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = s.AddPlayer(ctx, tr.ID, "111", 1000)
+	_, _ = s.AddPlayer(ctx, tr.ID, gone, 1000)
 	_, _ = s.AddPlayer(ctx, tr.ID, "222", 1000)
 	tr.State, tr.BracketChannel, tr.BracketMsg = TStateRunning, "tch", "br1"
 	_ = s.SaveTournament(ctx, tr)
-	if err := s.SaveTMatches(ctx, tr.ID, []*TMatch{{Key: 0, Bracket: "S", Round: 1, A: "111", B: "222", State: TMPlayable,
+	if err := s.SaveTMatches(ctx, tr.ID, []*TMatch{{Key: 0, Bracket: "S", Round: 1, A: gone, B: "222", State: TMPlayable,
 		MsgChannel: "tch", MsgID: "pair1"}}); err != nil {
 		t.Fatal(err)
 	}
-	b.onInteraction(b.s, button(testMain, member("111"), "forget:111:yes"))
+	b.onInteraction(b.s, button(testMain, member(gone), "forget:"+gone+":yes"))
 	calls := waitFor(t, fd, "/channels/tch/messages/pair1")
 	var edits []discordCall
 	for _, c := range calls {
@@ -243,7 +246,7 @@ func TestForgetMeRerendersPostsPostgres(t *testing.T) {
 		if _, ok := want[e.Path]; ok {
 			want[e.Path] = true
 		}
-		if strings.Contains(e.Body, "111") {
+		if strings.Contains(e.Body, gone) {
 			t.Fatalf("edited post still shows the forgotten player: %s", e.Body)
 		}
 	}
