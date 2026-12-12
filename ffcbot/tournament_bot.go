@@ -28,7 +28,8 @@ var tournamentCommand = &discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "join", Description: "Join this server's open tournament"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave before it starts"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "drop", Description: "Drop out (after the start you forfeit your remaining sets)"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "bracket", Description: "Show the bracket / standings"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "bracket", Description: "Show the bracket / standings",
+			Options: []*discordgo.ApplicationCommandOption{tournamentPickOption}}, // batch 17c: pickers.go
 	},
 }
 
@@ -43,7 +44,7 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 					{Name: "Round robin", Value: FormatRoundRobin}}},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "best_of", Description: "Battles per set", Required: true, Choices: []*discordgo.ApplicationCommandOptionChoice{
 					{Name: "Best of 1", Value: 1}, {Name: "Best of 3", Value: 3}, {Name: "Best of 5", Value: 5}}},
-				{Type: discordgo.ApplicationCommandOptionString, Name: "signup_deadline", Description: "Sign-ups close at YYYY-MM-DD HH:MM (Eastern)"},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "signup_deadline", Description: "When sign-ups close: pick one, or type e.g. 2026-12-20 18:00 (Eastern)", Autocomplete: true},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "round_hours", Description: "Hours to play each set (0 = no deadline)", MinValue: ptrF(0), MaxValue: 720},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "swiss_rounds", Description: "Swiss rounds (default: enough for a clear winner)", MinValue: ptrF(1), MaxValue: 15},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "seeding", Description: "Seeding", Choices: []*discordgo.ApplicationCommandOptionChoice{
@@ -54,10 +55,10 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "A player forfeits (drops out)",
-			Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The player", Required: true}}},
+			Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionString, Name: "player", Description: "The player (pick from the list)", Required: true, Autocomplete: true}}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-result", Description: "Set or correct a set's result",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (#n on the bracket)", Required: true, MinValue: ptrF(1)},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "The set (pick from the list, or type #n from the bracket)", Required: true, MinValue: ptrF(1), Autocomplete: true},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battle wins of the first-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battle wins of the second-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
 			}},
@@ -107,7 +108,7 @@ func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d di
 	case "start":
 		b.tStart(i, g)
 	case "bracket":
-		b.tBracket(i, g)
+		b.tBracket(i, g, optString(opts, "tournament"))
 	case "forfeit":
 		b.tForfeit(i, g, opts)
 	case "set-result":
@@ -143,9 +144,9 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		return
 	}
 	if raw := optString(opts, "signup_deadline"); raw != "" {
-		dl, err := time.ParseInLocation("2006-01-02 15:04", raw, b.zone())
-		if err != nil || !dl.After(b.now()) {
-			b.editReply(i, "Sign-up deadline must be a future time like `2026-12-20 18:00` (Eastern).")
+		dl, ok := ParseWhen(raw, b.now(), b.zone()) // batch 17c: presets or free text (when.go)
+		if !ok || !dl.After(b.now()) {
+			b.editReply(i, "Sign-up deadline must be a future time: pick one from the list, or type e.g. `2026-12-20 18:00` or `saturday 2pm` (Eastern).")
 			return
 		}
 		t.SignupDeadline = dl
@@ -171,7 +172,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	b.renderTournament(ctx, t)
 	dl := ""
 	if !t.SignupDeadline.IsZero() {
-		dl = " Sign-ups close " + ts(t.SignupDeadline, "f") + "."
+		dl = " Sign-ups close " + WhenConfirm(t.SignupDeadline) + "."
 	}
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("🏟️ %s created the tournament **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
 	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/tournament-admin start`.", escapeName(t.Name), dl))
@@ -732,11 +733,18 @@ func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
 	return text
 }
 
-func (b *Bot) tBracket(i *discordgo.InteractionCreate, g *GuildConfig) {
+func (b *Bot) tBracket(i *discordgo.InteractionCreate, g *GuildConfig, pick string) {
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	t, err := b.store.LatestTournament(ctx, g.GuildID)
+	t, err := b.pickedTournament(ctx, g, pick) // batch 17c: an older tournament by name (pickers.go)
+	if errors.Is(err, errNoSuchTournament) {
+		b.editReply(i, "There's no tournament of that name here.")
+		return
+	}
+	if err == nil && t == nil {
+		t, err = b.store.LatestTournament(ctx, g.GuildID)
+	}
 	if err != nil || t == nil {
 		b.editReply(i, "No tournaments here yet.")
 		return
@@ -761,13 +769,20 @@ func (b *Bot) activeRunning(ctx context.Context, i *discordgo.InteractionCreate,
 
 func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	b.defer_(i, true)
-	u := optUser(b.s, opts, "player")
+	var u *discordgo.User
+	if id := optPlayerID(opts, "player"); id != "" { // batch 17c: the player picker sends the Discord id
+		u = &discordgo.User{ID: id}
+	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t, _, ok := b.activeRunning(ctx, i, g)
-	if !ok || u == nil {
+	if !ok {
+		return
+	}
+	if u == nil {
+		b.editReply(i, "Pick the player from the list.")
 		return
 	}
 	ps, _ := b.store.Players(ctx, t.ID)

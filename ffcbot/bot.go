@@ -93,7 +93,7 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "ign", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
 	{Name: "unlink", Description: "Unlink one of your profiles", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)"},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)", Autocomplete: true}, // batch 17c: pickers.go
 	}},
 	{Name: "profile", Description: "Rating, record, playtime, level and your last matches", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Someone else (default: you)"},
@@ -337,6 +337,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
 			b.autocompleteCode(i, optString(d.Options, "ign"))
+		} else {
+			b.autocompletePickers(i, g, d) // batch 17c: pickers.go
 		}
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID

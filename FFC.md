@@ -354,6 +354,9 @@ real DS by this batch).
   Bot batch 17b (looking-for-battle board, status additions, rematch button, achievements, weekly highlights, season
   recap, rating-tier roles, context menus, mod-editable error codes) is bot-only too: it reads the existing `status`,
   `profiles`, `banned` and `battles` routes; see ffcbot/README.md "Batch 17b".
+  Bot batch 17c (pickers, correction previews, tournament threads, events and export, the mod dashboard, the data
+  page) is bot-only too: it uses the existing bot routes (`restore_reviews`, `profiles`); see ffcbot/README.md
+  "Batch 17c".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

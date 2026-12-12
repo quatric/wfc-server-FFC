@@ -399,6 +399,7 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
 - Config keys (all optional): `level_names` (top level), `linked_role` (per guild). `/setup` options: `panel`,
   `leaderboard_live`. New loop: `uxTick` every minute (main.go). Custom ids of every new button, select and form start
   with `ux:` (ux.go).
+
 ## Batch 17b: social features, matchmaking and engagement (owner-approved, 2026-12-12)
 New code in its own files (`hooks17b.go` and the files it names); shared files only carry one-line calls into it.
 No DMs; nothing reads chat.
@@ -484,6 +485,22 @@ No DMs; nothing reads chat.
   "pings": {"<guild id>": true|false}}`, `"rating_tiers": {"guilds": {"<guild id>": true}, "tiers": [{"name": "FFC Bronze",
   "min": 0}, …]}` (at most 10 tiers, unique names, mins ascending).
 - Database (idempotent, on start): tables `lfb_entries`, `rematches`, `achievements`, `rating_tier_optin`, `tier_roles`, `error_codes`.
+
+## Batch 17c (owner, 2026-12-12): mod and tournament tooling
+Pickers (autocomplete) instead of typed ids. Typing by hand still works everywhere; mod pickers suggest nothing to
+non-mods; autocomplete can't wait, so names come from the bot's caches (else the in-game name, else "player …1234").
+- `/match set-score|void match:`: matches of the last 14 days as "#123 · Alice vs Bob · Fri Dec 11, 8:15 PM ET · final
+  3–2" (void: only the ones that can still be voided). `/restore … ref:`: the pending R-codes with the typed name and
+  the candidate count (never the friend code); `/restore resolve|check profile:`: that R-code's candidates. The game
+  server is asked at most every 30 s.
+- `/tournament-admin set-result match:`: the running tournament's sets with both players (open ones first, then
+  decided ones for corrections); `/tournament-admin forfeit player:` is now a picker of the players still in (a
+  mention or a Discord id typed by hand works too); `/tournament bracket tournament:` shows an older tournament of
+  this server by name (default the newest). `/unlink friend_code:`: your own linked profiles.
+- Tournament dates (`signup_deadline`): presets "In 1 hour", "In 2 hours", "Tonight 8 PM ET" (until 7:30 PM),
+  "Tomorrow 8 PM ET", the coming Friday 8 PM, Saturday 2 PM / 8 PM, Sunday 2 PM ET. Free text: `2026-12-20 18:00`
+  (as before), `in 90 min`, `tonight 9:30pm`, `tomorrow 7pm`, `saturday 2pm`, `9pm` (a bare hour is PM), all Eastern.
+  The reply shows the time as a Discord timestamp (in the reader's own time zone) to confirm.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

@@ -1,0 +1,505 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Pickers instead of typed ids (batch 17c, owner-approved). Autocomplete for:
+//   - /match set-score|void match: recent matches as "#123 · Alice vs Bob · Fri Dec 11, 8:15 PM ET · final 3–2"
+//     (void: only the ones that can still be voided);
+//   - /restore ref: the pending R-codes with their candidate count; /restore resolve|check profile: that review's
+//     candidates;
+//   - /tournament-admin set-result match: the running tournament's sets with their players (open ones first);
+//     /tournament-admin forfeit player: its players still in; /tournament bracket and /tournament-admin export
+//     tournament: this server's tournaments by name;
+//   - /unlink friend_code: your own linked profiles;
+//   - tournament dates: presets (when.go).
+// Free typing still works everywhere (Discord sends what was typed when no suggestion is picked). Autocomplete
+// can't be deferred (3 s), so the game server gets 2 s and names come from caches only (quickName). Mod pickers
+// answer only mods (anyone else gets no suggestions); they show nothing a mod couldn't already list.
+
+const pickerTimeout = 2 * time.Second
+
+// pickerCache: the pending restore reviews for the R-code pickers (one request per 30 s, not per keystroke).
+var pickerCache struct {
+	mu        sync.Mutex
+	reviews   []RestoreReview
+	reviewsAt time.Time
+}
+
+var errNoSuchTournament = errors.New("no such tournament")
+
+// pickerMatchDays: how far back the /match pickers look (void works up to 7 days after a result).
+const pickerMatchDays = 14
+
+// focusedOption: the option being typed (inside a subcommand, if any), the subcommand name and its siblings.
+func focusedOption(d discordgo.ApplicationCommandInteractionData) (*discordgo.ApplicationCommandInteractionDataOption, string, []*discordgo.ApplicationCommandInteractionDataOption) {
+	sub, opts := "", d.Options
+	if len(opts) == 1 && (opts[0].Type == discordgo.ApplicationCommandOptionSubCommand || opts[0].Type == discordgo.ApplicationCommandOptionSubCommandGroup) {
+		sub, opts = opts[0].Name, opts[0].Options
+	}
+	for _, o := range opts {
+		if o.Focused {
+			return o, sub, opts
+		}
+	}
+	return nil, sub, opts
+}
+
+// optRaw: an option's value as typed (autocomplete sends partial text even for integer options).
+func optRaw(o *discordgo.ApplicationCommandInteractionDataOption) string {
+	if o == nil || o.Value == nil {
+		return ""
+	}
+	switch v := o.Value.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatInt(int64(v), 10)
+	}
+	return strings.TrimSpace(fmt.Sprint(o.Value))
+}
+
+// optNamedRaw: a sibling option's raw value by name.
+func optNamedRaw(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) string {
+	for _, o := range opts {
+		if o.Name == name {
+			return optRaw(o)
+		}
+	}
+	return ""
+}
+
+// choice builds an autocomplete choice with Discord's limits (name 1-100 characters).
+func choice(name string, value any) *discordgo.ApplicationCommandOptionChoice {
+	name = strings.TrimSpace(strings.ReplaceAll(name, "\n", " "))
+	if name == "" {
+		name = fmt.Sprint(value)
+	}
+	return &discordgo.ApplicationCommandOptionChoice{Name: truncRunes(name, 100), Value: value}
+}
+
+// respondChoices answers an autocomplete request (at most 25 choices).
+func (b *Bot) respondChoices(i *discordgo.InteractionCreate, choices []*discordgo.ApplicationCommandOptionChoice) {
+	if len(choices) > 25 {
+		choices = choices[:25]
+	}
+	if choices == nil {
+		choices = []*discordgo.ApplicationCommandOptionChoice{}
+	}
+	_ = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
+		Data: &discordgo.InteractionResponseData{Choices: choices},
+	})
+}
+
+// autocompletePickers answers every autocomplete request except /code's (bot.go).
+func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
+	f, sub, opts := focusedOption(d)
+	if f == nil {
+		b.respondChoices(i, nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), pickerTimeout)
+	defer cancel()
+	typed := optRaw(f)
+	var out []*discordgo.ApplicationCommandOptionChoice
+	switch d.Name + " " + sub + " " + f.Name {
+	case "match set-score match", "match void match":
+		if CanModerate(g, i.Member) {
+			out = b.matchChoices(ctx, g, typed, sub == "void")
+		}
+	case "restore resolve ref", "restore dismiss ref", "restore undo ref", "restore check ref":
+		if CanModerate(g, i.Member) {
+			out = b.restoreRefChoices(ctx, typed)
+		}
+	case "restore resolve profile", "restore check profile":
+		if CanModerate(g, i.Member) {
+			out = b.restoreProfileChoices(ctx, optNamedRaw(opts, "ref"), typed)
+		}
+	case "tournament-admin set-result match":
+		if CanRunTournament(g, i.Member) {
+			out = b.setChoices(ctx, g, typed)
+		}
+	case "tournament-admin forfeit player":
+		if CanRunTournament(g, i.Member) {
+			out = b.tPlayerChoices(ctx, g, typed)
+		}
+	case "tournament bracket tournament":
+		out = b.tournamentChoices(ctx, g, typed)
+	case "tournament-admin export tournament":
+		if CanRunTournament(g, i.Member) {
+			out = b.tournamentChoices(ctx, g, typed)
+		}
+	case "tournament-admin create signup_deadline", "tournament-admin create starts_at":
+		if CanRunTournament(g, i.Member) {
+			for _, c := range WhenChoices(typed, b.now(), b.zone()) {
+				out = append(out, choice(c[0], c[1]))
+			}
+		}
+	case "unlink  friend_code":
+		out = b.unlinkChoices(ctx, i.Member.User.ID, typed)
+	}
+	b.respondChoices(i, out)
+}
+
+// quickName: a member's name without asking Discord (autocomplete has no time for it): the display-name cache,
+// the gateway state, the cached in-game name, else "player …1234".
+func (b *Bot) quickName(guildID, id string) string {
+	if IsTombstone(id) {
+		return "(deleted player)"
+	}
+	b.namesMu.Lock()
+	e, ok := b.names[guildID+":"+id]
+	b.namesMu.Unlock()
+	if ok && e.name != "" {
+		return e.name
+	}
+	if b.s != nil && b.s.State != nil {
+		if m, err := b.s.State.Member(guildID, id); err == nil && m.User != nil {
+			switch {
+			case m.Nick != "":
+				return m.Nick
+			case m.User.GlobalName != "":
+				return m.User.GlobalName
+			case m.User.Username != "":
+				return m.User.Username
+			}
+		}
+	}
+	b.cacheMu.Lock()
+	ign := b.ignOf[id]
+	b.cacheMu.Unlock()
+	if ign != "" {
+		return ign
+	}
+	if len(id) > 4 {
+		return "player …" + id[len(id)-4:]
+	}
+	return "player " + id
+}
+
+// matchStateText: a short state for the /match picker.
+func matchStateText(m *Match) string {
+	switch m.Report.State {
+	case StatePending:
+		return "no score yet"
+	case StateWaiting:
+		return "one score in"
+	case StateDisputed:
+		return "disputed"
+	case StateExpired:
+		return "expired"
+	case StateVoid:
+		return "voided"
+	case StateFinal:
+		if sc, ok := ParseClaim(m.Report.Outcome); ok {
+			s := fmt.Sprintf("final %d–%d", sc.A, sc.B)
+			if sc.D > 0 {
+				s += fmt.Sprintf(" (%d D)", sc.D)
+			}
+			return s
+		}
+		return "final, didn't finish"
+	}
+	return m.Report.State
+}
+
+// MatchChoiceName: "#123 · Alice vs Bob · Fri Dec 11, 8:15 PM ET · final 3–2".
+func MatchChoiceName(m *Match, nameA, nameB string, loc *time.Location) string {
+	return fmt.Sprintf("#%d · %s vs %s · %s · %s", m.ID, nameA, nameB, whenShort(m.StartedAt, loc), matchStateText(m))
+}
+
+// canVoidNow: what /match void accepts (Report.Void without changing anything).
+func canVoidNow(m *Match, now time.Time) bool {
+	cp := m.Report
+	return cp.Void("x", now)
+}
+
+func (b *Bot) matchChoices(ctx context.Context, g *GuildConfig, typed string, voidOnly bool) []*discordgo.ApplicationCommandOptionChoice {
+	ms, err := b.store.RecentMatches(ctx, b.now().Add(-pickerMatchDays*24*time.Hour), 200)
+	if err != nil {
+		return nil
+	}
+	low := strings.ToLower(strings.TrimPrefix(typed, "#"))
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, m := range ms {
+		if voidOnly && !canVoidNow(m, b.now()) {
+			continue
+		}
+		if !voidOnly && (m.Report.State == StateVoid) {
+			continue
+		}
+		name := MatchChoiceName(m, b.quickName(g.GuildID, m.A), b.quickName(g.GuildID, m.B), b.zone())
+		if low != "" && !strings.HasPrefix(strconv.FormatInt(m.ID, 10), low) && !strings.Contains(strings.ToLower(name), low) {
+			continue
+		}
+		out = append(out, choice(name, m.ID))
+		if len(out) == 25 {
+			break
+		}
+	}
+	return out
+}
+
+// restoreReviewsCached: the pending reviews, at most 30 s old (every keystroke asks; the game server is asked again
+// after that).
+func (b *Bot) restoreReviewsCached(ctx context.Context) ([]RestoreReview, error) {
+	pickerCache.mu.Lock()
+	if pickerCache.reviews != nil && time.Since(pickerCache.reviewsAt) < 30*time.Second {
+		rs := pickerCache.reviews
+		pickerCache.mu.Unlock()
+		return rs, nil
+	}
+	pickerCache.mu.Unlock()
+	rs, err := b.api.RestoreReviews(ctx, restoreReviewsShown)
+	if err != nil {
+		return nil, err
+	}
+	pickerCache.mu.Lock()
+	pickerCache.reviews, pickerCache.reviewsAt = rs, time.Now()
+	pickerCache.mu.Unlock()
+	return rs, nil
+}
+
+// RestoreRefChoiceName: "R-12 · Nate · 3 candidates · filed Fri Dec 11, 8:15 PM ET" (no friend code).
+func RestoreRefChoiceName(r RestoreReview, loc *time.Location) string {
+	return fmt.Sprintf("%s · %s · %s · filed %s", r.Ref, strings.TrimSpace(r.InGameName), plural(len(r.Candidates), "candidate", "candidates"),
+		whenShort(r.CreatedAt, loc))
+}
+
+func (b *Bot) restoreRefChoices(ctx context.Context, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	rs, err := b.restoreReviewsCached(ctx)
+	if err != nil {
+		return nil
+	}
+	low := strings.ToLower(typed)
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, r := range rs {
+		name := RestoreRefChoiceName(r, b.zone())
+		if low != "" && !strings.Contains(strings.ToLower(name), low) {
+			continue
+		}
+		out = append(out, choice(name, r.Ref))
+	}
+	return out
+}
+
+// RestoreProfileChoiceName: "profile 123 · Nate · created Dec 1 · 2 battle sessions" (+ "has played: can't be picked").
+func RestoreProfileChoiceName(c RestoreCandidate, loc *time.Location) string {
+	parts := []string{fmt.Sprintf("profile %d", c.ThrowawayProfileID)}
+	if c.ProfileCreatedAt == nil {
+		parts = append(parts, "gone")
+	} else {
+		if c.InGameName != nil && strings.TrimSpace(*c.InGameName) != "" {
+			parts = append(parts, strings.TrimSpace(*c.InGameName))
+		}
+		parts = append(parts, "created "+c.ProfileCreatedAt.In(loc).Format("Jan 2"))
+	}
+	if c.BattleSessions > 0 {
+		parts = append(parts, plural(int(c.BattleSessions), "battle session", "battle sessions"))
+	}
+	if c.HasPlayed {
+		parts = append(parts, "has played: can't be picked")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (b *Bot) restoreProfileChoices(ctx context.Context, refRaw, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	ref, ok := ParseRestoreRef(refRaw)
+	if !ok {
+		return nil
+	}
+	rs, err := b.restoreReviewsCached(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, r := range rs {
+		if r.ID != ref {
+			continue
+		}
+		for _, c := range r.Candidates {
+			if typed != "" && !strings.HasPrefix(strconv.FormatUint(uint64(c.ThrowawayProfileID), 10), typed) {
+				continue
+			}
+			out = append(out, choice(RestoreProfileChoiceName(c, b.zone()), int64(c.ThrowawayProfileID)))
+		}
+	}
+	return out
+}
+
+// SetChoiceName: "#3 · Winners R1 · Alice vs Bob · open" / "… · done 2–1 (a correction)".
+func SetChoiceName(m *TMatch, nameA, nameB string) string {
+	state := "open"
+	if m.State == TMDone {
+		state = fmt.Sprintf("done %d–%d (a correction)", m.AWins, m.BWins)
+		if m.Forfeit {
+			state = "done by forfeit (a correction)"
+		}
+	}
+	return fmt.Sprintf("#%d · %s · %s vs %s · %s", m.Key+1, RoundLabel(m), nameA, nameB, state)
+}
+
+// pickableSets: the sets set-result can take, open ones first (then decided ones, newest first).
+func pickableSets(ms []*TMatch) []*TMatch {
+	var open, done []*TMatch
+	for _, m := range ms {
+		if m.State == TMWaiting || m.A == ByeID || m.B == ByeID || m.NotNeeded || m.A == "" || m.B == "" {
+			continue
+		}
+		if m.State == TMDone {
+			if m.DecidedBy == "bye" {
+				continue
+			}
+			done = append([]*TMatch{m}, done...)
+		} else {
+			open = append(open, m)
+		}
+	}
+	return append(open, done...)
+}
+
+func (b *Bot) setChoices(ctx context.Context, g *GuildConfig, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	if err != nil || t == nil || t.State != TStateRunning {
+		return nil
+	}
+	ms, err := b.store.TMatches(ctx, t.ID)
+	if err != nil {
+		return nil
+	}
+	low := strings.ToLower(strings.TrimPrefix(typed, "#"))
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, m := range pickableSets(ms) {
+		name := SetChoiceName(m, b.quickName(g.GuildID, m.A), b.quickName(g.GuildID, m.B))
+		if low != "" && !strings.HasPrefix(strconv.Itoa(m.Key+1), low) && !strings.Contains(strings.ToLower(name), low) {
+			continue
+		}
+		out = append(out, choice(name, int64(m.Key+1)))
+	}
+	return out
+}
+
+func (b *Bot) tPlayerChoices(ctx context.Context, g *GuildConfig, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	if err != nil || t == nil {
+		return nil
+	}
+	ps, err := b.store.Players(ctx, t.ID)
+	if err != nil {
+		return nil
+	}
+	low := strings.ToLower(typed)
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, p := range ps {
+		if p.Dropped || IsTombstone(p.ID) {
+			continue
+		}
+		name := b.quickName(g.GuildID, p.ID)
+		if p.Seed > 0 {
+			name += fmt.Sprintf(" · seed %d", p.Seed)
+		}
+		if low != "" && !strings.Contains(strings.ToLower(name), low) && !strings.HasPrefix(p.ID, low) {
+			continue
+		}
+		out = append(out, choice(name, p.ID))
+	}
+	return out
+}
+
+// TournamentChoiceName: "Winter Cup · finished · Dec 10".
+func TournamentChoiceName(t *Tournament, loc *time.Location) string {
+	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running",
+		TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
+	return fmt.Sprintf("%s · %s · %s", t.Name, state, t.CreatedAt.In(loc).Format("Jan 2, 2006"))
+}
+
+func (b *Bot) tournamentChoices(ctx context.Context, g *GuildConfig, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	ts_, err := b.store.GuildTournaments(ctx, g.GuildID, 50)
+	if err != nil {
+		return nil
+	}
+	low := strings.ToLower(typed)
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, t := range ts_ {
+		name := TournamentChoiceName(t, b.zone())
+		if low != "" && !strings.Contains(strings.ToLower(name), low) {
+			continue
+		}
+		out = append(out, choice(name, strconv.FormatInt(t.ID, 10)))
+	}
+	return out
+}
+
+func (b *Bot) unlinkChoices(ctx context.Context, user, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		return nil
+	}
+	low := strings.ToLower(strings.ReplaceAll(typed, " ", ""))
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, p := range ps {
+		if p.FriendCode == "" {
+			continue
+		}
+		name := fmtFC(p.FriendCode)
+		if n := strings.TrimSpace(p.Name); n != "" {
+			name = n + " · " + name
+		}
+		if low != "" && !strings.Contains(strings.ToLower(strings.ReplaceAll(name, " ", "")), low) {
+			continue
+		}
+		out = append(out, choice(name, p.FriendCode))
+	}
+	return out
+}
+
+// pickedTournament: the tournament a "tournament" option names (its id, as the picker sends it) in this server;
+// nil (no error) when the option is empty. A name typed by hand matches this server's newest tournament of that name.
+func (b *Bot) pickedTournament(ctx context.Context, g *GuildConfig, raw string) (*Tournament, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if t, err := b.store.Tournament(ctx, id); err == nil && t.GuildID == g.GuildID {
+			return t, nil
+		}
+	}
+	ts_, err := b.store.GuildTournaments(ctx, g.GuildID, 200)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range ts_ {
+		if strings.EqualFold(strings.TrimSpace(t.Name), raw) {
+			return t, nil
+		}
+	}
+	return nil, errNoSuchTournament
+}
+
+// optPlayerID: a player picked by the forfeit picker (a Discord id), typed as a mention, or a user option.
+func optPlayerID(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) string {
+	if id := optUserID(opts, name); id != "" {
+		return id
+	}
+	s := strings.TrimSpace(optString(opts, name))
+	s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "<@"), "!"), ">")
+	if s != "" && len(s) <= 20 && strings.Trim(s, "0123456789") == "" {
+		return s
+	}
+	return ""
+}
+
+// tournamentPickOption: "tournament" (a past or current tournament of this server; default the newest).
+var tournamentPickOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "tournament",
+	Description: "Which tournament (default: the newest here)", Autocomplete: true}

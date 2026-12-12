@@ -1,0 +1,263 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Batch 17c: mod and tournament tooling (pure parts and the parts that need no database).
+
+func nyLoc17(t *testing.T) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
+
+func TestParseWhen(t *testing.T) {
+	loc := nyLoc17(t)
+	now := time.Date(2026, 12, 12, 15, 7, 0, 0, loc) // a Saturday, 3:07 PM
+	for raw, want := range map[string]time.Time{
+		"2026-12-20 18:00":          time.Date(2026, 12, 20, 18, 0, 0, 0, loc),
+		"2026-12-20 18:00 ET":       time.Date(2026, 12, 20, 18, 0, 0, 0, loc),
+		"in 1 hour":                 time.Date(2026, 12, 12, 16, 7, 0, 0, loc),
+		"in 90 min":                 time.Date(2026, 12, 12, 16, 37, 0, 0, loc),
+		"in 2 days":                 time.Date(2026, 12, 14, 15, 7, 0, 0, loc),
+		"tonight":                   time.Date(2026, 12, 12, 20, 0, 0, 0, loc),
+		"Tonight 9:30pm":            time.Date(2026, 12, 12, 21, 30, 0, 0, loc),
+		"tomorrow":                  time.Date(2026, 12, 13, 20, 0, 0, 0, loc),
+		"tomorrow 7 pm":             time.Date(2026, 12, 13, 19, 0, 0, 0, loc),
+		"tomorrow at 11am":          time.Date(2026, 12, 13, 11, 0, 0, 0, loc),
+		"saturday 2pm":              time.Date(2026, 12, 19, 14, 0, 0, 0, loc), // today's 2 PM has passed: next week
+		"saturday 8 PM":             time.Date(2026, 12, 12, 20, 0, 0, 0, loc),
+		"next sunday 2 pm":          time.Date(2026, 12, 13, 14, 0, 0, 0, loc),
+		"fri 8":                     time.Date(2026, 12, 18, 20, 0, 0, 0, loc), // a bare hour is PM
+		"9:30pm":                    time.Date(2026, 12, 12, 21, 30, 0, 0, loc),
+		"10am":                      time.Date(2026, 12, 13, 10, 0, 0, 0, loc), // passed today: tomorrow
+		"12pm":                      time.Date(2026, 12, 13, 12, 0, 0, 0, loc),
+		"today 6 pm eastern":        time.Date(2026, 12, 12, 18, 0, 0, 0, loc),
+		"  TOMORROW   8:15 PM  ET ": time.Date(2026, 12, 13, 20, 15, 0, 0, loc),
+	} {
+		got, ok := ParseWhen(raw, now, loc)
+		if !ok || !got.Equal(want) {
+			t.Errorf("%q: %v %v, want %v", raw, got, ok, want)
+		}
+	}
+	for _, bad := range []string{"", "soon", "2026-13-01 10:00", "tonight 9am", "13pm", "tomorrow 25:00", "in many hours", "funday 2pm"} {
+		if _, ok := ParseWhen(bad, now, loc); ok {
+			t.Errorf("%q should not parse", bad)
+		}
+	}
+	// Across the DST change: "tomorrow 8 PM" is 8 PM local on both sides.
+	dst := time.Date(2026, 11, 1, 1, 30, 0, 0, loc)
+	if got, _ := ParseWhen("tomorrow", dst.Add(-24*time.Hour), loc); got.Hour() != 20 {
+		t.Fatal(got)
+	}
+}
+
+func TestWhenPresets(t *testing.T) {
+	loc := nyLoc17(t)
+	now := time.Date(2026, 12, 12, 15, 7, 0, 0, loc) // Saturday 3:07 PM
+	ps := WhenPresets(now, loc)
+	var labels []string
+	seen := map[int64]bool{}
+	for _, p := range ps {
+		labels = append(labels, p.Label)
+		if !p.At.After(now) || seen[p.At.Unix()] {
+			t.Fatalf("%s at %v", p.Label, p.At)
+		}
+		seen[p.At.Unix()] = true
+		// Every preset reads back from its canonical value.
+		if back, ok := ParseWhen(p.At.In(loc).Format(whenLayout), now, loc); !ok || !back.Equal(p.At) {
+			t.Fatal(p.Label, back)
+		}
+	}
+	if got := strings.Join(labels, ","); got != "In 1 hour,In 2 hours,Tonight 8 PM ET,Tomorrow 8 PM ET,Friday 8 PM ET,Saturday 2 PM ET,Sunday 2 PM ET" {
+		t.Fatal(got) // Saturday 8 PM is tonight: not twice; Sunday 2 PM is not tomorrow 8 PM, so both stay
+	}
+	if ps[0].At != time.Date(2026, 12, 12, 16, 10, 0, 0, loc) {
+		t.Fatal(ps[0].At) // rounded up to 5 minutes
+	}
+	if ps[5].At.Day() != 19 {
+		t.Fatal(ps[5].At) // today's 2 PM has passed: next Saturday
+	}
+	// Late evening: no "tonight".
+	late := WhenPresets(time.Date(2026, 12, 12, 19, 45, 0, 0, loc), loc)
+	for _, p := range late {
+		if p.Label == "Tonight 8 PM ET" {
+			t.Fatal("tonight offered at 7:45 PM")
+		}
+	}
+	cs := WhenChoices("sat", now, loc) // "sat" alone reads as Saturday 8 PM (tonight), then the matching preset
+	if len(cs) != 2 || cs[0][1] != "2026-12-12 20:00" || !strings.HasPrefix(cs[1][0], "Saturday 2 PM ET · Sat Dec 19, 2:00 PM ET") || cs[1][1] != "2026-12-19 14:00" {
+		t.Fatal(cs)
+	}
+	cs = WhenChoices("tomorrow 6pm", now, loc)
+	if cs[0][1] != "2026-12-13 18:00" || !strings.Contains(cs[0][0], "→ Sun Dec 13, 6:00 PM ET") || len(cs) != 1+len(ps) {
+		t.Fatal(cs)
+	}
+	if !strings.HasPrefix(WhenConfirm(now), "<t:") || !strings.Contains(WhenConfirm(now), ":R>") {
+		t.Fatal(WhenConfirm(now))
+	}
+}
+
+func autocomplete(guild string, m *discordgo.Member, name string, opts ...*discordgo.ApplicationCommandInteractionDataOption) *discordgo.InteractionCreate {
+	i := slash(guild, m, name, opts...)
+	i.Type = discordgo.InteractionApplicationCommandAutocomplete
+	return i
+}
+
+// typedInt: an integer option while it is being typed (Discord sends the partial text as a string).
+func typedInt(name, v string) *discordgo.ApplicationCommandInteractionDataOption {
+	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionInteger, Value: v}
+}
+
+func focused(o *discordgo.ApplicationCommandInteractionDataOption) *discordgo.ApplicationCommandInteractionDataOption {
+	o.Focused = true
+	return o
+}
+
+// choicesOf: the autocomplete answer's choices (name -> value).
+func choicesOf(t *testing.T, calls []discordCall) [][2]string {
+	t.Helper()
+	if len(calls) != 1 {
+		t.Fatal(sentText(calls))
+	}
+	var resp struct {
+		Type discordgo.InteractionResponseType `json:"type"`
+		Data struct {
+			Choices []struct {
+				Name  string `json:"name"`
+				Value any    `json:"value"`
+			} `json:"choices"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].Body), &resp); err != nil || resp.Type != discordgo.InteractionApplicationCommandAutocompleteResult {
+		t.Fatal(calls[0].Body, err)
+	}
+	var out [][2]string
+	for _, c := range resp.Data.Choices {
+		out = append(out, [2]string{c.Name, strings.TrimSuffix(strings.TrimSuffix(jsonString(c.Value), "\""), "\"")})
+	}
+	return out
+}
+
+func jsonString(v any) string {
+	b, _ := json.Marshal(v)
+	return strings.Trim(string(b), `"`)
+}
+
+func TestPickersRestoreAndUnlink(t *testing.T) {
+	b, fd, fs := restoreTestBot(t)
+	pickerCache.mu.Lock()
+	pickerCache.reviews = nil
+	pickerCache.mu.Unlock()
+	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, `{"reviews":[{"ref":"R-12","id":12,"ingame_name":"Nate","friend_code":"123456789012",
+		"created_at":"2026-12-11T20:00:00Z","candidates":[{"throwaway_profile_id":900001,"ingame_name":"NATE","profile_created_at":"2026-12-01T10:00:00Z"},
+		{"throwaway_profile_id":900002,"has_played":true,"battle_sessions":2,"profile_created_at":"2026-12-02T10:00:00Z"}]},
+		{"ref":"R-13","id":13,"ingame_name":"Zed","friend_code":"111122223333","created_at":"2026-12-11T21:00:00Z","candidates":[]}]}`)
+	mod := member(testMod, testModRole)
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "")))))
+	cs := choicesOf(t, fd.take())
+	if len(cs) != 2 || cs[0][1] != "R-12" || !strings.Contains(cs[0][0], "R-12 · Nate · 2 candidates · filed") {
+		t.Fatal(cs)
+	}
+	for _, c := range cs {
+		if strings.Contains(c[0], "1234") || strings.Contains(c[0], "5678") {
+			t.Fatal("friend code in a picker:", c)
+		}
+	}
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "zed")))))
+	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "R-13" {
+		t.Fatal(cs)
+	}
+	// Candidates of the R-code already typed; one game-server request for all of the above (cached 30 s).
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"), focused(typedInt("profile", "")))))
+	cs = choicesOf(t, fd.take())
+	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "profile 900001 · NATE · created Dec 1") ||
+		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battle sessions") {
+		t.Fatal(cs)
+	}
+	if r := fs.take(); len(r) != 1 {
+		t.Fatal(r)
+	}
+	// Not a mod, or an offshoot mod: no suggestions, and the game server isn't asked.
+	for _, who := range []*discordgo.InteractionCreate{
+		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
+		autocomplete(testOff, member("1", testModRole), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
+		autocomplete(testMain, member("1"), "match", subOpt("void", focused(typedInt("match", "")))),
+		autocomplete(testMain, member("1"), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))),
+	} {
+		b.onInteraction(b.s, who)
+		if cs := choicesOf(t, fd.take()); len(cs) != 0 {
+			t.Fatal(cs)
+		}
+	}
+	// /unlink: your own profiles, the friend code as the value.
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Nate","friend_code":"123456789012"},
+		{"profile_id":6,"discord_id":"111","name":"Alt","friend_code":"210987654321"}]}`)
+	b.onInteraction(b.s, autocomplete(testMain, member("111"), "unlink", focused(strOpt("friend_code", "alt"))))
+	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "210987654321" || cs[0][0] != "Alt · 210987 654321" {
+		t.Fatal(cs)
+	}
+	if r := fs.take(); len(r) != 1 || !strings.Contains(r[0], "discord_id=111") && !strings.Contains(r[0], "profiles") {
+		t.Fatal(r)
+	}
+	// Tournament dates: presets for this server's mods.
+	b.onInteraction(b.s, autocomplete(testOff, member("1", testModRole), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))))
+	if cs := choicesOf(t, fd.take()); len(cs) < 5 || !strings.HasPrefix(cs[0][0], "In 1 hour · ") || len(cs[0][1]) != len(whenLayout) {
+		t.Fatal(cs)
+	}
+}
+
+func TestPickerTexts(t *testing.T) {
+	loc := nyLoc17(t)
+	at := time.Date(2026, 12, 11, 20, 15, 0, 0, loc)
+	m := &Match{ID: 123, A: "1", B: "2", StartedAt: at, Report: Report{State: StateFinal, Outcome: Score{3, 2, 1}.Claim()}}
+	if got := MatchChoiceName(m, "Alice", "Bob", loc); got != "#123 · Alice vs Bob · Fri Dec 11, 8:15 PM ET · final 3–2 (1 D)" {
+		t.Fatal(got)
+	}
+	now := at.Add(time.Hour)
+	m.Report.FinalAt = at
+	if !canVoidNow(m, now) || canVoidNow(m, at.Add(8*24*time.Hour)) || m.Report.State != StateFinal {
+		t.Fatal("void check changed the match or is wrong")
+	}
+	ms := []*TMatch{
+		{Key: 0, Bracket: BracketWinners, Round: 1, A: "1", B: "2", State: TMDone, AWins: 2, BWins: 1, Winner: "1", DecidedBy: "play"},
+		{Key: 1, Bracket: BracketWinners, Round: 1, A: "3", B: ByeID, State: TMDone, Winner: "3", DecidedBy: "bye"},
+		{Key: 2, Bracket: BracketWinners, Round: 2, A: "1", B: "3", State: TMPlayable},
+		{Key: 3, Bracket: BracketLosers, Round: 1, A: "2", B: "", State: TMWaiting},
+	}
+	ps := pickableSets(ms)
+	if len(ps) != 2 || ps[0].Key != 2 || ps[1].Key != 0 {
+		t.Fatal(ps)
+	}
+	if got := SetChoiceName(ps[1], "Alice", "Bob"); got != "#1 · Winners R1 · Alice vs Bob · done 2–1 (a correction)" {
+		t.Fatal(got)
+	}
+	if got := SetChoiceName(ps[0], "Alice", "Cat"); got != "#3 · Winners R2 · Alice vs Cat · open" {
+		t.Fatal(got)
+	}
+	for in, want := range map[string]string{"123": "123", "<@123>": "123", "<@!123>": "123", "Bob": "", "": ""} {
+		if got := optPlayerID([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("player", in)}, "player"); got != want {
+			t.Fatal(in, got)
+		}
+	}
+	if got := optPlayerID([]*discordgo.ApplicationCommandInteractionDataOption{userOpt("player", "77")}, "player"); got != "77" {
+		t.Fatal(got)
+	}
+	long := choice(strings.Repeat("é", 150), 1)
+	if len([]rune(long.Name)) != 100 {
+		t.Fatal(len([]rune(long.Name)))
+	}
+	b := &Bot{names: map[string]nameEntry{"g:5": {name: "Cached"}}, ignOf: map[string]string{"6": "IGN"}}
+	if b.quickName("g", "5") != "Cached" || b.quickName("g", "6") != "IGN" || b.quickName("g", "123456789") != "player …6789" {
+		t.Fatal(b.quickName("g", "5"), b.quickName("g", "6"), b.quickName("g", "123456789"))
+	}
+}

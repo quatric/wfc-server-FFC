@@ -395,6 +395,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**For mods**",
 			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats|error-edit|error-list`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
 			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel`.",
+			"Match numbers, R-codes, profiles, sets, players and dates have pickers: start typing and choose from the list.",
 			"Server admins (Manage Server): `/setup` for channels, the mod role, the rules post, `panel` (the pinned Get started panel, main server) and `leaderboard_live` (a self-updating board). Every mod action goes to the mod log."}, "\n")
 	}
 	return ""
@@ -1043,7 +1044,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-score", Description: "Correct (or decide) a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
@@ -1051,7 +1052,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "void", Description: "Void a match (within 7 days of its result)",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
 			}},
 	},
 }

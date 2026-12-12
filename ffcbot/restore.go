@@ -42,9 +42,9 @@ var restoreCommand = &discordgo.ApplicationCommand{
 
 var (
 	restoreRefOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "ref",
-		Description: "The player's R-code, e.g. R-12", Required: true}
+		Description: "The player's R-code, e.g. R-12 (pick from the list)", Required: true, Autocomplete: true}
 	restoreProfileOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile",
-		Description: "The candidate's profile id (from /restore list)", Required: true, MinValue: ptrF(1)}
+		Description: "The candidate's profile (pick from the list, or type its id)", Required: true, MinValue: ptrF(1), Autocomplete: true}
 )
 
 // cmdRestore: /restore <sub>.
