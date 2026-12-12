@@ -366,6 +366,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Only battles of 2+ minutes against linked players show up.",
 			"Modded ROM: the score is filled in for you; press **Dispute** within 24 hours if it's wrong.",
 			"`/reports` lists the matches waiting for your score.",
+			"After a match, either player can press **🔁 Rematch?** on its post to ask for another.",
 			"Looking for someone to battle? Press **I want to battle** on the looking-for-battle board: your friend code is listed for 30 minutes."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating and levels**",

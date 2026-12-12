@@ -422,6 +422,11 @@ No DMs; nothing reads chat.
   bot renames at most once every 10 minutes and only when the number changed (nothing while the game server doesn't
   answer). Needs Manage Channels on that channel. Meta keys: `status_name_channel:<guild>`, `status_name_last:<guild>`,
   `status_name_at:<guild>`.
+- **Rematch?** (`rematch.go`): a finished battle post (final, any result, for 24 h after the match ended) gets a
+  **🔁 Rematch?** button. Only the two players can press it (others get a private "only the two players"). It posts
+  "🔁 @A wants a rematch with @B!" in that post's channel: in the main server it pings only the other player (never
+  the one who pressed); in an offshoot copy it pings nobody. One per post (table `rematches`): that post's button
+  then goes; the other server's copy keeps its own.
 - Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
   "pings": {"<guild id>": true|false}}`.
 - Database (idempotent, on start): table `lfb_entries`.

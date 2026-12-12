@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS lfb_entries (
 	since timestamptz NOT NULL,
 	expires_at timestamptz NOT NULL
 );
+-- Rematch? presses, one per battle post (rematch.go).
+CREATE TABLE IF NOT EXISTS rematches (
+	match_id bigint NOT NULL, guild_id text NOT NULL, by_discord text NOT NULL, at timestamptz NOT NULL,
+	PRIMARY KEY (match_id, guild_id)
+);
 `
 
 // memberRewriteHooks run inside RewriteMember's transaction (/forget-me: forget=true, to is a tombstone; /mod
@@ -28,6 +33,11 @@ var memberRewriteHooks = []func(ctx context.Context, tx pgx.Tx, from, to string,
 	// Looking-for-battle entries are short-lived: dropped either way (the new account presses the button again).
 	func(ctx context.Context, tx pgx.Tx, from, _ string, _ bool) error {
 		_, err := tx.Exec(ctx, `DELETE FROM lfb_entries WHERE discord_id = $1`, from)
+		return err
+	},
+	// Who pressed Rematch?: follows the account (a tombstone after /forget-me).
+	func(ctx context.Context, tx pgx.Tx, from, to string, _ bool) error {
+		_, err := tx.Exec(ctx, `UPDATE rematches SET by_discord = $2 WHERE by_discord = $1`, from, to)
 		return err
 	},
 }
@@ -102,4 +112,21 @@ func (s *Store) LFBEntries(ctx context.Context, now time.Time) ([]LFBEntry, erro
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// RematchUsed: Rematch? was pressed on match id's post in guild.
+func (s *Store) RematchUsed(ctx context.Context, id int64, guild string) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM rematches WHERE match_id = $1 AND guild_id = $2`, id, guild).Scan(&n)
+	return n > 0, err
+}
+
+// AddRematch records a press; ok=false when that post already had one.
+func (s *Store) AddRematch(ctx context.Context, id int64, guild, by string, at time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO rematches (match_id, guild_id, by_discord, at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (match_id, guild_id) DO NOTHING`, id, guild, by, at)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }

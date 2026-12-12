@@ -59,7 +59,7 @@ func bot17b(t *testing.T) (*Bot, *routeDiscord17b, *fakeServer, *Store) {
 }
 
 // tables17b: every batch 17b table (wiped before each test).
-var tables17b = []string{"lfb_entries"}
+var tables17b = []string{"lfb_entries", "rematches"}
 
 func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}
@@ -302,5 +302,77 @@ func TestStatusAdditionsPostgres(t *testing.T) {
 	b.statusRename(8, true)
 	if r := renames(); len(r) != 1 || !strings.Contains(r[0], "7 online") {
 		t.Fatal(r)
+	}
+}
+
+// ---------------------------------------------------------------- rematch
+
+func TestRematchPostgres(t *testing.T) {
+	b, rd, _, s := bot17b(t)
+	ctx := context.Background()
+	now := time.Now()
+	m := &Match{ID: 41, A: "111", B: "222", APID: 5, BPID: 6, StartedAt: now.Add(-time.Hour), EndedAt: now.Add(-50 * time.Minute), DurationS: 600}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	_, _ = s.InsertMatch(ctx, m)
+	m.Report.Answer(ClaimA, sc(2, 1, 0), now.Add(-40*time.Minute))
+	m.Report.Answer(ClaimB, sc(2, 1, 0), now.Add(-30*time.Minute))
+	if m.Report.State != StateFinal {
+		t.Fatal(m.Report.State)
+	}
+	_ = s.SaveReport(ctx, m)
+	_ = s.AddPost(ctx, Post{MatchID: 41, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "pm"})
+	_ = s.AddPost(ctx, Post{MatchID: 41, GuildID: testOff, Kind: "battle", ChannelID: "offb", MessageID: "po"})
+	b.render(ctx, m)
+	calls := rd.take()
+	for _, p := range []string{"/channels/battles/messages/pm", "/channels/offb/messages/po"} {
+		if c := callsTo(calls, "PATCH", p); len(c) != 1 || !strings.Contains(c[0].Body, "rematch:41") {
+			t.Fatal(sentText(calls))
+		}
+	}
+	// Someone else can't press it.
+	b.onInteraction(b.s, button(testMain, member("333"), "rematch:41"))
+	if out := sentText(rd.take()); !strings.Contains(out, "Only the two players") || strings.Contains(out, "wants a rematch") {
+		t.Fatal(out)
+	}
+	// A presses in the main server: B is pinged, A isn't; the main post loses the button, the offshoot copy keeps it.
+	b.onInteraction(b.s, button(testMain, member("111"), "rematch:41"))
+	calls = rd.take()
+	noDMs(t, calls)
+	post := callsTo(calls, "POST", "/channels/public/messages")
+	if len(post) != 1 || !strings.Contains(post[0].Body, "wants a rematch with") {
+		t.Fatal(sentText(calls))
+	}
+	if _, users, roles, ok := allowed(t, post[0].Body); !ok || len(users) != 1 || users[0] != "222" || len(roles) != 0 {
+		t.Fatal(post[0].Body)
+	}
+	if c := callsTo(calls, "PATCH", "/channels/battles/messages/pm"); len(c) != 1 || strings.Contains(c[0].Body, "rematch:41") {
+		t.Fatal(sentText(calls))
+	}
+	if c := callsTo(calls, "PATCH", "/channels/offb/messages/po"); len(c) != 1 || !strings.Contains(c[0].Body, "rematch:41") {
+		t.Fatal(sentText(calls))
+	}
+	// One per post.
+	b.onInteraction(b.s, button(testMain, member("222"), "rematch:41"))
+	if out := sentText(rd.take()); !strings.Contains(out, "already asked") {
+		t.Fatal(out)
+	}
+	// In the offshoot copy: posted, nobody pinged.
+	off := button(testOff, member("222"), "rematch:41")
+	off.ChannelID = "offb"
+	b.onInteraction(b.s, off)
+	calls = rd.take()
+	post = callsTo(calls, "POST", "/channels/offb/messages")
+	if len(post) != 1 {
+		t.Fatal(sentText(calls))
+	}
+	if parse, users, roles, ok := allowed(t, post[0].Body); !ok || len(parse)+len(users)+len(roles) != 0 {
+		t.Fatal("offshoot rematch pings", post[0].Body)
+	}
+	// Too old.
+	b.now = func() time.Time { return now.Add(RematchFor) }
+	_, _ = s.pool.Exec(ctx, `DELETE FROM rematches`)
+	b.onInteraction(b.s, button(testMain, member("111"), "rematch:41"))
+	if out := sentText(rd.take()); !strings.Contains(out, "too old") {
+		t.Fatal(out)
 	}
 }

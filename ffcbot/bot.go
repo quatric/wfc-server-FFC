@@ -650,6 +650,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 		var comps []discordgo.MessageComponent
 		if p.Kind == "battle" {
 			text, comps = BattleText(m), BattleButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
+			comps = b.withRematch(ctx, m, p.GuildID, comps) // batch 17b: rematch.go
 			if label != "" {
 				text = label + "\n" + text
 			}
@@ -785,7 +786,8 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 			mainPosted = mainPosted || g.Main
 			continue
 		}
-		msg, err := b.sendTo(g.BattleChannel, text, BattleButtons(m, b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B)), tg.Mentions)
+		comps := b.withRematch(ctx, m, g.GuildID, BattleButtons(m, b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B))) // batch 17b
+		msg, err := b.sendTo(g.BattleChannel, text, comps, tg.Mentions)
 		if err != nil {
 			log.Printf("post match %d in %s: %v", m.ID, g.GuildID, err)
 			continue

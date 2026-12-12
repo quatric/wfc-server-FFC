@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -49,8 +50,12 @@ func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID
-		if len(id) > len(lfbPrefix) && id[:len(lfbPrefix)] == lfbPrefix {
+		switch {
+		case strings.HasPrefix(id, lfbPrefix):
 			b.onLFBButton(i, g, id)
+			return true
+		case strings.HasPrefix(id, rematchPrefix):
+			b.onRematchButton(i, g, id)
 			return true
 		}
 	}
