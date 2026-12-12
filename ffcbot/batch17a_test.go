@@ -191,3 +191,48 @@ func TestLinkedRole(t *testing.T) {
 		t.Fatal(errs)
 	}
 }
+
+// selectMenu: a select menu choice from member m.
+func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bool, values ...string) *discordgo.InteractionCreate {
+	i := &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i5", AppID: "app", Token: "tok5", Type: discordgo.InteractionMessageComponent,
+		GuildID: guild, ChannelID: "public", Member: m, Data: discordgo.MessageComponentInteractionData{CustomID: customID,
+			ComponentType: discordgo.SelectMenuComponent, Values: values}}}
+	if ephemeral {
+		i.Message = &discordgo.Message{Flags: discordgo.MessageFlagsEphemeral}
+	}
+	return i
+}
+
+// Item 11: /help is one card with three numbered steps and a topic select; topics answer privately (the same card
+// turns); the mods topic is offered to and answered for mods only.
+func TestHelpCard(t *testing.T) {
+	idx := HelpIndex(false)
+	for _, step := range []string{"**1. Link**", "**2. Connect**", "**3. Battle**"} {
+		if !strings.Contains(idx, step) {
+			t.Fatal(idx)
+		}
+	}
+	b, fd, _ := b17Bot(t)
+	b.onInteraction(b.s, slash(testMain, member("1"), "help"))
+	out := sentText(fd.take())
+	if !strings.Contains(out, helpSelectID) || strings.Contains(out, `"value":"mods"`) || !strings.Contains(out, `"flags":64`) ||
+		!strings.Contains(out, `"value":"battles"`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help"))
+	if out := sentText(fd.take()); !strings.Contains(out, `"value":"mods"`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpConnection))
+	if out := sentText(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Connection help") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpMods))
+	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "**1. Link**") {
+		t.Fatal("mods topic for a member:", out)
+	}
+	b.onInteraction(b.s, selectMenu(testMain, member("2", testModRole), helpSelectID, true, HelpMods))
+	if out := sentText(fd.take()); !strings.Contains(out, "/mod unlink-player") {
+		t.Fatal(out)
+	}
+}

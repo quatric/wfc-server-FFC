@@ -20,6 +20,8 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 	switch kind {
 	case "fc":
 		b.onFCButton(i, g, rest)
+	case "help":
+		b.onHelpSelect(i, g)
 	}
 }
 

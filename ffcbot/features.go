@@ -330,21 +330,20 @@ var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How 
 			{Name: "Rating and levels", Value: HelpRating}, {Name: "Tournaments", Value: HelpTournaments},
 			{Name: "Connection help", Value: HelpConnection}, {Name: "Your data", Value: HelpData}, {Name: "For mods", Value: HelpMods}}}}}
 
-// HelpIndex: the short /help answer (mods = add the mods line).
+// HelpIndex: the short /help answer (batch 17a, owner): one card with the three steps (link, connect, battle); the
+// topics are in a select under it (help_card.go). mods = mention the mods topic.
 func HelpIndex(mods bool) string {
 	lines := []string{
-		"**FFC BOT help** · `/help topic:` for details",
-		"• **Linking your game**: `/link`, `/code`",
-		"• **Battles and reports**: report your scores",
-		"• **Rating and levels**",
-		"• **Tournaments**",
-		"• **Connection help**: error codes, DNS",
-		"• **Your data**: profile, settings, delete",
+		"**FFC BOT: start here**",
+		"**1. Link** your game: `/link` with your friend code, then add the code it gives you to your friend roster in the game.",
+		"**2. Connect**: go online from the game's Wi-Fi menu. Stuck? `/error code:<number>` or `/dns`.",
+		"**3. Battle** a linked friend for 2+ minutes. A post appears: press **Report score** and pick who won.",
+		"Pick a topic below for more.",
 	}
 	if mods {
-		lines = append(lines, "• **For mods**")
+		lines = append(lines, "Mods: pick **For mods** below.")
 	}
-	return strings.Join(append(lines, "**Start:** `/link <your friend code>`, battle a linked friend online, then press **Report score** on the post."), "\n")
+	return strings.Join(lines, "\n")
 }
 
 // HelpTopic: one section ("" for an unknown topic).
@@ -406,20 +405,7 @@ func HelpText(g *GuildConfig) string {
 }
 
 func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
-	mods := IsMod(g, i.Member) || CanSetup(i.Member)
-	text := HelpIndex(mods)
-	if topic != "" {
-		text = HelpTopic(g, topic)
-		if text == "" || (topic == HelpMods && !mods) {
-			text = HelpIndex(mods)
-		}
-	}
-	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
-			Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(text, 4000)}}},
-	})
-	if err != nil {
+	if err := b.respondPrivate(i, b.helpCard(g, i.Member, topic)); err != nil { // batch 17a: help_card.go
 		log.Printf("help: %v", err)
 	}
 }
