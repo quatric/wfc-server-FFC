@@ -53,6 +53,7 @@ type Bot struct {
 
 	cool cooldowns // batch 16: per-user cooldowns on public answers (cooldown.go)
 	ux   uxState   // batch 17a: player UX (ux.go)
+	b17  social17b // batch 17b: social features (hooks17b.go)
 }
 
 type nameEntry struct {
@@ -280,6 +281,9 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			log.Printf("panic in interaction: %v", r)
 		}
 	}()
+	if b.route17b(i, g) { // batch 17b: hooks17b.go
+		return
+	}
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
 		d := i.ApplicationCommandData()
@@ -714,6 +718,9 @@ func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	m := NewMatch(sb)
 	if _, err := b.store.InsertMatch(ctx, m); err != nil {
 		return err
+	}
+	if m.SkipReason != "short" {
+		b.lfbBattle(ctx, m.A, m.B, m.EndedAt) // batch 17b: they played; off the looking-for-battle board (lfb.go)
 	}
 	if m.Report.State == StateSkipped {
 		return nil
@@ -1341,6 +1348,7 @@ func (b *Bot) tick() {
 	rcancel()
 	b.weekly()
 	b.integrityWeekly() // batch 14: integrity.go
+	b.tick17b()         // batch 17b: hooks17b.go
 	b.seasonRollover()
 	sctx, scancel := b.ctx()
 	b.seasonEndPosts(sctx) // batch 16: retries of failed season-end posts

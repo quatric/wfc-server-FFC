@@ -146,6 +146,7 @@ func (b *Bot) statusTick() {
 	if err != nil {
 		log.Printf("status: %v", err)
 	}
+	b.status17b(st, err) // batch 17b: hooks17b.go
 	b.status.mu.Lock()
 	defer b.status.mu.Unlock()
 	if p := PresenceText(st, err); p != b.status.presence {

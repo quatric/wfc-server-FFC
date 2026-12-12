@@ -119,7 +119,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -402,6 +402,11 @@ func (s *Store) RewriteMember(ctx context.Context, from, to string, forget bool)
 			if _, err := tx.Exec(ctx, q, from); err != nil {
 				return err
 			}
+		}
+	}
+	for _, f := range memberRewriteHooks { // batch 17b tables (store_batch17b.go)
+		if err := f(ctx, tx, from, to, forget); err != nil {
+			return err
 		}
 	}
 	return tx.Commit(ctx)

@@ -259,9 +259,10 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
 	cur := *b.guild(g.GuildID)
 	text := SetupText(cur) + SetupWarnings(cur)
-	text += b.statusSetupLine(g) // batch 14: status.go
-	text += b.panelSetupLine(g)  // batch 17a: panel.go
-	text += b.liveSetupLine(g)   // batch 17a: livelb.go
+	text += b.statusSetupLine(g)   // batch 14: status.go
+	text += b.panelSetupLine(g)    // batch 17a: panel.go
+	text += b.liveSetupLine(g)     // batch 17a: livelb.go
+	text += b.setup17b(i, g, opts) // batch 17b: hooks17b.go
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}

@@ -365,7 +365,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Only one of you reports: it counts after 24 hours (48 hours when the other player isn't in the main server). Nobody reports within 7 days: it doesn't count.",
 			"Only battles of 2+ minutes against linked players show up.",
 			"Modded ROM: the score is filled in for you; press **Dispute** within 24 hours if it's wrong.",
-			"`/reports` lists the matches waiting for your score."}, "\n")
+			"`/reports` lists the matches waiting for your score.",
+			"Looking for someone to battle? Press **I want to battle** on the looking-for-battle board: your friend code is listed for 30 minutes."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating and levels**",
 			"**Rating** (Elo): one per Discord account, starting at 1000. Each match changes it once: whoever won more battles wins the match (equal = a draw).",

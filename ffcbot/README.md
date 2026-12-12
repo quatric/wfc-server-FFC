@@ -399,6 +399,26 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
 - Config keys (all optional): `level_names` (top level), `linked_role` (per guild). `/setup` options: `panel`,
   `leaderboard_live`. New loop: `uxTick` every minute (main.go). Custom ids of every new button, select and form start
   with `ux:` (ux.go).
+## Batch 17b: social features, matchmaking and engagement (owner-approved, 2026-12-12)
+New code in its own files (`hooks17b.go` and the files it names); shared files only carry one-line calls into it.
+No DMs; nothing reads chat.
+- **Looking for battle** (`lfb.go`): `/setup lfb_channel:#x` (Manage Server, any approved server) posts one message there,
+  pinned when the bot may, with **I want to battle**, **Stop looking** and (where the server pings) **🔔 Battle pings**.
+  It lists everyone looking right now (one list for all servers, names as text in that server's form): name, the friend
+  code of the linked profile they chose (a menu when they linked several), "waiting since" as a Discord relative time,
+  and "N online" from the status poll. An entry lasts 30 minutes, or ends at **Stop looking** or when a battle of that
+  player is recorded (not a connect-and-drop under 2 minutes). A player needs a linked profile; banned players can't
+  be listed. The message is edited in place, at most once per 3 s and only when its text changes; a deleted board is
+  posted again. Pings: an opt-in role (`lfb.ping_role`, default "Battle pings"; an existing role with that name is
+  used, else it is created, not mentionable by members); members toggle it with the 🔔 button. When someone STARTS
+  looking (not a refresh of their entry), the board's channel gets one short message pinging only that role, at most
+  once per 15 minutes per server, only in servers that ping (`lfb.pings`, per server id; default on in the main server,
+  off in offshoots) and only while the role exists. For that ping the bot needs **Mention All Roles** in that channel
+  (a channel permission is enough), because the role is not mentionable. Edits never ping.
+  Meta keys: `lfb_channel:<guild>`, `lfb_msg:<guild>`, `lfb_role:<guild>`, `lfb_ping_last:<guild>`.
+- Config (optional, top level; read at start, a change needs a restart): `"lfb": {"ping_role": "Battle pings",
+  "pings": {"<guild id>": true|false}}`.
+- Database (idempotent, on start): table `lfb_entries`.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

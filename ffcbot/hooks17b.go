@@ -1,0 +1,79 @@
+package main
+
+import (
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Batch 17b (owner-approved social features: matchmaking and engagement). Everything lives in its own files; the
+// shared files only carry one-line calls into this one, so the parallel batches touch as little of the same code as
+// possible:
+//   - bot.go onInteraction: `if b.route17b(i, g) { return }` (buttons, menus, forms and commands added here),
+//   - bot.go tick: b.tick17b(); guilds.go cmdSetup: b.setup17b(...); status.go statusTick: b.status17b(...),
+//   - store.go: schema17b in OpenStore, memberRewriteHooks in RewriteMember.
+// New slash-command options and commands are added to the command list by init() below, so bot.go's list is
+// unchanged. No DMs anywhere: buttons answer privately (ephemeral) or post in the channel the board lives in.
+
+// social17b: the batch 17b state on the Bot (one field, Bot.b17).
+type social17b struct {
+	mu        sync.Mutex
+	online    int  // the status poll's "online" count
+	onlineOK  bool // false until the first answer, or while the game server doesn't answer
+	timer     *time.Timer
+	shown     map[string]string // guild -> last board text + buttons sent (edits only on change)
+	started   bool              // the first tick refreshed the boards
+	sync      bool              // tests: refresh the board at once instead of after lfbDebounce
+	refreshMu sync.Mutex        // one board refresh at a time
+	pingMu    sync.Mutex        // the 15-minute ping limit is checked and set one server at a time
+}
+
+// setupOptions17b: the /setup options this batch adds.
+var setupOptions17b = []*discordgo.ApplicationCommandOption{
+	{Type: discordgo.ApplicationCommandOptionChannel, Name: "lfb_channel", Description: "The \"Looking for battle\" board (one pinned message with buttons)",
+		ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+}
+
+func init() {
+	for _, c := range commands {
+		if c.Name == "setup" {
+			c.Options = append(c.Options, setupOptions17b...)
+		}
+	}
+}
+
+// route17b handles the interactions this batch adds; true = handled (onInteraction returns).
+func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
+	switch i.Type {
+	case discordgo.InteractionMessageComponent:
+		id := i.MessageComponentData().CustomID
+		if len(id) > len(lfbPrefix) && id[:len(lfbPrefix)] == lfbPrefix {
+			b.onLFBButton(i, g, id)
+			return true
+		}
+	}
+	return false
+}
+
+// tick17b runs every minute from tick().
+func (b *Bot) tick17b() {
+	b.lfbTick()
+}
+
+// setup17b applies this batch's /setup options (Manage Server already checked) and returns lines for the reply.
+func (b *Bot) setup17b(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) string {
+	out := ""
+	for _, o := range opts {
+		switch o.Name {
+		case "lfb_channel":
+			out += "\n" + b.lfbSetup(g, optID(o))
+		}
+	}
+	return out
+}
+
+// status17b: the status poll's answer (every minute, statusTick).
+func (b *Bot) status17b(st ServerStatus, err error) {
+	b.lfbSetOnline(st.Online, err == nil)
+}

@@ -1,0 +1,262 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Batch 17b tests against the throwaway Postgres (FFCBOT_TEST_PG), a fake Discord and a fake game server.
+
+// routeDiscord17b: fakeDiscord with canned answers for some requests ("METHOD /api/v9/path" -> status and body).
+type routeDiscord17b struct {
+	*fakeDiscord
+	mu     sync.Mutex
+	routes map[string]func() (int, string)
+}
+
+func (f *routeDiscord17b) set(key string, code int, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.routes[key] = func() (int, string) { return code, body }
+}
+
+func (f *routeDiscord17b) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	h := f.routes[r.Method+" "+r.URL.Path]
+	f.mu.Unlock()
+	if h == nil {
+		return f.fakeDiscord.RoundTrip(r)
+	}
+	_, _ = f.fakeDiscord.RoundTrip(r) // recorded
+	code, body := h()
+	return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// bot17b: the restore test bot with the throwaway store (batch 17b tables wiped too) and a routable fake Discord.
+func bot17b(t *testing.T) (*Bot, *routeDiscord17b, *fakeServer, *Store) {
+	t.Helper()
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	for _, tb := range tables17b {
+		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rd := &routeDiscord17b{fakeDiscord: fd, routes: map[string]func() (int, string){}}
+	b.s.Client = &http.Client{Transport: rd}
+	b.b17.sync = true
+	b.noPace = true
+	return b, rd, fs, s
+}
+
+// tables17b: every batch 17b table (wiped before each test).
+var tables17b = []string{"lfb_entries"}
+
+func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption {
+	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}
+}
+
+func admin(id string) *discordgo.Member {
+	m := member(id)
+	m.Permissions = discordgo.PermissionManageGuild
+	return m
+}
+
+// callsTo: the calls with this method and path.
+func callsTo(calls []discordCall, method, path string) []discordCall {
+	var out []discordCall
+	for _, c := range calls {
+		if c.Method == method && c.Path == "/api/v9"+path {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// noDMs: nothing went to a DM channel.
+func noDMs(t *testing.T, calls []discordCall) {
+	t.Helper()
+	for _, c := range calls {
+		if strings.Contains(c.Path, "/users/@me/channels") {
+			t.Fatalf("DM: %+v", c)
+		}
+	}
+}
+
+// allowed: the allowed_mentions of a message body.
+func allowed(t *testing.T, body string) (parse []string, users, roles []string, present bool) {
+	t.Helper()
+	var m struct {
+		AM *struct {
+			Parse []string `json:"parse"`
+			Users []string `json:"users"`
+			Roles []string `json:"roles"`
+		} `json:"allowed_mentions"`
+	}
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatal(err, body)
+	}
+	if m.AM == nil {
+		return nil, nil, nil, false
+	}
+	return m.AM.Parse, m.AM.Users, m.AM.Roles, true
+}
+
+// ---------------------------------------------------------------- looking for battle
+
+func TestLFBBoardPostgres(t *testing.T) {
+	b, rd, fs, s := bot17b(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"everyone","name":"@everyone"}]`)
+	rd.set("POST /api/v9/guilds/"+testMain+"/roles", 200, `{"id":"pingrole","name":"Battle pings"}`)
+	b.lfbSetOnline(7, true)
+
+	// /setup lfb_channel in the main server: board posted and pinned, the ping role created (not mentionable).
+	b.onInteraction(b.s, slash(testMain, admin("9"), "setup", chanOpt("lfb_channel", "lfbch")))
+	calls := rd.take()
+	noDMs(t, calls)
+	if p := callsTo(calls, "POST", "/channels/lfbch/messages"); len(p) != 1 || !strings.Contains(p[0].Body, "7 online") ||
+		!strings.Contains(p[0].Body, "Nobody is looking") || !strings.Contains(p[0].Body, "lfb:ping") {
+		t.Fatal(sentText(calls))
+	}
+	if len(callsTo(calls, "PUT", "/channels/lfbch/pins/1")) != 1 {
+		t.Fatal("not pinned", sentText(calls))
+	}
+	if c := callsTo(calls, "POST", "/guilds/"+testMain+"/roles"); len(c) != 1 || !strings.Contains(c[0].Body, `"mentionable":false`) {
+		t.Fatal(sentText(calls))
+	}
+	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"pingrole","name":"Battle pings"}]`)
+
+	// Player 111 (one profile) starts looking: the board is edited and the role pinged once.
+	b.onInteraction(b.s, button(testMain, member("111"), "lfb:on"))
+	calls = rd.take()
+	noDMs(t, calls)
+	if e := callsTo(calls, "PATCH", "/channels/lfbch/messages/1"); len(e) != 1 || !strings.Contains(e[0].Body, "123456 789012") ||
+		!strings.Contains(e[0].Body, "1 player looking") {
+		t.Fatal(sentText(calls))
+	}
+	pings := callsTo(calls, "POST", "/channels/lfbch/messages")
+	if len(pings) != 1 || !strings.Contains(pings[0].Body, "\\u003c@\\u0026pingrole\\u003e") {
+		t.Fatal(sentText(calls))
+	}
+	if parse, users, roles, ok := allowed(t, pings[0].Body); !ok || len(parse) != 0 || len(users) != 0 || len(roles) != 1 || roles[0] != "pingrole" {
+		t.Fatal(pings[0].Body)
+	}
+	// Edits never ping.
+	if _, users, roles, ok := allowed(t, callsTo(calls, "PATCH", "/channels/lfbch/messages/1")[0].Body); !ok || len(users)+len(roles) != 0 {
+		t.Fatal("board edit may ping")
+	}
+	// A second player 10 minutes later: listed, no second ping (15-minute limit).
+	now = now.Add(10 * time.Minute)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":6,"discord_id":"222","name":"Tyra","friend_code":"123456789013"}]}`)
+	b.onInteraction(b.s, button(testMain, member("222"), "lfb:on"))
+	calls = rd.take()
+	if len(callsTo(calls, "POST", "/channels/lfbch/messages")) != 0 {
+		t.Fatal("pinged twice in 15 minutes", sentText(calls))
+	}
+	if e := callsTo(calls, "PATCH", "/channels/lfbch/messages/1"); len(e) != 1 || !strings.Contains(e[0].Body, "2 players looking") {
+		t.Fatal(sentText(calls))
+	}
+	// Their battle is recorded: both leave the board.
+	fs.answers["/api/ffc/bot/results"] = answer(200, `{"results":[]}`)
+	if err := b.recordBattle(ctx, ServerBattle{ID: 500, HostDiscord: "111", GuestDiscord: "222", HostPID: 5, GuestPID: 6,
+		StartedAt: now.Add(time.Minute), EndedAt: now.Add(9 * time.Minute), DurationS: 480}); err != nil {
+		t.Fatal(err)
+	}
+	if es, _ := s.LFBEntries(ctx, now); len(es) != 0 {
+		t.Fatal(es)
+	}
+	// Looking again, then the 30 minutes run out.
+	now = now.Add(20 * time.Minute)
+	b.onInteraction(b.s, button(testMain, member("222"), "lfb:on"))
+	if c := callsTo(rd.take(), "POST", "/channels/lfbch/messages"); len(c) != 1 {
+		t.Fatal("no ping after 15 minutes", c)
+	}
+	now = now.Add(LFBFor)
+	b.lfbTick()
+	if e := callsTo(rd.take(), "PATCH", "/channels/lfbch/messages/1"); len(e) != 1 || !strings.Contains(e[0].Body, "Nobody is looking") {
+		t.Fatal(e)
+	}
+	// Stop looking.
+	b.onInteraction(b.s, button(testMain, member("222"), "lfb:on"))
+	rd.take()
+	b.onInteraction(b.s, button(testMain, member("222"), "lfb:off"))
+	if es, _ := s.LFBEntries(ctx, now); len(es) != 0 {
+		t.Fatal(es)
+	}
+	// The ping toggle adds, then removes the role.
+	b.onInteraction(b.s, button(testMain, member("333"), "lfb:ping"))
+	if c := callsTo(rd.take(), "PUT", "/guilds/"+testMain+"/members/333/roles/pingrole"); len(c) != 1 {
+		t.Fatal("role not added")
+	}
+	b.onInteraction(b.s, button(testMain, member("333", "pingrole"), "lfb:ping"))
+	if c := callsTo(rd.take(), "DELETE", "/guilds/"+testMain+"/members/333/roles/pingrole"); len(c) != 1 {
+		t.Fatal("role not removed")
+	}
+	// The online count changes: the board follows; no change: no edit.
+	b.lfbSetOnline(9, true)
+	if e := callsTo(rd.take(), "PATCH", "/channels/lfbch/messages/1"); len(e) != 1 || !strings.Contains(e[0].Body, "9 online") {
+		t.Fatal(e)
+	}
+	b.lfbSetOnline(9, true)
+	if c := rd.take(); len(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+}
+
+// Offshoots: no pings and no 🔔 button by default; a player with several profiles picks one from a menu.
+func TestLFBOffshootAndPickPostgres(t *testing.T) {
+	b, rd, fs, s := bot17b(t)
+	ctx := context.Background()
+	b.onInteraction(b.s, slash(testOff, admin("9"), "setup", chanOpt("lfb_channel", "offlfb")))
+	calls := rd.take()
+	if p := callsTo(calls, "POST", "/channels/offlfb/messages"); len(p) != 1 || strings.Contains(p[0].Body, "lfb:ping") {
+		t.Fatal(sentText(calls))
+	}
+	if len(callsTo(calls, "POST", "/guilds/"+testOff+"/roles")) != 0 {
+		t.Fatal("role created in an offshoot without pings")
+	}
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Nate","friend_code":"123456789012"},
+		{"profile_id":7,"discord_id":"111","name":"Alt","friend_code":"999999999999"}]}`)
+	b.onInteraction(b.s, button(testOff, member("111"), "lfb:on"))
+	calls = rd.take()
+	if !strings.Contains(sentText(calls), "lfb:pick") {
+		t.Fatal(sentText(calls))
+	}
+	pick := button(testOff, member("111"), "lfb:pick")
+	pick.Data = discordgo.MessageComponentInteractionData{CustomID: "lfb:pick", ComponentType: discordgo.SelectMenuComponent, Values: []string{"7"}}
+	b.onInteraction(b.s, pick)
+	calls = rd.take()
+	if es, _ := s.LFBEntries(ctx, time.Now()); len(es) != 1 || es[0].FriendCode != "999999999999" {
+		t.Fatal(es)
+	}
+	if len(callsTo(calls, "POST", "/channels/offlfb/messages")) != 0 {
+		t.Fatal("offshoot pinged", sentText(calls))
+	}
+	if !strings.Contains(sentText(callsTo(calls, "PATCH", "/channels/offlfb/messages/1")), "999999 999999") {
+		t.Fatal(sentText(calls))
+	}
+	// The ping button in an offshoot that doesn't ping.
+	b.onInteraction(b.s, button(testOff, member("111"), "lfb:ping"))
+	if out := sentText(rd.take()); !strings.Contains(out, "doesn't use battle pings") {
+		t.Fatal(out)
+	}
+	// /forget-me drops the entry.
+	if err := s.RewriteMember(ctx, "111", NewTombstone(), true); err != nil {
+		t.Fatal(err)
+	}
+	if es, _ := s.LFBEntries(ctx, time.Now()); len(es) != 0 {
+		t.Fatal(es)
+	}
+}
