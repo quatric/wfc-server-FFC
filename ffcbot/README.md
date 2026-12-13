@@ -1055,6 +1055,11 @@ text wall with a 3-line legend); "No emojis, they are cringe. Use only in game e
   when it targets enemies and its damage value is at least 1 (Tyrant's Roar: base 1, all enemies, shows Power 38 at
   rank 1 and 110 at rank 20), at every rank, team skill included; heals, buffs and power-0 status/FP/LP skills show
   none. This matches the data's shown_power_rank20 for every skill.
+- **Cross-check fixes** (paleo.gg on all 204 rows agrees with the data): Charge! (status param1 25 = the next attack
+  does 250%) reads `Self · Charge: next attack 250%`; the ten abilities that start battles with a status have no
+  description in the data, so More builds one from the status (`Sleepy: enters battle asleep.`, `Harden Plus:
+  enters battle hardened (raised Defense).`, `Quicken Plus: … quickened (raised evasion).`, `Counter Plus: … ready to
+  counter.`, `Enflame Plus S: … enflamed (raised Attack).`). Counter chances and the 12% instant KO stay as shown.
 - **More page**: short fields: Ability; Super evolution (`→ T-Rex Lord (gold fossil)` / `from Chasmo (gold
   fossil)` / None); Growth (one line, with the game's stat icons when the emojis exist); Immune to (only if any);
   Era · Diet · Length (one line, the parts known); Found at (dig site or how to obtain it); Dex (at most 2

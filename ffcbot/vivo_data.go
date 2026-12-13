@@ -82,6 +82,7 @@ type VivoSkill struct {
 	Status *struct {
 		Name   string `json:"name"`
 		Chance int    `json:"chance"`
+		Param1 int    `json:"param1"` // Charge: next attack's damage in tenths (25 = 250%)
 	} `json:"status"`
 	Counterable      bool   `json:"counterable"`
 	AutoCounterable  bool   `json:"auto_counterable"`

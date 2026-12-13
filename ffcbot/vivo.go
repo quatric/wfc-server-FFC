@@ -336,6 +336,9 @@ var (
 
 // skillEffectText: what the skill does, in plain words ("" when the target says it all).
 func skillEffectText(s VivoSkill) string {
+	if s.Status != nil && s.Status.Name == "Charge" && s.Status.Param1 > 0 { // param1 25 = the next attack does 250%
+		return fmt.Sprintf("Charge: next attack %d%%", s.Status.Param1*10)
+	}
 	d := strings.Join(strings.Fields(s.DescriptionPlain), " ")
 	if w, ok := skillEffectWords[d]; ok {
 		return w
@@ -413,6 +416,19 @@ var growthWords = map[int]string{0: "steady", 1: "steady", 2: "early", 3: "late"
 // vivoConfirmedImmune: the immunity flags the decomp confirmed (the others are inferred).
 var vivoConfirmedImmune = map[string]bool{"infection": true, "instant_ko": true}
 
+// startStatusWords: an ability that starts battles with a status (the data has no description for them).
+var startStatusWords = map[string]string{"Sleep": "enters battle asleep", "Harden": "enters battle hardened (raised Defense)",
+	"Quicken": "enters battle quickened (raised evasion)", "Counter": "enters battle ready to counter",
+	"Enflame": "enters battle enflamed (raised Attack)"}
+
+// startStatusText: the words for a start status ("enters battle with X" for any other).
+func startStatusText(status string) string {
+	if w, ok := startStatusWords[status]; ok {
+		return w
+	}
+	return "enters battle with " + gameText(status)
+}
+
 // firstSentences: at most n sentences of s.
 func firstSentences(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -442,7 +458,7 @@ func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *disc
 	case d.Ability.Description != "":
 		ability = gameText(d.Ability.Name) + ": " + gameText(d.Ability.Description)
 	case d.Ability.StartStatus != nil:
-		ability = gameText(d.Ability.Name) + ": starts each battle with " + gameText(d.Ability.StartStatus.Name) + "."
+		ability = gameText(d.Ability.Name) + ": " + startStatusText(d.Ability.StartStatus.Name) + "."
 	default:
 		ability = gameText(d.Ability.Name)
 	}

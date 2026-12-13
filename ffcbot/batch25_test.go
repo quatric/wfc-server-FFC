@@ -143,7 +143,8 @@ func TestBatch25AllCards(t *testing.T) {
 	for _, v := range roster.List {
 		if d := vivoByRow(v.Row); d.Ability.Key == "startWithAStatus" {
 			starts++
-			if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); !strings.Contains(m, "starts each battle with "+d.Ability.StartStatus.Name) {
+			if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); !strings.Contains(m, "[Ability]\n"+d.Ability.Name+": enters battle ") || strings.Contains(m, "null") || strings.Contains(m, ": .") ||
+				!strings.HasSuffix(strings.SplitN(strings.SplitN(m, "[Ability]\n", 2)[1], "\n", 2)[0], ".") {
 				t.Fatal(m)
 			}
 		}
@@ -616,6 +617,32 @@ func TestBatch26Pages(t *testing.T) {
 		"Counter: 50%": "Counter: 50%", "Attack AZ and SZ simultaneously": ""} {
 		if got := skillEffectText(VivoSkill{DescriptionPlain: in}); got != want {
 			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+	// Charge!: param1 25 = the next attack does 250% (paleo.gg agrees), never "Charge 25%".
+	charges := 0
+	for _, v := range roster.List {
+		for _, sk := range vivoByRow(v.Row).Skills {
+			if sk.Status != nil && sk.Status.Name == "Charge" {
+				charges++
+				if f := skillField(sk, "", 50); !strings.Contains(f.Value, "Self · Charge: next attack 250%") || strings.Contains(f.Value, "25%") {
+					t.Fatal(v.Short, f.Value)
+				}
+			}
+		}
+	}
+	if charges != 7 {
+		t.Fatal(charges)
+	}
+	// The ten start-with-a-status abilities: a clean line from the start status.
+	for name, want := range map[string]string{"Nigo": "Sleepy: enters battle asleep.", "Tanstro": "Sleepy: enters battle asleep.",
+		"Parapu": "Harden Plus: enters battle hardened (raised Defense).", "Gaudry": "Harden Plus: enters battle hardened (raised Defense).",
+		"Anomalo": "Quicken Plus: enters battle quickened (raised evasion).", "Terata": "Quicken Plus: enters battle quickened (raised evasion).",
+		"Dikelo": "Quicken Plus: enters battle quickened (raised evasion).", "Radox": "Counter Plus: enters battle ready to counter.",
+		"Desmo": "Counter Plus: enters battle ready to counter.", "Tonzilla": "Enflame Plus S: enters battle enflamed (raised Attack)."} {
+		d, v, _ := VivoByName(name)
+		if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); !strings.Contains(m, "[Ability]\n"+want+"\n") {
+			t.Fatal(name, m)
 		}
 	}
 	if s := firstSentences("One. Two! Three? Four.", 2); s != "One. Two!" {
