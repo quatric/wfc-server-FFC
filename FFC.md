@@ -397,6 +397,9 @@ real DS by this batch).
   from the community list, and a tier-list image the mods upload with `/mod tier-image`, the only thing /tierlist
   prints) is bot-only: no server or bot API change; bot database: new table `tier_list_image` and meta key
   `vivosaur_tiers_seeded` (idempotent, at start); default `tier_labels` now ten labels; see ffcbot/README.md "Batch 23" (credit there).
+  Bot batch 25 (`/vivo`: one vivosaur's stat card with its tier, skills and more; /tierlist is the image only) is
+  bot-only: no server or bot API change; bot database: meta key `vivo_emojis` only; see ffcbot/README.md "Batch 25".
+  Stats from the game data (FFC decomp project).
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

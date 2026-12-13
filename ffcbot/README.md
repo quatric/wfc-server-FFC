@@ -935,6 +935,52 @@ data).
   download, the real bytes checked, storage, replace, the public post with the file, remove, the no-image line, the
   mod-log fan-out without pings, the uploader following a transfer), TestCommandList (`/mod tier-image`).
 
+## Batch 25: /vivo, one vivosaur's stat card (owner, 2026-12-13)
+Owner: "We don't need an individual vivo tierlist command, we need to have a stat command instead that can also include
+the tier" (pointing at the community bot's stat block); "we should include even more info"; the plan: "Looks good".
+Code: vivo.go, vivo_data.go, vivo_emoji.go (+ data/vivo/), tierlist.go, features.go. Owner rules hold: no DMs, no IPs
+or locations, self-hosted, no privileged intents.
+- **Data** (embedded with go:embed, `data/vivo/`): `vivosaur_stats.json` (from the game's ROM through the FFC decomp
+  project, one object per creature row; the pack's FIELDS.md says which fields are confirmed and which inferred), the
+  12 icons (`icons/`) and the 32x32 medals (`medal/`, `medal_gold/`, 210 each). At start every roster row (204) must
+  have its JSON row with the same number and short name; rows 193-198 (story duplicates) are never shown. The tier
+  is NOT the JSON's: it comes from `vivosaur_tiers` (the mods' list, `/mod tier-set`).
+- **/vivo name:<vivosaur>** (public, 10 s per-user cooldown like /leaderboard; autocomplete: the roster by short or
+  long name, with the tier; the value is the short name). The card: title `#<number> <Short> (<Long>)`; the tier
+  (or "Not on the tier list"), element, range and size (`Mid-Range / Large`); rank 20 with the default fossil (gold
+  where the game allows it, else silver arms), each stat with the fossil's `+bonus`; the support effect (Own or
+  Enemy AZ, ↑/↓ %); the crit chance (and the one with type advantage when it differs); the tier note; the medal as
+  the thumbnail (`attachment://medal.png`, 128 px nearest-neighbour, gold rim with a gold fossil); footer "Stats from
+  the game data (FFC decomp project)".
+- **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
+  15, 20: stats and support at that rank, the fossil's bonus added) and a Fossil select (only when the vivosaur can
+  hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a
+  private card turns it (like /help). Old or bad ids answer privately "This card is out of date".
+- **Skills page**: per skill: name, learn rank, FP, power and (in brackets) the power the game shows at rank 20 with
+  the default fossil, target, status and chance, counter flags, description; the team skill; the link skill only when
+  it isn't the first skill (it never is in this data).
+- **More page**: ability, super evolution (into/from, with a Miraculous Fossil Rock; a silver fossil turns it back),
+  immunities, growth in words (steady, early, late, in steps), dex text and museum line, era, diet, length, dig site
+  or how to obtain it. Range multipliers are left out (which index is which position is inferred).
+- **Inferred, marked "≈"** (only where it could mislead): the silver fossil part names (head/body/arms/legs) and the
+  immunities other than Infection and Instant KO; a footnote explains ≈ on the More page.
+- **Icons as application emojis**: at start (background) the bot lists its application's emojis and creates the
+  missing ones of `ffc_rank ffc_lp ffc_atk ffc_def ffc_acc ffc_spd ffc_fire ffc_air ffc_earth ffc_water ffc_neutral
+  ffc_legendary` (the game's icons, nearest-neighbour upscaled); ids in meta `vivo_emojis` ("name=id,..."); log `vivo
+  emojis: 12 ready (N created)`. Any failure (no permission, Discord down) logs once and the card uses plain labels
+  (❤️ LP, ⚔️ Atk, 🛡️ Def, 🎯 Acc, 👟 Spd, ⭐ rank, the element in words); emojis are used only when all 12 exist.
+- **/tierlist** is the mods' image only: the `vivosaur:` option is gone (`/vivo` shows one vivosaur with its tier);
+  the image caption reads "Community tier list · `/vivo` for one vivosaur".
+- **Text.** /help topic "Vivosaurs and tier list": "`/vivo`: stats, skills and tier for any vivosaur", the card's
+  buttons ("select **Skills** or **More**"), `/tierlist` pointing to `/vivo`. One home for /vivo; batch 20 guards pass.
+- **Credit**: Stats from the game data (FFC decomp project).
+- **Database**: no new table; meta key `vivo_emojis`. No game-server or bot API change.
+- Tests: batch25_test.go (Blitzigon rank 20 gold: LP 540 (+100), Atk 86, Def 41, Acc 38, Spd 12, Own AZ +20/-10/+80/-40,
+  crit 20 %; every dex row x 3 pages x 5 ranks x each fossil x emojis on/off within Discord's limits; autocomplete
+  by either name, story duplicates never offered; the command, cooldown, unknown name; the buttons and selects, bad
+  ids; medal size and nearest-neighbour; emojis created only when missing, fallback on any failure), batch25_db_test.go
+  (the tier from the list on the card and after a select; emoji ids in meta), TestCommandList (/vivo).
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
