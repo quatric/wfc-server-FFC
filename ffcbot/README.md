@@ -958,7 +958,9 @@ or locations, self-hosted, no privileged intents.
   7 MB). The super evolutions (rows 150-179) are the decomp's fixed re-renders (the first renders repeated one
   picture across several rows); every vivosaur shows its own model. The Skills and More pages carry the medal only.
 - **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
-  15, 20: stats and support at that rank, the fossil's bonus added) and a Fossil select (only when the vivosaur can
+  12, 15, 20: stats and support at that rank; below rank 20 the stat is shown raw and the fossil's bonus as a hint,
+  "LP **57** (+100 with fossil≈)", because the game's rule there is unconfirmed: one constant,
+  `vivoFossilBelow20Confirmed`, flips it) and a Fossil select (only when the vivosaur can
   hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a
   private card turns it (like /help). Old or bad ids answer privately "This card is out of date".
 - **Skills page**: per skill: name, learn rank, FP, power and (in brackets) the power the game shows at rank 20 with

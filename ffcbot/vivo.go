@@ -20,8 +20,8 @@ import (
 //     ("Mid-Range / Large": the range and size); the stats at rank 20 with the default fossil (gold where legal, else
 //     silver arms), each with the fossil's "+bonus"; the support effect (Own or Enemy AZ, ↑/↓ %); the crit chance; the
 //     medal (gold rim with a gold fossil) as attachment://medal.png, 128 px nearest-neighbour.
-//   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More; on the stats page a Rank select (1, 5, 10, 15,
-//     20: the stats and support at that rank) and a Fossil select (only with more than one legal fossil). A press on
+//   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More; on the stats page a Rank select (1, 5, 10, 12,
+//     15, 20: the stats and support at that rank; below 20 the fossil's bonus is a separate hint while unconfirmed) and a Fossil select (only with more than one legal fossil). A press on
 //     the public card answers with a private card for whoever pressed; a press on a private card turns that card
 //     (respondPrivate, like /help). The medal file is sent again each time (the old attachment is dropped).
 //   - The main card's big image is the vivosaur's 3D model picture (attachment://model.png, vivo_data.go
@@ -46,7 +46,12 @@ var vivoCommand = &discordgo.ApplicationCommand{Name: "vivo", Description: "Stat
 func init() { commands = append(commands, vivoCommand) }
 
 // vivoRanks: the Rank select's choices.
-var vivoRanks = []int{1, 5, 10, 15, 20}
+var vivoRanks = []int{1, 5, 10, 12, 15, 20}
+
+// vivoFossilBelow20Confirmed: whether the game adds a super fossil's bonus below rank 20 (not confirmed yet; asked the
+// decomp). false: below rank 20 the card shows the raw stat and the bonus as a hint "(+N with fossil≈)"; true: the
+// stat with the bonus added and "+N", as at rank 20. Flip this one constant once the rule is known.
+const vivoFossilBelow20Confirmed = false
 
 // VivoState: what a card shows: page ("stats", "skills", "more"), row, rank (1..20), fossil (a legal one).
 type VivoState struct {
@@ -201,10 +206,7 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 		v, b      int
 	}{{"lp", "LP", total.LP, bonus.LP}, {"atk", "Atk", total.Atk, bonus.Atk}, {"def", "Def", total.Def, bonus.Def},
 		{"acc", "Acc", total.Acc, bonus.Acc}, {"spd", "Spd", total.Spd, bonus.Spd}} {
-		l := withIcon(icons.Icon(s.key), fmt.Sprintf("%s **%d**", s.name, s.v))
-		if s.b != 0 {
-			l += fmt.Sprintf(" %+d", s.b)
-		}
+		l := fossilStatText(icons.Icon(s.key), s.name, s.v, s.b, st.Rank)
 		lines = append(lines, l)
 	}
 	if az, own, ok := d.SupportAt(st.Rank); ok {
@@ -227,6 +229,23 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 		lines = append(lines, "-# Tier note: "+escapeName(tier.Note))
 	}
 	return vivoEmbed(d, v, st, strings.Join(lines, "\n"))
+}
+
+// fossilStatText: one stat line: "LP **540** +100" (total with the fossil's bonus) at rank 20, or below it while the
+// bonus there is unconfirmed (vivoFossilBelow20Confirmed), "LP **57** (+100 with fossil≈)" (the raw stat).
+func fossilStatText(icon, name string, total, bonus, rank int) string {
+	if rank < 20 && !vivoFossilBelow20Confirmed {
+		l := withIcon(icon, fmt.Sprintf("%s **%d**", name, total-bonus))
+		if bonus != 0 {
+			l += fmt.Sprintf(" (%+d with fossil%s)", bonus, vivoInferred)
+		}
+		return l
+	}
+	l := withIcon(icon, fmt.Sprintf("%s **%d**", name, total))
+	if bonus != 0 {
+		l += fmt.Sprintf(" %+d", bonus)
+	}
+	return l
 }
 
 // vivoEmbed: the frame every page shares (title, colour, medal, credit).
