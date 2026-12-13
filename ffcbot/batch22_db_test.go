@@ -127,7 +127,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 		!strings.Contains(logs[testModLog][0], "in **Offshoot**") {
 		t.Fatal(out)
 	}
-	if !strings.Contains(out, "Saved: **Aeros** is tier **S**") || !strings.Contains(out, `"flags":64`) {
+	if !strings.Contains(out, "Saved: **Aeros** (Aerosteon) · #101 is tier **S**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	if v, ok, _ := s.VivoTierByName(ctx, "aeros"); !ok || v.Tier != "S" || v.Note != "1 fast opener everyone" || v.UpdatedBy != testMod {
@@ -135,7 +135,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	}
 	// A tier that isn't a label is refused; a name is sanitised (no mentions).
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "Spinax"), strOpt("tier", "Q"))))
-	if out := g.out21(); !strings.Contains(out, "Pick a tier from the list: S, A, B, C, D.") {
+	if out := g.out21(); !strings.Contains(out, `Pick a tier from the list: Nigo, S+, S, A, B, C, D, D\\*, E, F.`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "<@99>  Spi   nax"), strOpt("tier", "B"))))
@@ -163,7 +163,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	}
 	// One vivosaur.
 	b.onInteraction(b.s, slash(testMain, member("2"), "tierlist", strOpt("vivosaur", "AEROS")))
-	if out := g.out21(); !strings.Contains(out, `"title":"Aeros"`) || !strings.Contains(out, `**Tier:** S\n**Note:** 1 fast opener everyone`) ||
+	if out := g.out21(); !strings.Contains(out, `"title":"Vivosaur tier list"`) || !strings.Contains(out, `**Aeros** (Aerosteon) · #101 · **S** tier\n**Note:** 1 fast opener everyone`) ||
 		strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
@@ -177,15 +177,16 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	cfg.VivosaurNames = []string{"Aerosaur", "Aeros", "Tricera"}
 	b.cfgp.Store(&cfg)
 	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "tierlist", focused(strOpt("vivosaur", "ae"))))
-	if cs := choicesOf(t, g.calls21()); fmt.Sprint(cs) != "[[Aeros · S tier Aeros]]" {
+	if cs := choicesOf(t, g.calls21()); fmt.Sprint(cs) != "[[Aeros (Aerosteon) · #101 · S tier Aeros]]" { // batch 23: with the roster's long name and number
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete22(testMain, mod, "mod", subOpt("tier-set", focused(strOpt("vivosaur", "ae")))))
-	if cs := choicesOf(t, g.calls21()); fmt.Sprint(cs) != "[[Aeros · S tier Aeros] [Aerosaur Aerosaur]]" {
+	if cs := choicesOf(t, g.calls21()); fmt.Sprint(cs) != "[[Aeros (Aerosteon) · #101 · S tier Aeros] [Aerosaur Aerosaur] "+
+		"[Aopteryx (Archaeopteryx) · #31 Aopteryx] [Nasaur (Leaellynasaurus) · #62 Nasaur] [Archaeo (Archaeoceratops) · #106 Archaeo]]" { // batch 23: + the roster
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete22(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "x"), focused(strOpt("tier", "")))))
-	if cs := choicesOf(t, g.calls21()); len(cs) != 5 || cs[0] != [2]string{"S tier", "S"} {
+	if cs := choicesOf(t, g.calls21()); len(cs) != 10 || cs[0] != [2]string{"Nigo tier", "Nigo"} || cs[7] != [2]string{"D* tier", "D*"} {
 		t.Fatal(cs)
 	}
 

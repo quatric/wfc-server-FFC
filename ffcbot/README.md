@@ -877,6 +877,64 @@ no DMs, pings only through the opt-in Battle pings role, no IPs or locations, se
   label, Stop looking), the batch 17b/19 board tests (now through the select; the sticky re-post shows the tier),
   TestCommandList (/tierlist, /mod tier-set and tier-remove, both mod-gated) and the batch 20 guards.
 
+## Batch 23: the official vivosaur roster, the seeded tiers and the mods' tier-list image (owner, 2026-12-13)
+Owner: "The decomp has everything including the tier list image which should print when people use /tierlist"; "Make
+sure you have the official long and short names of every vivo"; "Mods of the server will supply the image". Code:
+roster.go (+ data/vivosaurs.tsv), tierimage.go, store_batch23.go, tierlist.go, config_batch22.go. Owner rules hold: no
+DMs, no IPs or locations, self-hosted, no privileged intents (an attachment comes with the slash command's resolved
+data).
+- **Roster** (embedded with go:embed, `data/vivosaurs.tsv`, 204 lines: `id, short name, long name, tier, form, row`):
+  the NA short and long names from the ROM (each unique ignoring case, across both columns), the in-game number (a
+  super evolution shares its base form's number; row is the key), and the form ("base" or "super evolution of X").
+  /tierlist, its autocomplete and `/mod tier-set|tier-remove` take the short OR the long name, ignoring case;
+  `vivosaur_tiers` is keyed by the short name. Answers read `**T-Rex** (Tyrannosaurus) · #1 · **A** tier`, then the
+  form for a super evolution ("Super evolution of T-Rex"), the note and "Updated <relative time>". Autocomplete
+  labels: `T-Rex (Tyrannosaurus) · #1 · A tier` (value: the short name). A name not in the roster can still be set
+  by a mod; the reply says it's "not in the game's list" (check the spelling), and the mod log adds "(not in the
+  game's list)".
+- **Seed, once** (at start, after the batch 21 backfill): rows typed earlier with a long name (or other capitals) get
+  the short name (both spellings listed: the one updated last stays), idempotently; then, unless the meta key
+  `vivosaur_tiers_seeded` exists, every roster entry's tier is inserted with `ON CONFLICT DO NOTHING` (a mod's entry
+  is never overwritten), `updated_by = "seed (community list 2026-11-20)"`, the marker set in the same transaction
+  (an advisory lock keeps two starts from racing). The log says `tier list: seeded N of 204 vivosaurs …`. A vivosaur
+  the mods remove later is never added back.
+- **Tiers**: the default `tier_labels` is `["Nigo","S+","S","A","B","C","D","D*","E","F"]` (best first, 10 = the
+  maximum; D* = rated without the banned Infection skill: Krypto, E-Raptor). `+` and `*` were already valid; labels
+  are shown escaped everywhere (`**D\***`, no italics). A row whose tier no configured label has is listed under one
+  **Other** group with its tier (`Krypto (D\*)`), so an older five-label config still shows every seeded entry. The
+  looking-for-battle select now offers the ten labels (+ Any tier, Other…: 12 options).
+- **Tier-list image**: `/mod tier-image image:<attachment>` (mods of ANY approved server): PNG, JPEG, WEBP or GIF of at
+  most 8 MB. The declared size and type are checked first, then the bot downloads the file from Discord's CDN (https
+  `cdn.discordapp.com` / `media.discordapp.net` only, 20 s, at most 8 MB read) and checks the bytes' real format. It
+  is kept in the bot database (`tier_list_image`, one row: the latest, with uploader and time), so it survives the
+  upload being deleted. `/mod tier-image remove:True` deletes it. Both go to every server's mod log, no pings
+  ("🖼️ @mod set the tier-list image (PNG, 1.2 MB) (in **Server**)").
+- **/tierlist** (no vivosaur; public, per-user cooldown as before):
+  - with an image: deferred publicly, then one embed "Vivosaur tier list" with the image as a file attachment
+    (`image: attachment://tierlist.png`), the caption "Community tier list · `/tierlist vivosaur:<name>` for one
+    vivosaur" and the credit as the footer;
+  - without one: the grouped text pages as before (◀ ▶), footer "/tierlist vivosaur:<name> for one vivosaur" + the
+    credit; empty: the private line.
+  `/tierlist vivosaur:<name>` stays text (one entry, credit in the footer).
+- **Credit** (on every /tierlist answer): "Tiers: community list by HydraHQ, Sydekic, Charlie, SurrealDestroyer,
+  boots, EchoSpace, Ponyboy · kept by the mods". Source of the seed: the community doc "Tier List Vivosaur Placement
+  Explanations" (as of 11/20/26). The Discord mods own the tier list from now on; the TSV is the starting copy.
+- **Config**: `tier_labels` default changed (above); `vivosaur_names` is optional and redundant (still accepted,
+  merged into `/mod tier-set` autocomplete). The live config (no tier_labels, no vivosaur_names) loads unchanged.
+- **Database** (idempotent, on every start): table `tier_list_image (id int PRIMARY KEY CHECK (id = 1), content_type,
+  data bytea, uploaded_by, uploaded_at)`; meta key `vivosaur_tiers_seeded`. `/mod transfer` and `/forget-me` rewrite
+  `tier_list_image.uploaded_by`. No game-server or bot API change.
+- **Text.** /help Vivosaur tier list: the picture or the pages; one vivosaur by short or long name. For mods:
+  `/mod tier-image image:<file>` (and `remove:True`); tier-set flags names not in the game's list. Buttons say
+  "Select"; the batch 20 length and one-home checks pass.
+- Tests: batch23_test.go (roster parse: 204 rows, unique names, forms, every seeded tier a default label, bad files
+  refused; lookup and autocomplete by either name; labels with + and *, escaping, the Other group, the whole roster
+  paged; credit and caption lengths; attachment checks; help), batch23_db_test.go (Postgres: seed once, never over a
+  mod's edit or a removal; long-name normalisation and merges, idempotent; /tierlist and tier-set/remove by long name,
+  the "not in the game's list" flag; autocomplete; the image with a fake CDN: mod gate, size/type/host limits before
+  download, the real bytes checked, storage, replace, the public post with the file, remove, the text fallback, the
+  mod-log fan-out without pings, the uploader following a transfer), TestCommandList (`/mod tier-image`).
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

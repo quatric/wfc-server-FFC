@@ -8,18 +8,20 @@ import (
 // Batch 22 config keys (all optional, embedded in Config, so they sit at the top level of ffcbot.json). SIGHUP
 // reloads them (guilds.go reloadConfig).
 //
-//	"tier_labels": ["S","A","B","C","D"]   the vivosaur tier list's tiers, best first (tierlist.go), also the tiers
+//	"tier_labels": ["Nigo","S+",...]       the vivosaur tier list's tiers, best first (tierlist.go), also the tiers
 //	                                       offered on the looking-for-battle board (lfb.go). Missing = DefaultTierLabels.
-//	                                       At most 10 labels of at most 16 characters, no "@" or "<", no duplicates.
-//	"vivosaur_names": ["Aeros", ...]       optional known vivosaur names for /tierlist and /mod tier-set autocomplete
-//	                                       (the repo has no name list; a tier can still be set for any typed name).
+//	                                       At most 10 labels of at most 16 characters, no "@" or "<", no duplicates
+//	                                       ("+" and "*" are fine: S+, D*; shown escaped, so D* never italicises).
+//	"vivosaur_names": ["Aeros", ...]       optional and redundant since batch 23 (the official roster is embedded,
+//	                                       roster.go); still accepted and merged into /mod tier-set autocomplete.
 type Batch22 struct {
 	TierLabels    []string `json:"tier_labels,omitempty"`
 	VivosaurNames []string `json:"vivosaur_names,omitempty"`
 }
 
-// DefaultTierLabels: the tiers when tier_labels is empty.
-var DefaultTierLabels = []string{"S", "A", "B", "C", "D"}
+// DefaultTierLabels: the tiers when tier_labels is empty (batch 23: the community list's tiers, best first; D* =
+// rated without the banned Infection skill). Every tier of the embedded roster is one of them (batch23_test.go).
+var DefaultTierLabels = []string{"Nigo", "S+", "S", "A", "B", "C", "D", "D*", "E", "F"}
 
 const (
 	maxTierLabels     = 10

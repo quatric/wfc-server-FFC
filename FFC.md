@@ -371,6 +371,10 @@ real DS by this batch).
   vivosaur tier list, `/tierlist`, kept by mods of any approved server with `/mod tier-set|tier-remove`) is bot-only:
   no server or bot API change; bot database: new table `vivosaur_tiers` and column `lfb_entries.tier` (idempotent, at
   start); new optional config keys `tier_labels` and `vivosaur_names`; see ffcbot/README.md "Batch 22".
+  Bot batch 23 (the official vivosaur roster with short and long names embedded in the bot, the tier list seeded once
+  from the community list, and a tier-list image the mods upload with `/mod tier-image`) is bot-only: no server or
+  bot API change; bot database: new table `tier_list_image` and meta key `vivosaur_tiers_seeded` (idempotent, at
+  start); default `tier_labels` now ten labels; see ffcbot/README.md "Batch 23" (credit there).
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

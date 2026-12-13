@@ -14,7 +14,7 @@ import (
 
 func TestBatch22TierLabels(t *testing.T) {
 	c := &Config{}
-	if fmt.Sprint(c.Tiers()) != "[S A B C D]" {
+	if fmt.Sprint(c.Tiers()) != "[Nigo S+ S A B C D D* E F]" { // batch 23
 		t.Fatal(c.Tiers())
 	}
 	if l, ok := c.TierLabel(" a "); !ok || l != "A" {
@@ -51,7 +51,7 @@ func TestBatch22TierLabels(t *testing.T) {
 	}
 	// The example config loads with the new key.
 	ex, err := LoadConfig("ffcbot.example.json")
-	if err != nil || fmt.Sprint(ex.Tiers()) != "[S A B C D]" {
+	if err != nil || fmt.Sprint(ex.Tiers()) != "[Nigo S+ S A B C D D* E F]" {
 		t.Fatal(err)
 	}
 }
@@ -94,11 +94,11 @@ func TestBatch22TierListPages(t *testing.T) {
 	}
 	rows := []VivoTier{{Name: "Aeros", Tier: "A"}, {Name: "Igno", Tier: "Z"}, {Name: "Spinax", Tier: "S"}, {Name: "T-Rex", Tier: "s"}}
 	gs := TierGroups(rows, labels)
-	if fmt.Sprint(gs) != "[{S [Spinax T-Rex]} {A [Aeros]} {Z [Igno]}]" {
-		t.Fatal(gs) // labels' order, an empty tier left out, a removed label last
+	if fmt.Sprint(gs) != "[{S [Spinax T-Rex] false []} {A [Aeros] false []} {Other [Igno] true [Z]}]" {
+		t.Fatal(gs) // labels' order, an empty tier left out, a removed label last (batch 23: under "Other")
 	}
 	pages := TierListPages(rows, labels)
-	if len(pages) != 1 || pages[0] != "**S** · Spinax, T\\-Rex\n**A** · Aeros\n**Z** · Igno" {
+	if len(pages) != 1 || pages[0] != "**S** · Spinax, T\\-Rex\n**A** · Aeros\n**Other** · Igno (Z)" {
 		t.Fatalf("%q", pages)
 	}
 	e, comps := TierListEmbed(pages, 1, "9")
@@ -140,15 +140,15 @@ func TestBatch22TierListPages(t *testing.T) {
 		t.Fatal(row)
 	}
 	// One entry.
-	v := VivoTierEmbed(VivoTier{Name: "Aeros", Tier: "A", Note: "Fast opener", UpdatedAt: time.Unix(1765569600, 0)})
-	if v.Title != "Aeros" || v.Description != "**Tier:** A\n**Note:** Fast opener\n-# Updated <t:1765569600:R>" {
+	v := VivoTierEmbed(VivoTier{Name: "Aeros", Tier: "A", Note: "Fast opener", UpdatedAt: time.Unix(1765569600, 0)}, roster)
+	if v.Title != tierListTitle || v.Description != "**Aeros** (Aerosteon) · #101 · **A** tier\n**Note:** Fast opener\n-# Updated <t:1765569600:R>" { // batch 23
 		t.Fatalf("%q", v.Description)
 	}
 }
 
 func TestBatch22VivoMatches(t *testing.T) {
 	names := []string{"Spinax", "Aeros", "Raeros", "Aerosaur"}
-	cs := VivoMatches(names, map[string]string{"Aeros": "Aeros · S tier"}, " AE")
+	cs := VivoMatches(names, map[string]string{"Aeros": "Aeros · S tier"}, nil, " AE")
 	var got []string
 	for _, c := range cs {
 		got = append(got, c.Name+"="+fmt.Sprint(c.Value))
@@ -160,7 +160,7 @@ func TestBatch22VivoMatches(t *testing.T) {
 	for k := 0; k < 40; k++ {
 		many = append(many, fmt.Sprintf("V%d", k))
 	}
-	if len(VivoMatches(many, nil, "")) != 25 {
+	if len(VivoMatches(many, nil, nil, "")) != 25 {
 		t.Fatal("at most 25")
 	}
 }
