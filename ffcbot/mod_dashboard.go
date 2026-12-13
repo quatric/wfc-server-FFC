@@ -17,18 +17,19 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Mod dashboard (batch 17c, owner-approved). `/setup mod_dashboard:#channel` (main server, Manage Server) keeps ONE
-// message there that edits itself: open disputes, tournament sets waiting on the mods (deadline passed or tied),
-// double no-shows, pending restore R-codes and the integrity flags of the last 7 days. Each item has a button that
-// opens the right action privately (main-server mods; tournament buttons: that server's tournament mods): a dispute
+// Mod dashboard (batch 17c, owner-approved). `/setup mod_dashboard:#channel` (Manage Server; batch 21: any approved
+// server, one dashboard per server) keeps ONE message there that edits itself: open disputes (all of them: mods of
+// every server can settle them), tournament sets waiting on the mods (deadline passed or tied), double no-shows,
+// pending restore R-codes and the integrity flags of the last 7 days. Each item has a button that opens the right
+// action privately (the server's mods; tournament buttons: that server's tournament mods): a dispute
 // shows the mod-queue choices, a set offers "<player> takes the set", an R-code shows its candidates with
 // "Resolve onto …" (then the usual confirm prompt), integrity shows the week's summary.
 //
 // Edits are debounced: a mod action (anything posted to the mod log) or a new dispute asks for a refresh, which runs
 // dashDebounce later, once for every request in between; a refresh every dashEvery picks up what the bot isn't told
 // about (new R-codes, deadlines). The message is edited only when what it shows changed; when it was deleted a new
-// one is posted. Kept in meta (`dashboard_channel:<guild>`, `dashboard_msg:<guild>`); no schema change. Only
-// main-server tournaments are listed (offshoot tournaments are run by their own mods). Never pings.
+// one is posted. Kept in meta (`dashboard_channel:<guild>`, `dashboard_msg:<guild>`); no schema change. Each
+// server's dashboard lists that server's tournament (tournaments stay single-server). Never pings.
 
 const (
 	dashDebounce = 10 * time.Second
@@ -37,14 +38,15 @@ const (
 	dashShown    = 10 // lines per section
 )
 
-// dashState: the dashboard's channel (cached), the pending debounced refresh and what was last shown.
+// dashState: whether any server has a dashboard (cached), the pending debounced refresh and what each server's
+// dashboard last showed.
 type dashState struct {
-	mu      sync.Mutex
-	loaded  bool
-	channel string
-	timer   *time.Timer
-	hash    string
-	run     sync.Mutex // one refresh at a time
+	mu     sync.Mutex
+	loaded bool
+	any    bool // some server has a dashboard channel
+	timer  *time.Timer
+	hash   map[string]string // guild -> hash of what was last shown
+	run    sync.Mutex        // one refresh at a time
 }
 
 // DashSet is a tournament set waiting on the mods.
@@ -189,14 +191,14 @@ func DashboardButtons(d DashData) []discordgo.MessageComponent {
 	return rows
 }
 
-// dashData gathers what the dashboard shows for the main server.
-func (b *Bot) dashData(ctx context.Context, main *GuildConfig) DashData {
+// dashData gathers what server g's dashboard shows.
+func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 	d := DashData{Now: b.now()}
 	if ms, err := b.store.DisputedMatches(ctx); err == nil {
 		sort.Slice(ms, func(i, j int) bool { return ms[i].Report.DisputedAt.Before(ms[j].Report.DisputedAt) })
 		d.Disputes = ms
 	}
-	if t, err := b.store.ActiveTournament(ctx, main.GuildID); err == nil && t != nil && t.State == TStateRunning {
+	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err == nil && t != nil && t.State == TStateRunning {
 		if ms, err := b.store.TMatches(ctx, t.ID); err == nil {
 			d.Sets = DashSets(t, ms)
 		}
@@ -216,11 +218,11 @@ func (b *Bot) dashData(ctx context.Context, main *GuildConfig) DashData {
 }
 
 // pokeDashboard asks for a refresh dashDebounce from now (one for every request in between). Nothing happens while
-// no dashboard is set (or before the first dashboardTick has read it).
+// no server has a dashboard (or before the first dashboardTick has read them).
 func (b *Bot) pokeDashboard() {
 	b.dash.mu.Lock()
 	defer b.dash.mu.Unlock()
-	if !b.dash.loaded || b.dash.channel == "" || b.dash.timer != nil {
+	if !b.dash.loaded || !b.dash.any || b.dash.timer != nil {
 		return
 	}
 	b.dash.timer = time.AfterFunc(dashDebounce, func() {
@@ -231,45 +233,57 @@ func (b *Bot) pokeDashboard() {
 	})
 }
 
-// dashboardTick (every dashEvery): reads the dashboard channel and refreshes it.
+// dashboardTick (every dashEvery): reads which servers have a dashboard and refreshes them.
 func (b *Bot) dashboardTick() {
-	main := b.mainGuild()
-	if main == nil || b.store == nil {
+	if b.store == nil {
 		return
 	}
 	ctx, cancel := b.ctx()
-	ch, err := b.store.Meta(ctx, "dashboard_channel:"+main.GuildID)
-	cancel()
-	if err != nil {
-		return
+	any := false
+	for _, g := range b.guildList() {
+		ch, err := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID)
+		if err != nil {
+			cancel()
+			return
+		}
+		any = any || ch != ""
 	}
+	cancel()
 	b.dash.mu.Lock()
-	b.dash.loaded, b.dash.channel = true, ch
+	b.dash.loaded, b.dash.any = true, any
 	b.dash.mu.Unlock()
 	b.refreshDashboard()
 }
 
-// refreshDashboard edits the dashboard when what it shows changed (posts it when there is none or it was deleted).
+// refreshDashboard refreshes every server's dashboard (refreshDashboardIn).
 func (b *Bot) refreshDashboard() {
 	b.dash.run.Lock()
 	defer b.dash.run.Unlock()
-	main := b.mainGuild()
-	if main == nil {
-		return
+	for _, g := range b.guildList() {
+		g := g
+		b.refreshDashboardIn(&g)
 	}
+}
+
+// refreshDashboardIn edits server g's dashboard when what it shows changed (posts it when there is none or it was
+// deleted). Caller holds b.dash.run.
+func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	ch, err := b.store.Meta(ctx, "dashboard_channel:"+main.GuildID)
+	ch, err := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID)
 	if err != nil || ch == "" {
 		return
 	}
-	msgID, _ := b.store.Meta(ctx, "dashboard_msg:"+main.GuildID)
-	d := b.dashData(ctx, main)
+	msgID, _ := b.store.Meta(ctx, "dashboard_msg:"+g.GuildID)
+	d := b.dashData(ctx, g)
 	text, comps := DashboardText(d), DashboardButtons(d)
 	h := sha1.Sum([]byte(text + fmt.Sprint(customIDsOf(comps))))
 	hash := hex.EncodeToString(h[:8])
 	b.dash.mu.Lock()
-	same := msgID != "" && hash == b.dash.hash
+	if b.dash.hash == nil {
+		b.dash.hash = map[string]string{}
+	}
+	same := msgID != "" && hash == b.dash.hash[g.GuildID]
 	b.dash.mu.Unlock()
 	if same {
 		return
@@ -279,26 +293,26 @@ func (b *Bot) refreshDashboard() {
 		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &full, Components: &comps, AllowedMentions: noMentions()})
 		if err == nil {
 			b.dash.mu.Lock()
-			b.dash.hash = hash
+			b.dash.hash[g.GuildID] = hash
 			b.dash.mu.Unlock()
 			return
 		}
 		var re *discordgo.RESTError
 		if !errors.As(err, &re) || re.Response == nil || re.Response.StatusCode != http.StatusNotFound {
-			log.Printf("mod dashboard edit: %v", err) // tried again at the next refresh
+			log.Printf("mod dashboard edit in %s: %v", g.GuildID, err) // tried again at the next refresh
 			return
 		}
 	}
 	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
 	if err != nil {
-		log.Printf("mod dashboard post: %v", err)
+		log.Printf("mod dashboard post in %s: %v", g.GuildID, err)
 		return
 	}
-	if err := b.store.SetMeta(ctx, "dashboard_msg:"+main.GuildID, msg.ID); err != nil {
+	if err := b.store.SetMeta(ctx, "dashboard_msg:"+g.GuildID, msg.ID); err != nil {
 		log.Printf("mod dashboard id: %v", err)
 	}
 	b.dash.mu.Lock()
-	b.dash.hash = hash
+	b.dash.hash[g.GuildID] = hash
 	b.dash.mu.Unlock()
 }
 
@@ -317,14 +331,12 @@ func customIDsOf(comps []discordgo.MessageComponent) []string {
 }
 
 var modDashboardOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "mod_dashboard",
-	Description: "Main server: the self-updating mod dashboard (keep the channel mods-only)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "The self-updating mod dashboard (keep the channel mods-only)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
-// setupDashboard (/setup mod_dashboard, Manage Server already checked): main server only. Stores the channel,
-// removes the old message (best effort) and posts the new one right away. Returns a refusal text, "" when done.
+// setupDashboard (/setup mod_dashboard, Manage Server already checked): any approved server (batch 21). Stores the
+// channel, removes the old message (best effort) and posts the new one right away. Returns a refusal text, "" when
+// done.
 func (b *Bot) setupDashboard(g *GuildConfig, ch string) string {
-	if !g.Main {
-		return "The mod dashboard is only for the main FFC server."
-	}
 	if ch == "" {
 		return "Pick a text channel."
 	}
@@ -344,17 +356,15 @@ func (b *Bot) setupDashboard(g *GuildConfig, ch string) string {
 		return "Couldn't save that. Try again."
 	}
 	b.dash.mu.Lock()
-	b.dash.loaded, b.dash.channel, b.dash.hash = true, ch, ""
+	b.dash.loaded, b.dash.any = true, true
+	delete(b.dash.hash, g.GuildID)
 	b.dash.mu.Unlock()
 	go b.refreshDashboard()
 	return ""
 }
 
-// dashboardSetupLine: the /setup reply line (main server only).
+// dashboardSetupLine: the /setup reply line.
 func (b *Bot) dashboardSetupLine(g *GuildConfig) string {
-	if !g.Main {
-		return ""
-	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	if ch, _ := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID); ch != "" {
@@ -384,7 +394,7 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 			return
 		}
 	default:
-		if !g.Main || !CanModerate(g, i.Member) {
+		if !CanModerate(g, i.Member) {
 			b.replyEphemeral(i, onlyModsText(g))
 			return
 		}

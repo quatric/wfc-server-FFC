@@ -36,8 +36,8 @@ func TestLFBBoardText(t *testing.T) {
 
 func TestLFBConfig(t *testing.T) {
 	c := &Config{Guilds: []GuildConfig{{GuildID: "100000000000000001", Main: true}, {GuildID: "100000000000000002"}}}
-	if !c.LFBPings(&c.Guilds[0]) || c.LFBPings(&c.Guilds[1]) || c.LFBPingRole() != "Battle pings" {
-		t.Fatal("defaults")
+	if !c.LFBPings(&c.Guilds[0]) || !c.LFBPings(&c.Guilds[1]) || c.LFBPingRole() != "Battle pings" {
+		t.Fatal("defaults (batch 21: on in every server)")
 	}
 	c.LFB = LFBConfig{PingRole: "Pings", Pings: map[string]bool{"100000000000000001": false, "100000000000000002": true}}
 	if c.LFBPings(&c.Guilds[0]) || !c.LFBPings(&c.Guilds[1]) || c.LFBPingRole() != "Pings" || len(c.validateBatch17b()) != 0 {

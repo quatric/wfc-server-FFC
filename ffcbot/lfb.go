@@ -26,7 +26,7 @@ import (
 //   - Pings: an opt-in role (lfb.ping_role, default "Battle pings"; created when missing, never mentionable, members
 //     toggle it with the 🔔 button). When someone STARTS looking, the board's channel gets one short message that
 //     pings that role, at most once per LFBPingEvery (15 minutes) per server, and only in servers that ping
-//     (lfb.pings; default on in the main server, off in offshoots) and where the role exists. Nobody else is
+//     (lfb.pings; batch 21: default on in every server) and where the role exists. Nobody else is
 //     pinged, and the bot never DMs.
 //   - Banned players can't be listed; a player needs a linked profile.
 

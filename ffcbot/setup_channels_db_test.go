@@ -306,15 +306,16 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 	}
 }
 
-// An offshoot gets only the channels it uses, in its existing FFC BOT category; its board doesn't ping, so no
-// Mention All Roles.
+// Batch 21: an offshoot gets the same full set as any server (panel, status embed and mod dashboard included), in its
+// existing FFC BOT category; with lfb.pings off its board doesn't ping, so no Mention All Roles.
 func TestCreateChannelsOffshootPostgres(t *testing.T) {
 	b, fg, _, s := bot18(t)
+	b.cfg().LFB.Pings = map[string]bool{testOff: false}
 	fg.channels = `[{"id":"cat1","name":"ffc bot","type":4},{"id":"x","name":"general","type":0}]`
 	fg.perms = allCreatePerms &^ (discordgo.PermissionMentionEveryone | discordgo.PermissionManageMessages)
 	out, goID := preview18(t, b, fg, testOff, admin("9"))
-	if !strings.Contains(out, "the existing category") || strings.Contains(out, "#status") || strings.Contains(out, "dashboard") ||
-		strings.Contains(out, "Get started panel") || !strings.Contains(out, "Manage Messages") {
+	if !strings.Contains(out, "the existing category") || !strings.Contains(out, "#status") || !strings.Contains(out, "dashboard") ||
+		!strings.Contains(out, "Get started panel") || !strings.Contains(out, "Manage Messages") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, admin("9"), goID))
@@ -327,7 +328,7 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 			t.Fatal(c)
 		}
 	}
-	if strings.Join(names, ",") != "links,battle-reports,leaderboard,tournaments,looking-for-battle,mod-queue" {
+	if strings.Join(names, ",") != "links,battle-reports,leaderboard,status,tournaments,looking-for-battle,mod-queue,mod-dashboard" {
 		t.Fatal(names)
 	}
 	lfb := fg.byName("looking-for-battle")
@@ -342,11 +343,14 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 	if v, _ := s.Meta(ctx, "lfb_channel:"+testOff); v != lfb.ID {
 		t.Fatal(v)
 	}
-	for _, k := range []string{"status_channel:", "dashboard_channel:", metaPanelChannel} {
-		if v, _ := s.Meta(ctx, k+testOff); v != "" {
-			t.Fatal(k, v)
+	for k, want := range map[string]string{"status_channel:": fg.byName("status").ID, "dashboard_channel:": fg.byName("mod-dashboard").ID,
+		metaPanelChannel: fg.byName("links").ID} {
+		if v, _ := s.Meta(ctx, k+testOff); v != want {
+			t.Fatal(k, v, want)
 		}
 	}
+	waitMeta18(t, s, "status_msg:"+testOff)
+	waitMeta18(t, s, "dashboard_msg:"+testOff)
 	if !strings.Contains(sentText(callsTo(calls, "POST", "/channels/offlog/messages")), "create_channels") {
 		t.Fatal(sentText(calls))
 	}

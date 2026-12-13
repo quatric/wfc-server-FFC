@@ -27,41 +27,29 @@ func planKeys(p ChannelPlan, name string) []string {
 	return nil
 }
 
-// The main server gets every channel; an offshoot no panel, status embed or mod dashboard.
-func TestPlanChannelsMainOffshoot(t *testing.T) {
-	main := PlanChannels(true, map[string]string{})
-	if got, want := planNames(main), []string{"links", "battle-reports", "leaderboard", "status", "tournaments", "looking-for-battle",
+// Batch 21: every approved server gets the same full set (the panel, status embed and dashboard included).
+func TestPlanChannelsEverywhere(t *testing.T) {
+	p := PlanChannels(map[string]string{})
+	if got, want := planNames(p), []string{"links", "battle-reports", "leaderboard", "status", "tournaments", "looking-for-battle",
 		"mod-queue", "mod-log", "mod-dashboard"}; !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
-	if k := planKeys(main, "links"); !reflect.DeepEqual(k, []string{"links_channel", "panel"}) {
+	if k := planKeys(p, "links"); !reflect.DeepEqual(k, []string{"links_channel", "panel"}) {
 		t.Fatal(k)
 	}
-	if k := planKeys(main, "leaderboard"); !reflect.DeepEqual(k, []string{"leaderboard_channel", "leaderboard_live"}) {
+	if k := planKeys(p, "leaderboard"); !reflect.DeepEqual(k, []string{"leaderboard_channel", "leaderboard_live"}) {
 		t.Fatal(k)
 	}
-	for _, c := range main.Create {
+	for _, c := range p.Create {
 		if c.Mod != strings.HasPrefix(c.Name, "mod-") {
 			t.Fatal("privacy", c)
-		}
-	}
-	off := PlanChannels(false, map[string]string{})
-	if got, want := planNames(off), []string{"links", "battle-reports", "leaderboard", "tournaments", "looking-for-battle",
-		"mod-queue", "mod-log"}; !reflect.DeepEqual(got, want) {
-		t.Fatal(got)
-	}
-	for _, c := range off.Create {
-		for _, k := range c.Keys {
-			if k == "panel" || k == "status_channel" || k == "mod_dashboard" {
-				t.Fatal("main-only setting in an offshoot:", k)
-			}
 		}
 	}
 }
 
 // Only unset settings get a channel; a set one is kept, and the panel and live board share an existing channel.
 func TestPlanChannelsOnlyUnset(t *testing.T) {
-	p := PlanChannels(true, map[string]string{"links_channel": "L", "log_channel": "LOG", "leaderboard_live": "LIVE", "status_channel": "ST"})
+	p := PlanChannels(map[string]string{"links_channel": "L", "log_channel": "LOG", "leaderboard_live": "LIVE", "status_channel": "ST"})
 	if got, want := planNames(p), []string{"battle-reports", "leaderboard", "tournaments", "looking-for-battle", "mod-queue", "mod-dashboard"}; !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
@@ -78,7 +66,7 @@ func TestPlanChannelsOnlyUnset(t *testing.T) {
 	for _, s := range createSlots {
 		all[s.Key] = "x"
 	}
-	if p := PlanChannels(true, all); !p.Empty() {
+	if p := PlanChannels(all); !p.Empty() {
 		t.Fatal(p)
 	}
 }
@@ -153,7 +141,7 @@ func TestChannelOverwrites(t *testing.T) {
 
 // What the bot must have: Manage Channels, Manage Roles and every bit it sets in an overwrite.
 func TestMissingCreatePerms(t *testing.T) {
-	main := PlanChannels(true, map[string]string{})
+	main := PlanChannels(map[string]string{})
 	all := int64(discordgo.PermissionManageChannels | discordgo.PermissionManageRoles | discordgo.PermissionViewChannel |
 		discordgo.PermissionSendMessages | discordgo.PermissionEmbedLinks | discordgo.PermissionReadMessageHistory |
 		discordgo.PermissionCreatePublicThreads | discordgo.PermissionCreatePrivateThreads | discordgo.PermissionSendMessagesInThreads |
@@ -168,8 +156,8 @@ func TestMissingCreatePerms(t *testing.T) {
 	if !reflect.DeepEqual(m, []string{"Manage Roles", "Mention @everyone, @here, and All Roles"}) {
 		t.Fatal(m)
 	}
-	// An offshoot doesn't ping from its board: no Mention All Roles needed.
-	if m := MissingCreatePerms(PlanChannels(false, nil), all&^discordgo.PermissionMentionEveryone, "G", "BOT", "", false); m != nil {
+	// A server whose board doesn't ping (lfb.pings false): no Mention All Roles needed.
+	if m := MissingCreatePerms(PlanChannels(nil), all&^discordgo.PermissionMentionEveryone, "G", "BOT", "", false); m != nil {
 		t.Fatal(m)
 	}
 	if m := MissingCreatePerms(main, 0, "G", "BOT", "", true); len(m) < 2 || m[0] != "Manage Channels" || m[1] != "Manage Roles" {
@@ -182,7 +170,7 @@ func TestMissingCreatePerms(t *testing.T) {
 
 // The preview lists only what is missing, what stays, and says when no mod role is set.
 func TestCreatePreviewText(t *testing.T) {
-	p := PlanChannels(true, map[string]string{"battle_channel": "B", "log_channel": "LOG", "links_channel": "L"})
+	p := PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG", "links_channel": "L"})
 	txt := CreatePreviewText(p, "", false, true)
 	for _, want := range []string{"a new category **FFC BOT**", "#leaderboard: weekly leaderboard, live leaderboard", "#status", "#mod-queue",
 		"#mod-dashboard", "Get started panel: uses the existing <#L>", "battle reports <#B>", "mod log <#LOG>", "No mod role is set",
@@ -196,9 +184,9 @@ func TestCreatePreviewText(t *testing.T) {
 			t.Fatalf("%q listed:\n%s", not, txt)
 		}
 	}
-	txt = CreatePreviewText(PlanChannels(false, nil), "MOD", true, false)
+	txt = CreatePreviewText(PlanChannels(nil), "MOD", true, false)
 	if !strings.Contains(txt, "the existing category") || !strings.Contains(txt, "<@&MOD>") || strings.Contains(txt, "No mod role") ||
-		strings.Contains(txt, "#status") || strings.Contains(txt, "Battle pings") {
+		!strings.Contains(txt, "#status") || strings.Contains(txt, "Battle pings") {
 		t.Fatal(txt)
 	}
 }

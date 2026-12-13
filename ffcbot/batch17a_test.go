@@ -239,13 +239,16 @@ func TestHelpCard(t *testing.T) {
 	}
 }
 
-// Item 1: /setup panel (main server only) posts one panel (batch 19: not pinned) with four buttons; it is posted again when it
-// was deleted; every button answers privately ("Link my game" opens the friend-code form).
+// Item 1: /setup panel (batch 21: in any approved server) posts one panel (batch 19: not pinned) with four buttons; it is
+// posted again when it was deleted; every button answers privately ("Link my game" opens the friend-code form).
 func TestGetStartedPanel(t *testing.T) {
 	b, rd, fs, kv := routedBot(t)
 	ctx := context.Background()
-	if msg := b.setupPanel(b.guild(testOff), "pc"); !strings.Contains(msg, "only for the main") {
-		t.Fatal(msg)
+	if msg := b.setupPanel(b.guild(testOff), "opc"); msg != "" {
+		t.Fatal("batch 21: an offshoot gets a panel too:", msg)
+	}
+	if out := sentText(rd.take()); !strings.Contains(out, "POST /api/v9/channels/opc/messages") || kv.m[metaPanelChannel+testOff] != "opc" {
+		t.Fatal(out)
 	}
 	if msg := b.setupPanel(b.guild(testMain), "pc"); msg != "" {
 		t.Fatal(msg)

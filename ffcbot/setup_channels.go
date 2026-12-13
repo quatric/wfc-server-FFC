@@ -21,8 +21,8 @@ import (
 //   - Public, read-only channels: @everyone keeps the server's view permission but can't send messages or start
 //     threads; the bot can post. Mod-only channels: @everyone can't see them; the mod role and the bot can (admins
 //     see them through their own permissions). Without a mod role only admins see them, and the preview says so.
-//   - Main server and offshoots get the channels they use (createSlots: panel, status embed and mod dashboard are
-//     main-server only; offshoots keep their own mod queue and mod log for tournament notes and mod actions).
+//   - Every approved server gets the same full set (batch 21: all servers are equal; before, the panel, the status
+//     embed and the mod dashboard were main-server only).
 //   - Each new channel is then assigned through the same code /setup x:#channel runs (SetGuildChannels, the
 //     panel, the live leaderboard, the status embed, the mod dashboard, the looking-for-battle board), and the
 //     normal settings summary follows.
@@ -41,27 +41,26 @@ const (
 
 // createSlot: a setting create_channels can fill.
 type createSlot struct {
-	Key      string // the /setup option
-	Label    string // as the preview shows it
-	Channel  string // the channel created for it
-	Share    string // a setting whose channel this one uses when that one is already set ("" = none)
-	Mod      bool   // mod-only channel
-	MainOnly bool   // only the main server uses it
+	Key     string // the /setup option
+	Label   string // as the preview shows it
+	Channel string // the channel created for it
+	Share   string // a setting whose channel this one uses when that one is already set ("" = none)
+	Mod     bool   // mod-only channel
 }
 
 // createSlots: every setting create_channels fills, in the order the channels are created.
 var createSlots = []createSlot{
 	{Key: "links_channel", Label: "link channel", Channel: "links"},
-	{Key: "panel", Label: "Get started panel", Channel: "links", Share: "links_channel", MainOnly: true},
+	{Key: "panel", Label: "Get started panel", Channel: "links", Share: "links_channel"},
 	{Key: "battle_channel", Label: "battle reports", Channel: "battle-reports"},
 	{Key: "leaderboard_channel", Label: "weekly leaderboard", Channel: "leaderboard"},
 	{Key: "leaderboard_live", Label: "live leaderboard", Channel: "leaderboard", Share: "leaderboard_channel"},
-	{Key: "status_channel", Label: "status embed", Channel: "status", MainOnly: true},
+	{Key: "status_channel", Label: "status embed", Channel: "status"},
 	{Key: "tournament_channel", Label: "tournaments", Channel: "tournaments"},
 	{Key: "lfb_channel", Label: "looking-for-battle board", Channel: "looking-for-battle"},
 	{Key: "modqueue_channel", Label: "mod queue", Channel: "mod-queue", Mod: true},
 	{Key: "log_channel", Label: "mod log", Channel: "mod-log", Mod: true},
-	{Key: "mod_dashboard", Label: "mod dashboard", Channel: "mod-dashboard", Mod: true, MainOnly: true},
+	{Key: "mod_dashboard", Label: "mod dashboard", Channel: "mod-dashboard", Mod: true},
 }
 
 func slotByKey(key string) createSlot {
@@ -96,13 +95,10 @@ type ChannelPlan struct {
 func (p ChannelPlan) Empty() bool { return len(p.Create) == 0 && len(p.Reuse) == 0 }
 
 // PlanChannels: the plan for a server. cur maps each setting to its channel id ("" = not set).
-func PlanChannels(main bool, cur map[string]string) ChannelPlan {
+func PlanChannels(cur map[string]string) ChannelPlan {
 	var p ChannelPlan
 	idx := map[string]int{}
 	for _, s := range createSlots {
-		if s.MainOnly && !main {
-			continue
-		}
 		if id := cur[s.Key]; id != "" {
 			p.Kept = append(p.Kept, ChannelAssign{s.Key, id})
 			continue
@@ -360,7 +356,7 @@ func (b *Bot) findCategory(guildID string) (string, error) {
 func (b *Bot) createPrep(i *discordgo.InteractionCreate, g *GuildConfig) (p ChannelPlan, botID string, botPerms int64, category string, text string) {
 	ctx, cancel := b.ctx()
 	defer cancel()
-	p = PlanChannels(g.Main, b.createState(ctx, g))
+	p = PlanChannels(b.createState(ctx, g))
 	if p.Empty() {
 		return p, "", 0, "", "Every FFC BOT channel this server uses is already set; nothing to create.\n\n" + b.setupSummary(g)
 	}

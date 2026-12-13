@@ -18,7 +18,8 @@ import (
 // public /api/ffc/online + /api/ffc/health, without rooms and uptime) and
 //   - sets its presence to e.g. "5 online · 2 battling" (only when the text changes: gateway presence updates are
 //     rate limited),
-//   - keeps ONE status embed in the main server's status channel (/setup status_channel, main-server admins), edited
+//   - keeps ONE status embed in each server's status channel (/setup status_channel, admins; batch 21: any approved
+//     server, was the main server only), edited
 //     in place, and only when something shown changes (uptime is shown coarsely so it changes at most hourly). It
 //     never posts a new message each minute: a new one only when there is none yet or the old one was deleted.
 // The channel and message id are kept in the meta table (status_channel:<guild>, status_msg:<guild>): no schema
@@ -127,8 +128,8 @@ type kv interface {
 type statusState struct {
 	mu       sync.Mutex
 	presence string
-	embed    string // JSON of the last embed sent
-	meta     kv     // nil = b.store
+	embed    map[string]string // guild -> JSON of the last embed sent there (batch 21: one per server)
+	meta     kv                // nil = b.store
 }
 
 func (b *Bot) statusKV() kv {
@@ -159,27 +160,28 @@ func (b *Bot) statusTick() {
 	b.publishStatus(ctx, b.statusEmbed17b(StatusEmbed(st, err))) // batch 17b: + looking to battle (status17b.go)
 }
 
-// publishStatus edits the main server's status embed when it changed; posts it when there is none (or it was
+// publishStatus edits every server's status embed when it changed; posts it when there is none (or it was
 // deleted). Caller holds b.status.mu.
 func (b *Bot) publishStatus(ctx context.Context, e *discordgo.MessageEmbed) {
-	var main *GuildConfig
 	for _, g := range b.guildList() {
-		if g.Main {
-			g := g
-			main = &g
-		}
+		cp := *e
+		b.publishStatusIn(ctx, g.GuildID, &cp)
 	}
-	if main == nil {
-		return
-	}
+}
+
+// publishStatusIn: publishStatus for one server. Caller holds b.status.mu.
+func (b *Bot) publishStatusIn(ctx context.Context, guildID string, e *discordgo.MessageEmbed) {
 	store := b.statusKV()
-	ch, err := store.Meta(ctx, "status_channel:"+main.GuildID)
+	ch, err := store.Meta(ctx, "status_channel:"+guildID)
 	if err != nil || ch == "" {
 		return
 	}
-	msgID, _ := store.Meta(ctx, "status_msg:"+main.GuildID)
+	if b.status.embed == nil {
+		b.status.embed = map[string]string{}
+	}
+	msgID, _ := store.Meta(ctx, "status_msg:"+guildID)
 	raw, _ := json.Marshal(e)
-	if msgID != "" && string(raw) == b.status.embed {
+	if msgID != "" && string(raw) == b.status.embed[guildID] {
 		return
 	}
 	e.Timestamp = b.now().UTC().Format(time.RFC3339)
@@ -188,36 +190,34 @@ func (b *Bot) publishStatus(ctx context.Context, e *discordgo.MessageEmbed) {
 	if msgID != "" {
 		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Embeds: &embeds, Content: &empty, AllowedMentions: noMentions()})
 		if err == nil {
-			b.status.embed = string(raw)
+			b.status.embed[guildID] = string(raw)
 			return
 		}
 		var re *discordgo.RESTError
 		if !errors.As(err, &re) || re.Response == nil || re.Response.StatusCode != http.StatusNotFound {
-			log.Printf("status embed edit: %v", err) // retried next minute
+			log.Printf("status embed edit in %s: %v", guildID, err) // retried next minute
 			return
 		}
 		msgID = "" // deleted: post a new one
 	}
 	msg, err := b.postMessage(ch, &discordgo.MessageSend{Embeds: embeds, AllowedMentions: noMentions()})
 	if err != nil {
-		log.Printf("status embed post: %v", err)
+		log.Printf("status embed post in %s: %v", guildID, err)
 		return
 	}
-	if err := store.SetMeta(ctx, "status_msg:"+main.GuildID, msg.ID); err != nil {
+	if err := store.SetMeta(ctx, "status_msg:"+guildID, msg.ID); err != nil {
 		log.Printf("status embed id: %v", err)
 	}
-	b.status.embed = string(raw)
+	b.status.embed[guildID] = string(raw)
 }
 
 var statusChannelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "status_channel",
-	Description: "Main server: the live server-status embed", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "The live server-status embed", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
-// setupStatusChannel (/setup status_channel, Manage Server already checked): main server only. Stores the channel,
-// removes the old embed (best effort) and posts the new one right away. Returns a refusal text, "" when done.
+// setupStatusChannel (/setup status_channel, Manage Server already checked): any approved server (batch 21). Stores
+// the channel, removes the old embed (best effort) and posts the new one right away. Returns a refusal text, "" when
+// done.
 func (b *Bot) setupStatusChannel(i *discordgo.InteractionCreate, g *GuildConfig, ch string) string {
-	if !g.Main {
-		return "The status embed is only for the main FFC server."
-	}
 	if ch == "" {
 		return "Pick a text channel."
 	}
@@ -234,7 +234,7 @@ func (b *Bot) setupStatusChannel(i *discordgo.InteractionCreate, g *GuildConfig,
 			_ = b.s.ChannelMessageDelete(oldCh, oldMsg)
 		}
 	}
-	b.status.embed = ""
+	delete(b.status.embed, g.GuildID)
 	b.status.mu.Unlock()
 	if err != nil {
 		log.Printf("status channel: %v", err)
@@ -244,11 +244,8 @@ func (b *Bot) setupStatusChannel(i *discordgo.InteractionCreate, g *GuildConfig,
 	return ""
 }
 
-// statusSetupLine: the /setup reply line for the status channel (main server only).
+// statusSetupLine: the /setup reply line for the status channel.
 func (b *Bot) statusSetupLine(g *GuildConfig) string {
-	if !g.Main {
-		return ""
-	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	ch, _ := b.statusKV().Meta(ctx, "status_channel:"+g.GuildID)

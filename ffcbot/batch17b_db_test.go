@@ -216,10 +216,12 @@ func TestLFBBoardPostgres(t *testing.T) {
 	}
 }
 
-// Offshoots: no pings and no 🔔 button by default; a player with several profiles picks one from a menu.
+// A server with lfb.pings off (batch 21: pings are on by default everywhere): no pings and no 🔔 button; a player with
+// several profiles picks one from a menu.
 func TestLFBOffshootAndPickPostgres(t *testing.T) {
 	b, rd, fs, s := bot17b(t)
 	ctx := context.Background()
+	b.cfg().LFB.Pings = map[string]bool{testOff: false}
 	b.onInteraction(b.s, slash(testOff, admin("9"), "setup", chanOpt("lfb_channel", "offlfb")))
 	calls := rd.take()
 	if p := callsTo(calls, "POST", "/channels/offlfb/messages"); len(p) != 1 || strings.Contains(p[0].Body, "lfb:ping") {

@@ -601,14 +601,10 @@ func TestModDashboardPostgres(t *testing.T) {
 	ms := SwissRoundMatches(nil, ps, 1)
 	ms[1].NoShowFlagged, ms[1].PlayableAt = true, time.Now()
 	_ = s.SaveTMatches(ctx, tr.ID, ms)
-	// /setup mod_dashboard: main server only.
+	// /setup mod_dashboard (batch 21: any approved server; this test uses the main server's).
 	admin := &discordgo.Member{User: &discordgo.User{ID: "5"}, Permissions: discordgo.PermissionAdministrator}
 	chOpt := &discordgo.ApplicationCommandInteractionDataOption{Name: "mod_dashboard", Type: discordgo.ApplicationCommandOptionChannel, Value: "dash"}
-	b.onInteraction(b.s, slash(testOff, admin, "setup", chOpt))
-	if out := sent17(rd.take()); !strings.Contains(out, "only for the main FFC server") {
-		t.Fatal(out)
-	}
-	b.dashboardTick() // reads the (empty) channel: loaded
+	b.dashboardTick() // reads the (empty) channels: loaded
 	rd.take()
 	b.onInteraction(b.s, slash(testMain, admin, "setup", chOpt))
 	for k := 0; k < 200; k++ { // the first post runs in the background

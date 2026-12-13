@@ -11,7 +11,7 @@ import (
 //
 //	"lfb": {                          the "Looking for battle" board (lfb.go)
 //	  "ping_role": "Battle pings",    the opt-in role the board pings (created if missing; never mentionable)
-//	  "pings": {"<guild id>": true}   which servers ping that role; missing = on in the main server, off in offshoots
+//	  "pings": {"<guild id>": true}   which servers ping that role; missing = on (batch 21: every server)
 //	}
 //	"rating_tiers": {                 optional tier roles by rating (tiers.go); off in every server by default
 //	  "guilds": {"<guild id>": true}, the servers that give them
@@ -96,7 +96,8 @@ func (c *Config) LFBPingRole() string {
 	return DefaultLFBPingRole
 }
 
-// LFBPings: whether g pings the role when someone starts looking (lfb.pings; default on in the main server only).
+// LFBPings: whether g pings the role when someone starts looking (lfb.pings; batch 21: default on in every server,
+// was the main server only). Members still opt in to the role.
 func (c *Config) LFBPings(g *GuildConfig) bool {
 	if g == nil {
 		return false
@@ -104,5 +105,5 @@ func (c *Config) LFBPings(g *GuildConfig) bool {
 	if v, ok := c.LFB.Pings[g.GuildID]; ok {
 		return v
 	}
-	return g.Main
+	return true
 }

@@ -519,12 +519,22 @@ func TestStatusEmbedEditedInPlace(t *testing.T) {
 	if p, e, _ := posts(); p != 1 || e != 1 {
 		t.Fatal("deleted embed", p, e)
 	}
-	// Offshoot admins can't set it; the main server's can (old embed removed).
-	b.onInteraction(b.s, slash(testOff, &discordgo.Member{User: &discordgo.User{ID: "9"}, Permissions: discordgo.PermissionManageGuild},
-		"setup", &discordgo.ApplicationCommandInteractionDataOption{Name: "status_channel", Type: discordgo.ApplicationCommandOptionChannel, Value: "x"}))
-	// Batch 16: /setup defers (ephemeral) first, then edits the answer.
-	if c := gd.take(); len(c) != 2 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[1].Body, "only for the main FFC server") {
-		t.Fatal(sentText(c))
+	// Batch 21: any approved server can have its own status embed (the offshoot's admins too).
+	if msg := b.setupStatusChannel(nil, b.guild(testOff), "offch"); msg != "" {
+		t.Fatal(msg)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if v, _ := kvs.Meta(context.Background(), "status_msg:"+testOff); v != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no status embed in the offshoot")
+		}
+	}
+	b.status.mu.Lock()
+	b.status.mu.Unlock()
+	if out := sentText(gd.take()); !strings.Contains(out, "POST /api/v9/channels/offch/messages") || strings.Contains(out, "PATCH") {
+		t.Fatal("offshoot embed:", out)
 	}
 	if msg := b.setupStatusChannel(nil, b.guild(testMain), "newch"); msg != "" {
 		t.Fatal(msg)

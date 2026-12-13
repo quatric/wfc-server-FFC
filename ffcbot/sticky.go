@@ -64,14 +64,16 @@ func (b *Bot) postMessage(ch string, m *discordgo.MessageSend) (*discordgo.Messa
 	return msg, err
 }
 
-// stickyRefs: every sticky message the meta table knows (main server's panel; every server's board). ch != "":
-// only those in that channel.
+// stickyRefs: every sticky message the meta table knows (every server's panel and board; batch 21: the panel was
+// the main server's only). ch != "": only those in that channel.
 func (b *Bot) stickyRefs(ctx context.Context, ch string) []stickyRef {
 	var out []stickyRef
-	if kv, main := b.uxKV(), b.mainGuild(); kv != nil && main != nil {
-		if c, _ := kv.Meta(ctx, metaPanelChannel+main.GuildID); c != "" && (ch == "" || c == ch) {
-			id, _ := kv.Meta(ctx, metaPanelMsg+main.GuildID)
-			out = append(out, stickyRef{guildID: main.GuildID, channel: c, msgID: id})
+	if kv := b.uxKV(); kv != nil {
+		for _, g := range b.guildList() { // batch 21: every server's panel
+			if c, _ := kv.Meta(ctx, metaPanelChannel+g.GuildID); c != "" && (ch == "" || c == ch) {
+				id, _ := kv.Meta(ctx, metaPanelMsg+g.GuildID)
+				out = append(out, stickyRef{guildID: g.GuildID, channel: c, msgID: id})
+			}
 		}
 	}
 	if b.store != nil {
