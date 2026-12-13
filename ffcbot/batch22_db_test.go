@@ -159,14 +159,14 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	if out := g.out21(); !strings.Contains(out, "You just used /tierlist") {
 		t.Fatal(out)
 	}
-	// One vivosaur.
-	b.onInteraction(b.s, slash(testMain, member("2"), "tierlist", strOpt("vivosaur", "AEROS")))
-	if out := g.out21(); !strings.Contains(out, `"title":"Vivosaur tier list"`) || !strings.Contains(out, `**Aeros** (Aerosteon) · #101 · **S** tier\n**Note:** 1 fast opener everyone`) ||
-		strings.Contains(out, `"flags":64`) {
+	// One vivosaur (batch 25: /vivo, the tier and note from the list).
+	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "AEROS")))
+	if out := g.out21(); !strings.Contains(out, `"title":"#101 Aeros (Aerosteon)"`) || !strings.Contains(out, `"description":"**S** tier · Air`) ||
+		!strings.Contains(out, `-# Tier note: 1 fast opener everyone`) || strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("3"), "tierlist", strOpt("vivosaur", "Nobody")))
-	if out := g.out21(); !strings.Contains(out, "isn't on the tier list yet") || !strings.Contains(out, `"flags":64`) {
+	b.onInteraction(b.s, slash(testMain, member("3"), "vivo", strOpt("name", "Nobody")))
+	if out := g.out21(); !strings.Contains(out, "No vivosaur called **Nobody**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 
@@ -174,8 +174,9 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	cfg := *b.cfg()
 	cfg.VivosaurNames = []string{"Aerosaur", "Aeros", "Tricera"}
 	b.cfgp.Store(&cfg)
-	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "tierlist", focused(strOpt("vivosaur", "ae"))))
-	if cs := choicesOf(t, g.calls21()); fmt.Sprint(cs) != "[[Aeros (Aerosteon) · #101 · S tier Aeros]]" { // batch 23: with the roster's long name and number
+	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "vivo", focused(strOpt("name", "ae"))))
+	if cs := choicesOf(t, g.calls21()); fmt.Sprint(cs) != "[[Aeros (Aerosteon) · #101 · S tier Aeros] [Aopteryx (Archaeopteryx) · #31 Aopteryx] "+
+		"[Nasaur (Leaellynasaurus) · #62 Nasaur] [Archaeo (Archaeoceratops) · #106 Archaeo]]" { // batch 25: /vivo offers the roster (not the config names)
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete22(testMain, mod, "mod", subOpt("tier-set", focused(strOpt("vivosaur", "ae")))))

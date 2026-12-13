@@ -1,0 +1,434 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Batch 25 (owner: "we need to have a stat command instead that can also include the tier"; "we should include even
+// more info"): /vivo, its pages and selects, the medal, the icon emojis and their fallback.
+
+// The owner's example (Chelon ?statblock): Blitzigon at rank 20 with the gold fossil.
+func TestBatch25Blitzigon(t *testing.T) {
+	d, v, ok := VivoByName("blitzigon")
+	if !ok || d.Row != 159 || v.ID != 121 {
+		t.Fatal(ok, v)
+	}
+	total, bonus := d.StatsAt(20, "gold")
+	if total != (VivoStats{540, 86, 41, 38, 12}) || bonus != (VivoStats{100, 5, 5, 5, 5}) {
+		t.Fatal(total, bonus)
+	}
+	az, own, ok := d.SupportAt(20)
+	if !ok || !own || az != (VivoAZ{20, -10, 80, -40}) || d.RangeName != "Mid-Range" || d.Crit != 20 || d.DefaultFossil != "gold" {
+		t.Fatal(az, own, d.RangeName, d.Crit)
+	}
+	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, &VivoTier{Name: "Blitzigon", Tier: "B"}, nil)
+	want := "**B** tier · Air · Mid-Range / Large\n" +
+		"⭐ **Rank 20** · Gold fossil\n" +
+		"❤️ LP **540** +100\n⚔️ Atk **86** +5\n🛡️ Def **41** +5\n🎯 Acc **38** +5\n👟 Spd **12** +5\n" +
+		"**Support effects: Own AZ**\n⚔️ Atk ↑20% · 🛡️ Def ↓10%\n🎯 Acc ↑80% · 👟 Spd ↓40%\n" +
+		"**Crit chance:** 20%"
+	if e.Title != "#121 Blitzigon" || e.Description != want || e.Thumbnail.URL != "attachment://medal.png" || e.Footer.Text != vivoCredit {
+		t.Fatalf("%q\n%s", e.Title, e.Description)
+	}
+	// Lower ranks: the stats and the support effect of that rank, the fossil's bonus still added.
+	total, _ = d.StatsAt(1, "gold")
+	if az, _, _ := d.SupportAt(1); total != (VivoStats{157, 27, 13, 33, 10}) || az != (VivoAZ{6, -3, 24, -12}) {
+		t.Fatal(total, az)
+	}
+	// T-Rex: four silver fossils, silver arms by default; the long name in the title.
+	d, v, _ = VivoByName("Tyrannosaurus")
+	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: d.DefaultFossil}, nil, nil)
+	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n⭐ **Rank 20** · Silver fossil (arms≈)\n❤️ LP **620** +20\n⚔️ Atk **109** +10\n🛡️ Def **50**\n") {
+		t.Fatal(e.Description)
+	}
+}
+
+// Every dex vivosaur renders every page at every offered rank and fossil, within Discord's limits.
+func TestBatch25AllCards(t *testing.T) {
+	if len(vivoDex) != 210 || len(roster.List) != 204 {
+		t.Fatal(len(vivoDex), len(roster.List))
+	}
+	icons := VivoIcons{}
+	for k := range vivoIconKeys {
+		icons[k] = "<:" + vivoEmojiName(k) + ":123456789012345678>"
+	}
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		if d == nil || d.StoryDup || d.Row >= 193 && d.Row <= 198 {
+			t.Fatal(v)
+		}
+		for _, page := range []string{"stats", "skills", "more"} {
+			for _, rank := range vivoRanks {
+				for _, f := range d.Fossils() {
+					for _, ic := range []VivoIcons{nil, icons} {
+						st := VivoState{Page: page, Row: v.Row, Rank: rank, Fossil: f}
+						e, comps, file, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "Nigo", Note: strings.Repeat("n", vivoNoteMax)}, ic)
+						if err != nil || file == nil {
+							t.Fatal(v.Short, err)
+						}
+						vivoEmbedLimits(t, v.Short+" "+page, e)
+						if len(comps) > 5 {
+							t.Fatal(len(comps))
+						}
+						for _, c := range comps {
+							for _, x := range c.(discordgo.ActionsRow).Components {
+								id := ""
+								switch y := x.(type) {
+								case discordgo.Button:
+									id = y.CustomID
+								case discordgo.SelectMenu:
+									id = y.CustomID
+									if len(y.Options) > 25 {
+										t.Fatal(y.Options)
+									}
+								}
+								if len(id) > 100 {
+									t.Fatal(id)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// The More page names a super evolution both ways; Skills shows the team skill; inferred immunities are marked.
+	d, v, _ := VivoByName("Chasmo")
+	if m := VivoMoreEmbed(d, v, VivoState{}).Description; !strings.Contains(m, "**Super evolution:** into **Blitzigon** with a Miraculous Fossil Rock") {
+		t.Fatal(m)
+	}
+	d, v, _ = VivoByName("Zombie Tyrannosaurus")
+	if m := VivoMoreEmbed(d, v, VivoState{}).Description; !strings.Contains(m, "**Immune to:** Sleep≈, Scare≈, Infection") ||
+		!strings.Contains(m, "-# ≈ = read from the game data") || !strings.Contains(m, "**Ability:** **Resurrect**") {
+		t.Fatal(m)
+	}
+	starts := 0 // abilities that start with a status have no description in the data
+	for _, v := range roster.List {
+		if d := vivoByRow(v.Row); d.Ability.Key == "startWithAStatus" {
+			starts++
+			if m := VivoMoreEmbed(d, v, VivoState{}).Description; !strings.Contains(m, "starts each battle with "+d.Ability.StartStatus.Name) {
+				t.Fatal(m)
+			}
+		}
+	}
+	if starts == 0 {
+		t.Fatal("no start-with-a-status ability")
+	}
+}
+
+func vivoEmbedLimits(t *testing.T, name string, e *discordgo.MessageEmbed) {
+	t.Helper()
+	n := utf8.RuneCountInString(e.Title) + utf8.RuneCountInString(e.Description)
+	if e.Footer != nil {
+		n += utf8.RuneCountInString(e.Footer.Text)
+	}
+	for _, f := range e.Fields {
+		n += utf8.RuneCountInString(f.Name) + utf8.RuneCountInString(f.Value)
+		if utf8.RuneCountInString(f.Value) > 1024 {
+			t.Fatalf("%s: field over 1024", name)
+		}
+	}
+	if utf8.RuneCountInString(e.Title) > 256 || utf8.RuneCountInString(e.Description) > 4096 || n > 6000 || e.Description == "" {
+		t.Fatalf("%s: %d characters", name, n)
+	}
+}
+
+// Autocomplete by either name; the story duplicates (rows 193..198) are never offered twice or as their own entry.
+func TestBatch25Autocomplete(t *testing.T) {
+	b, _, _ := b17Bot(t)
+	ctx := context.Background()
+	cs := b.vivoNameChoices(ctx, "tyranno")
+	if len(cs) == 0 || cs[0].Value != "T-Rex" || cs[0].Name != "T-Rex (Tyrannosaurus) · #1" {
+		t.Fatal(cs)
+	}
+	if cs := b.vivoNameChoices(ctx, "blitz"); len(cs) != 1 || cs[0].Value != "Blitzigon" || cs[0].Name != "Blitzigon · #121" {
+		t.Fatal(cs)
+	}
+	// The six story duplicates share their names with dex rows: each is offered once, as the dex row.
+	for _, typed := range []string{"pachrino", "dilopho", "shoni", "t-rex", "dimorph", "zino", "therizinosaurus"} {
+		n := 0
+		for _, c := range b.vivoNameChoices(ctx, typed) {
+			v, _ := roster.Lookup(fmt.Sprint(c.Value))
+			if v.Row >= 193 && v.Row <= 198 {
+				t.Fatal(typed, v.Row)
+			}
+			if strings.EqualFold(fmt.Sprint(c.Value), typed) || strings.EqualFold(v.Long, typed) {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Fatal(typed, n)
+		}
+	}
+	if len(b.vivoNameChoices(ctx, "")) != 25 {
+		t.Fatal("25 at most")
+	}
+	// Through onInteraction: the /vivo name option.
+	b2, fd, _ := b17Bot(t)
+	b2.onInteraction(b2.s, autocomplete22(testMain, member("1"), "vivo", focused(strOpt("name", "tyrannosaurus l"))))
+	if cs := choicesOf(t, fd.take()); fmt.Sprint(cs) != "[[T-Rex Lord (Tyrannosaurus Lord) · #1 T-Rex Lord]]" {
+		t.Fatal(cs)
+	}
+}
+
+// /vivo in a channel: public, the medal as a file, the buttons and selects; the cooldown; an unknown name.
+func TestBatch25Command(t *testing.T) {
+	b, fd, _ := b17Bot(t)
+	b.onInteraction(b.s, slash(testMain, member("1"), "vivo", strOpt("name", "BLITZIGON")))
+	calls := fd.take()
+	out := sentText(calls)
+	for _, w := range []string{`"title":"#121 Blitzigon"`, `"url":"attachment://medal.png"`, `filename="medal.png"`, `"parse":[]`,
+		`"custom_id":"vivo:skills:159:20:gold"`, `"custom_id":"vivo:more:159:20:gold"`, `"custom_id":"vivo:rank:159:20:gold"`, `❤️ LP **540** +100`} {
+		if !strings.Contains(out, w) {
+			t.Fatal(w, out)
+		}
+	}
+	if strings.Contains(out, `"flags":64`) || strings.Contains(out, "vivo:fossil:") { // gold only: no Fossil select
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("1"), "vivo", strOpt("name", "T-Rex")))
+	if out := sentText(fd.take()); !strings.Contains(out, "You just used /vivo") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "T-Rex")))
+	if out := sentText(fd.take()); !strings.Contains(out, `"custom_id":"vivo:fossil:1:20:silver_arms"`) || !strings.Contains(out, `"label":"Silver fossil (legs≈)"`) ||
+		!strings.Contains(out, `"description":"+20 LP, +5 Def, +5 Spd"`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("3"), "vivo", strOpt("name", "Tyranosaurus")))
+	if out := sentText(fd.take()); !strings.Contains(out, "No vivosaur called **Tyranosaurus**") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	// A story duplicate's id is not a dex row.
+	if _, _, ok := ParseVivoID("vivo:stats:196:20:gold", nil); ok {
+		t.Fatal("story duplicate")
+	}
+}
+
+// The buttons and selects: from the public card a private card; from a private card the same card turns (and the
+// old medal is dropped); bad ids answer privately.
+func TestBatch25Selects(t *testing.T) {
+	for id, want := range map[string]VivoState{
+		"vivo:skills:1:20:silver_arms": {Page: "skills", Row: 1, Rank: 20, Fossil: "silver_arms"},
+		"vivo:more:159:5:gold":         {Page: "more", Row: 159, Rank: 5, Fossil: "gold"},
+	} {
+		if st, _, ok := ParseVivoID(id, nil); !ok || st != want {
+			t.Fatal(id, st)
+		}
+	}
+	if st, _, ok := ParseVivoID("vivo:rank:1:20:silver_arms", []string{"10"}); !ok || st != (VivoState{"stats", 1, 10, "silver_arms"}) {
+		t.Fatal(st)
+	}
+	if st, _, ok := ParseVivoID("vivo:fossil:1:10:silver_arms", []string{"silver_legs"}); !ok || st != (VivoState{"stats", 1, 10, "silver_legs"}) {
+		t.Fatal(st)
+	}
+	for _, bad := range []struct {
+		id string
+		v  []string
+	}{{"vivo:stats:159:20:silver_arms", nil}, {"vivo:stats:159:21:gold", nil}, {"vivo:stats:999:20:gold", nil}, {"vivo:rank:159:20:gold", nil},
+		{"vivo:rank:159:20:gold", []string{"0"}}, {"vivo:fossil:159:20:gold", []string{"silver_head"}}, {"vivo:fossil:1:20:silver_arms", []string{"gold"}}, {"vivo:x:159:20:gold", nil}, {"vivo:stats:159:20", nil}} {
+		if _, _, ok := ParseVivoID(bad.id, bad.v); ok {
+			t.Error(bad)
+		}
+	}
+	b, fd, _ := b17Bot(t)
+	// Public card -> Rank 10: a new private card with the rank-10 stats.
+	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:rank:1:20:silver_arms", false, "10"))
+	out := sentText(fd.take())
+	d, _, _ := VivoByName("T-Rex")
+	total, _ := d.StatsAt(10, "silver_arms")
+	if !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "**Rank 10**") ||
+		!strings.Contains(out, fmt.Sprintf("LP **%d** +20", total.LP)) || !strings.Contains(out, `"value":"10","description":"","default":true`) ||
+		strings.Contains(out, `"attachments"`) {
+		t.Fatal(out)
+	}
+	// On the private card -> Gold fossil (Daspleto: gold or any silver): the card turns, the old medal dropped, the
+	// gold medal sent.
+	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:fossil:2:10:silver_arms", true, "gold"))
+	out = sentText(fd.take())
+	gm, _ := VivoMedalPNG(2, true)
+	if !strings.Contains(out, `"type":7`) || !strings.Contains(out, `"attachments":[]`) || !strings.Contains(out, "**Rank 10** · Gold fossil") ||
+		!strings.Contains(out, "+100") || !strings.Contains(out, `filename="medal.png"`) || !strings.Contains(out, string(gm)) {
+		t.Fatal(out)
+	}
+	// Skills and More from the public card.
+	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:159:20:gold"))
+	out = sentText(fd.take())
+	for _, w := range []string{"**Blitzigon Blade** · R1 · 120 FP · Pow 38 (124)", "1 enemy · counterable", "**Blitzigon Bore** · R5 · 350 FP · Pow 88 (174)\n1 enemy · Excite 100% · counterable",
+		"Rotate: 80%", "Team skill: **Blitz Cleave** · 810 FP · Pow 164 (250)", `"flags":64`, `"disabled":true`} {
+		if !strings.Contains(out, strings.ReplaceAll(w, "\n", `\n`)) {
+			t.Fatal(w, out)
+		}
+	}
+	if strings.Contains(out, "Link skill") || strings.Contains(out, "vivo:rank:") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("5"), "vivo:more:159:20:gold"))
+	out = sentText(fd.take())
+	for _, w := range []string{"**Ability:** None", "**Super evolution:** from **Chasmo** with a Miraculous Fossil Rock (gold fossil); a silver fossil turns it back",
+		"**Growth:** Atk steady · Def early · Acc steady · Spd early", "**Dex:** Blitzigon is a super evolver", "**To obtain:** Super revive"} {
+		if !strings.Contains(out, w) {
+			t.Fatal(w, out)
+		}
+	}
+	b.onInteraction(b.s, button(testMain, member("5"), "vivo:more:159:20:silver_arms"))
+	if out := sentText(fd.take()); !strings.Contains(out, "out of date") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+}
+
+// The medal: 32x32 in the game, 128x128 on the card (nearest-neighbour: every 4x4 block is one colour).
+func TestBatch25Medal(t *testing.T) {
+	for _, gold := range []bool{false, true} {
+		raw, err := VivoMedalPNG(159, gold)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(raw))
+		if err != nil || img.Bounds().Dx() != 128 || img.Bounds().Dy() != 128 {
+			t.Fatal(err, img.Bounds())
+		}
+		for y := 0; y < 128; y += 4 {
+			for x := 0; x < 128; x += 4 {
+				if img.At(x, y) != img.At(x+3, y+3) {
+					t.Fatal("not nearest-neighbour at", x, y)
+				}
+			}
+		}
+	}
+	a, _ := VivoMedalPNG(1, false)
+	g, _ := VivoMedalPNG(1, true)
+	if bytes.Equal(a, g) {
+		t.Fatal("gold and silver medals are the same")
+	}
+	for k, f := range vivoIconKeys { // the emoji pictures: 16 px -> 128, 17 px -> 119
+		raw, err := scaledPNG("data/vivo/icons/"+f+".png", 128)
+		if err != nil {
+			t.Fatal(k, err)
+		}
+		img, _ := png.Decode(bytes.NewReader(raw))
+		if s := img.Bounds().Dx(); s != 128 && s != 119 {
+			t.Fatal(k, s)
+		}
+	}
+}
+
+// emojiDiscord: a fake Discord for the application emoji calls.
+type emojiDiscord struct {
+	mu      sync.Mutex
+	list    string // GET answer ("" = 403)
+	failOn  string // an emoji name whose creation fails
+	created []string
+}
+
+func (f *emojiDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(r.Body)
+	resp := func(code int, s string) (*http.Response, error) {
+		return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(s)), Request: r}, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.HasSuffix(r.URL.Path, "/applications/777/emojis") {
+		return resp(200, `{}`)
+	}
+	if r.Method == "GET" {
+		if f.list == "" {
+			return resp(403, `{"message":"Missing Access","code":50001}`)
+		}
+		return resp(200, f.list)
+	}
+	var p discordgo.EmojiParams
+	_ = json.Unmarshal(body, &p)
+	if p.Name == f.failOn || !strings.HasPrefix(p.Image, "data:image/png;base64,") {
+		return resp(403, `{"message":"Missing Permissions","code":50013}`)
+	}
+	f.created = append(f.created, p.Name)
+	return resp(201, fmt.Sprintf(`{"id":"9%d","name":%q}`, len(f.created), p.Name))
+}
+
+// The icon emojis: created only when missing (idempotent), used on the card; any failure = the plain labels.
+func TestBatch25Emojis(t *testing.T) {
+	newBot := func(fe *emojiDiscord) *Bot {
+		b, _, _ := b17Bot(t)
+		b.s.Client = &http.Client{Transport: fe}
+		b.s.MaxRestRetries = 0
+		cfg := *b.cfg()
+		cfg.AppID = "777"
+		b.cfgp.Store(&cfg)
+		return b
+	}
+	ctx := context.Background()
+	// Listing refused: plain labels, nothing created.
+	fe := &emojiDiscord{}
+	b := newBot(fe)
+	b.prepareVivoEmojis(ctx)
+	if b.vivoIcons() != nil || len(fe.created) != 0 {
+		t.Fatal(b.vivoIcons(), fe.created)
+	}
+	// Two exist: the ten others are created; the card uses them all.
+	fe = &emojiDiscord{list: `{"items":[{"id":"501","name":"ffc_lp"},{"id":"502","name":"ffc_air"},{"id":"503","name":"other"}]}`}
+	b = newBot(fe)
+	b.prepareVivoEmojis(ctx)
+	ic := b.vivoIcons()
+	if len(fe.created) != 10 || len(ic) != 12 || ic.Icon("lp") != "<:ffc_lp:501>" || ic.Icon("air") != "<:ffc_air:502>" || !strings.HasPrefix(ic.Icon("spd"), "<:ffc_spd:9") {
+		t.Fatal(fe.created, ic)
+	}
+	d, v, _ := VivoByName("Blitzigon")
+	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, nil, ic)
+	if !strings.Contains(e.Description, "<:ffc_air:502> Air") || !strings.Contains(e.Description, "<:ffc_lp:501> LP **540** +100") || strings.Contains(e.Description, "❤️") {
+		t.Fatal(e.Description)
+	}
+	// All 12 exist: nothing created.
+	var items []string
+	for k := range vivoIconKeys {
+		items = append(items, fmt.Sprintf(`{"id":"6%d","name":"%s"}`, len(items), vivoEmojiName(k)))
+	}
+	fe = &emojiDiscord{list: `{"items":[` + strings.Join(items, ",") + `]}`}
+	b = newBot(fe)
+	b.prepareVivoEmojis(ctx)
+	if len(fe.created) != 0 || len(b.vivoIcons()) != 12 {
+		t.Fatal(fe.created)
+	}
+	// One creation refused (missing permission): plain labels, the card still complete.
+	fe = &emojiDiscord{list: `{"items":[]}`, failOn: "ffc_rank"}
+	b = newBot(fe)
+	b.prepareVivoEmojis(ctx)
+	if b.vivoIcons() != nil {
+		t.Fatal(b.vivoIcons())
+	}
+	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, nil, b.vivoIcons())
+	if !strings.Contains(e.Description, "· Air ·") || !strings.Contains(e.Description, "❤️ LP **540**") || strings.Contains(e.Description, "<:") {
+		t.Fatal(e.Description)
+	}
+	// An incomplete set is never used half.
+	if (VivoIcons{"lp": "<:ffc_lp:1>"}).Icon("lp") != "❤️" {
+		t.Fatal("partial set used")
+	}
+}
+
+// The help: /vivo has one home; /tierlist points to it; no "vivosaur:" option left.
+func TestBatch25Help(t *testing.T) {
+	s := HelpTopic(nil, HelpTierList)
+	if !strings.Contains(s, "`/vivo`: stats, skills and tier for any vivosaur") || !strings.Contains(s, "For one vivosaur, use `/vivo`") ||
+		!strings.Contains(s, "select **Skills**") {
+		t.Fatal(s)
+	}
+	if len(tierlistCommand.Options) != 0 || vivoCommand.Options[0].Name != "name" || !vivoCommand.Options[0].Autocomplete || !cooldownCommands["vivo"] {
+		t.Fatal("commands")
+	}
+	if !strings.Contains(tierImageCaption, "`/vivo`") {
+		t.Fatal(tierImageCaption)
+	}
+}

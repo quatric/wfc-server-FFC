@@ -90,13 +90,15 @@ func TestBatch23Lookup(t *testing.T) {
 	if s := VivoHead("Mega Ptera", roster); s != "**Mega Ptera**" {
 		t.Fatal(s)
 	}
-	e := VivoTierEmbed(VivoTier{Name: "T-Rex Lord", Tier: "A"}, roster)
-	if !strings.HasPrefix(e.Description, "**T\\-Rex Lord** (Tyrannosaurus Lord) · #1 · **A** tier\nSuper evolution of T\\-Rex\n-# Updated") ||
-		e.Footer.Text != tierCredit {
-		t.Fatalf("%q", e.Description)
+	// Batch 25: one vivosaur's tier is on its /vivo card (vivo.go); the tier and note come from the list.
+	d, v, _ := VivoByName("T-Rex Lord")
+	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: "gold"}, &VivoTier{Name: "T-Rex Lord", Tier: "A"}, nil)
+	if e.Title != "#1 T-Rex Lord (Tyrannosaurus Lord)" || !strings.HasPrefix(e.Description, "**A** tier · Fire · Close-Range") || e.Footer.Text != vivoCredit {
+		t.Fatalf("%q %q", e.Title, e.Description)
 	}
-	e = VivoTierEmbed(VivoTier{Name: "Krypto", Tier: "D*", Note: "Infection not counted"}, roster)
-	if !strings.HasPrefix(e.Description, "**Krypto** (Kryptops) · #105 · **D\\*** tier\n**Note:** Infection not counted\n") {
+	d, v, _ = VivoByName("Krypto")
+	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}, &VivoTier{Name: "Krypto", Tier: "D*", Note: "Infection not counted"}, nil)
+	if !strings.HasPrefix(e.Description, "**D\\*** tier · ") || !strings.HasSuffix(e.Description, "\n-# Tier note: Infection not counted") {
 		t.Fatalf("%q", e.Description)
 	}
 	// Autocomplete matches the long name too (the value stays the short name).
@@ -123,7 +125,8 @@ func TestBatch23Labels(t *testing.T) {
 		t.Fatal(errs)
 	}
 	for tier, want := range map[string]string{"D*": `**D\*** tier`, "S+": "**S+** tier", "Nigo": "**Nigo** tier"} {
-		if e := VivoTierEmbed(VivoTier{Name: "Zino", Tier: tier}, roster); !strings.Contains(strings.SplitN(e.Description, "\n", 2)[0], want) {
+		d, v, _ := VivoByName("Zino") // batch 25: the /vivo card
+		if e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}, &VivoTier{Name: "Zino", Tier: tier}, nil); !strings.Contains(strings.SplitN(e.Description, "\n", 2)[0], want) {
 			t.Fatal(tier, e.Description)
 		}
 	}
@@ -145,7 +148,7 @@ func TestBatch23Credit(t *testing.T) {
 		}
 	}
 	img := TierImageEmbed("image/webp")
-	if img.Image.URL != "attachment://tierlist.webp" || img.Description != "Community tier list · `/tierlist vivosaur:<name>` for one vivosaur" ||
+	if img.Image.URL != "attachment://tierlist.webp" || img.Description != "Community tier list · `/vivo` for one vivosaur" ||
 		img.Footer.Text != tierCredit || img.Title != tierListTitle {
 		t.Fatal(img)
 	}

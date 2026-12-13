@@ -59,6 +59,8 @@ type Bot struct {
 	sticky stickyState // batch 19: the panel and boards stay at the bottom (sticky.go)
 
 	cdn *http.Client // batch 23: downloads of a mod's tier-list image (tierimage.go); nil = a client with a timeout
+
+	vivoEmoji atomic.Pointer[VivoIcons] // batch 25: the icon emojis of /vivo (vivo_emoji.go); nil = plain labels
 }
 
 type nameEntry struct {
@@ -348,7 +350,9 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "restore":
 			b.cmdRestore(i, g, d)
 		case "tierlist": // batch 22: tierlist.go
-			b.cmdTierList(i, d.Options)
+			b.cmdTierList(i)
+		case "vivo": // batch 25: vivo.go
+			b.cmdVivo(i, d.Options)
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
@@ -383,6 +387,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
 		case strings.HasPrefix(id, tierListPrefix):
 			b.onTierListButton(i) // batch 22 buttons on old messages: tierlist.go
+		case strings.HasPrefix(id, vivoPrefix):
+			b.onVivoComponent(i, id) // batch 25: vivo.go
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()

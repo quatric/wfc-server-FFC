@@ -87,15 +87,6 @@ func TestBatch22Sanitise(t *testing.T) {
 	}
 }
 
-// Batch 23: the text pages are gone (owner: "just use the image"); one vivosaur's entry stays.
-func TestBatch22VivoTierEmbed(t *testing.T) {
-	// One entry.
-	v := VivoTierEmbed(VivoTier{Name: "Aeros", Tier: "A", Note: "Fast opener", UpdatedAt: time.Unix(1765569600, 0)}, roster)
-	if v.Title != tierListTitle || v.Description != "**Aeros** (Aerosteon) · #101 · **A** tier\n**Note:** Fast opener\n-# Updated <t:1765569600:R>" { // batch 23
-		t.Fatalf("%q", v.Description)
-	}
-}
-
 func TestBatch22VivoMatches(t *testing.T) {
 	names := []string{"Spinax", "Aeros", "Raeros", "Aerosaur"}
 	cs := VivoMatches(names, map[string]string{"Aeros": "Aeros · S tier"}, nil, " AE")
@@ -174,7 +165,7 @@ func TestBatch22Help(t *testing.T) {
 	if s := HelpTopic(nil, HelpFinding); !strings.Contains(s, "**Other…**") || !strings.Contains(s, "pick a tier") {
 		t.Fatal(s)
 	}
-	if s := HelpTopic(nil, HelpTierList); !strings.Contains(s, "`/tierlist`") || !strings.Contains(s, "`/tierlist vivosaur:<name>`") {
+	if s := HelpTopic(nil, HelpTierList); !strings.Contains(s, "`/tierlist`") || !strings.Contains(s, "`/vivo`") || strings.Contains(s, "vivosaur:<name>") { // batch 25
 		t.Fatal(s)
 	}
 	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`/mod tier-set|tier-remove`") {

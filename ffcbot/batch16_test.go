@@ -195,7 +195,7 @@ func TestCommandList(t *testing.T) {
 		byName[c.Name] = c
 	}
 	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "reports", "tournament",
-		"tierlist"} // batch 22
+		"tierlist", "vivo"} // batch 22, batch 25
 	mods := []string{"match", "mod", "restore", "tournament-admin"}
 	for _, n := range players {
 		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {

@@ -147,7 +147,9 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 				out = append(out, choice(c[0], c[1]))
 			}
 		}
-	case "tierlist  vivosaur", "mod tier-remove vivosaur": // batch 22: tierlist.go (the names on the list)
+	case "vivo  name": // batch 25: vivo.go (the roster, either name)
+		out = b.vivoNameChoices(ctx, typed)
+	case "mod tier-remove vivosaur": // batch 22: tierlist.go (the names on the list)
 		out = b.vivoChoices(ctx, typed, false)
 	case "mod tier-set vivosaur": // + the vivosaur_names config list
 		if CanModerate(g, i.Member) {

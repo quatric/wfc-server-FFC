@@ -65,6 +65,7 @@ func TestBatch20OneHome(t *testing.T) {
 		"/settings home_server":   HelpBattles,  // batch 21
 		"**Other…**":              HelpFinding,  // batch 22
 		"/tierlist":               HelpTierList, // batch 22
+		"/vivo":                   HelpTierList, // batch 25
 	}
 	g := &GuildConfig{Main: true}
 	for phrase, home := range homes {

@@ -28,7 +28,7 @@ var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpRating, "Rating", "Elo, daily limits, leaderboard"},
 	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
 	{HelpFinding, "Finding a battle", "The board, battle pings, rematch"},
-	{HelpTierList, "Vivosaur tier list", "/tierlist"}, // batch 22
+	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"}, // batch 22; batch 25: /vivo
 	{HelpTournaments, "Tournaments", "Join, play your sets"},
 	{HelpConnection, "Connection help", "Error codes, restore"},
 	{HelpDNS, "DNS and Wi-Fi", "Our DNS, DS, 3DS, melonDS"},

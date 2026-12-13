@@ -28,7 +28,7 @@ import (
 
 const (
 	tierImageMax     = 8 << 20 // 8 MB
-	tierImageCaption = "Community tier list · `/tierlist vivosaur:<name>` for one vivosaur"
+	tierImageCaption = "Community tier list · `/vivo` for one vivosaur"
 	tierImageTimeout = 20 * time.Second
 )
 

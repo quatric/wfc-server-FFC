@@ -72,6 +72,11 @@ func main() {
 	defer s.Close()
 
 	b.startupMessage()
+	go func() { // batch 25: the /vivo icon emojis, created once when missing (vivo_emoji.go)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		b.prepareVivoEmojis(ctx)
+	}()
 	go b.loop(pollBattlesEvery, b.pollBattles)
 	go b.loop(pollLinksEvery, b.pollLinks)
 	go b.loop(tickEvery, b.tick)

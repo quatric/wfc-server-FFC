@@ -322,7 +322,7 @@ func (b *Bot) startupMessage() {
 //   - Elo, daily rating limits, provisional, leaderboard entry: HelpRating
 //   - XP, levels, seasons, badges: HelpLevels
 //   - the looking-for-battle board (batch 22: and its tier choice), battle pings, rematch: HelpFinding
-//   - the vivosaur tier list, /tierlist (batch 22): HelpTierList
+//   - the vivosaur tier list, /tierlist (batch 22), and /vivo, one vivosaur's card (batch 25): HelpTierList
 //   - tournaments (never change Elo): HelpTournaments
 //   - error codes, R-code restore: HelpConnection; DNS and Wi-Fi: HelpDNS (/dns)
 //   - commands for your data, /settings, /forget-me, no DMs: HelpData; what is kept and how long: HelpPolicy
@@ -431,10 +431,11 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• After a match, select **🔁 Rematch?** on its post.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTierList:
-		return strings.Join([]string{"**Vivosaur tier list**",
-			"• `/tierlist`: the mods' tier-list picture.",
-			"• `/tierlist vivosaur:<name>`: one vivosaur by its short or long name (T-Rex or Tyrannosaurus): tier, number and note.",
-			"• Mods keep the list up to date."}, "\n")
+		return strings.Join([]string{"**Vivosaurs and tier list**",
+			"• `/vivo`: stats, skills and tier for any vivosaur. Type its short or long name (T-Rex or Tyrannosaurus).",
+			"• On the card, select **Skills** or **More** (ability, super evolution, dex), or another rank or fossil.",
+			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`.",
+			"• Mods keep the tiers up to date."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
@@ -467,7 +468,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• A mod's own match is decided by another mod.",
 			"• `/match create|set-score|void` (preview first: select **Confirm**). Changing a FINAL result: head mods only.",
 			"• `/mod unlink-player|transfer|export|stats|error-edit|error-list`",
-			"• `/mod tier-set|tier-remove`: the vivosaur tier list (`/tierlist`). Tiers come from the config's `tier_labels`. A name not in the game's list is saved, and flagged.",
+			"• `/mod tier-set|tier-remove`: vivosaur tiers (shown on `/vivo`). Tiers come from the config's `tier_labels`. A name not in the game's list is saved, and flagged.",
 			"• `/mod tier-image image:<file>`: the picture `/tierlist` shows (PNG, JPEG, WEBP or GIF, up to 8 MB); `remove:True` takes it off.",
 			"• `/restore list|resolve|dismiss|undo|check` for R-codes.",
 			"• `/setup mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",
@@ -488,7 +489,7 @@ var rulesTopics = []string{HelpLinking, HelpBattles, HelpDeadlines, HelpRating, 
 // rulesMore: the rules post's last embed.
 func rulesMore() string {
 	return strings.Join([]string{"**More help**",
-		"• `/help`: levels, finding a battle, the tier list, connection help, your data (`/settings`, `/forget-me`).",
+		"• `/help`: levels, finding a battle, vivosaurs and tiers, connection help, your data (`/settings`, `/forget-me`).",
 		"• The bot never DMs you. Stuck? Ask a mod."}, "\n")
 }
 

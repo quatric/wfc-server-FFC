@@ -35,6 +35,10 @@ import (
 //     private line (tierNoImage). Owner: "I don't want you to print the tierlist as text, just use the image": the
 //     batch 22 text pages, their ◀ ▶ buttons and the "Other" group are gone. Every /tierlist answer carries the credit
 //     line (tierCredit).
+//
+// Batch 25 (owner: "We don't need an individual vivo tierlist command, we need to have a stat command instead that can
+// also include the tier"): /tierlist vivosaur:<name> is gone; /vivo (vivo.go) shows one vivosaur's stats with its tier
+// and note from this list. /tierlist is the image only.
 
 const (
 	vivoNameMax     = 32
@@ -48,11 +52,7 @@ const (
 	tierCredit = "Tiers: community list by HydraHQ, Sydekic, Charlie, SurrealDestroyer, boots, EchoSpace, Ponyboy · kept by the mods"
 )
 
-var tierlistCommand = &discordgo.ApplicationCommand{Name: "tierlist", Description: "The vivosaur tier list (or one vivosaur's tier)",
-	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "vivosaur", Description: "One vivosaur: its tier and note",
-			Autocomplete: true, MaxLength: vivoNameMax},
-	}}
+var tierlistCommand = &discordgo.ApplicationCommand{Name: "tierlist", Description: "The mods' vivosaur tier list picture (one vivosaur: /vivo)"}
 
 var tierSubcommands = []*discordgo.ApplicationCommandOption{
 	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "tier-set", Description: "Set a vivosaur's tier on /tierlist",
@@ -116,42 +116,14 @@ func VivoHead(name string, r *Roster) string {
 	return s + fmt.Sprintf(" · #%d", v.ID)
 }
 
-// VivoTierEmbed: one vivosaur's entry (batch 23): "**Short** (Long) · #id · **tier** tier", the form of a super
-// evolution, the note, the last update and the credit.
-func VivoTierEmbed(v VivoTier, r *Roster) *discordgo.MessageEmbed {
-	lines := []string{VivoHead(v.Name, r) + " · **" + escapeName(v.Tier) + "** tier"}
-	if rv, ok := r.Lookup(v.Name); ok && rv.SuperEvolution() {
-		lines = append(lines, escapeName(strings.ToUpper(rv.Form[:1])+rv.Form[1:]))
-	}
-	if v.Note != "" {
-		lines = append(lines, "**Note:** "+escapeName(v.Note))
-	}
-	lines = append(lines, "-# Updated "+ts(v.UpdatedAt, "R"))
-	return &discordgo.MessageEmbed{Title: tierListTitle, Description: strings.Join(lines, "\n"),
-		Footer: &discordgo.MessageEmbedFooter{Text: tierCredit}}
-}
-
-// cmdTierList: /tierlist [vivosaur].
-func (b *Bot) cmdTierList(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+// cmdTierList: /tierlist, the mods' image (batch 25: one vivosaur is /vivo, vivo.go).
+func (b *Bot) cmdTierList(i *discordgo.InteractionCreate) {
 	if b.store == nil {
 		b.replyEphemeral(i, "Couldn't read the tier list. Try again in a minute.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), tierPickTimeout)
 	defer cancel()
-	if raw := optString(opts, "vivosaur"); raw != "" {
-		name, _ := roster.Canonical(SanitizeVivoName(raw)) // batch 23: the short or the long name
-		v, ok, err := b.store.VivoTierByName(ctx, name)
-		switch {
-		case err != nil:
-			b.replyEphemeral(i, "Couldn't read the tier list. Try again in a minute.")
-		case !ok:
-			b.replyEphemeral(i, VivoHead(name, roster)+" isn't on the tier list yet. See `/tierlist`.")
-		default:
-			b.replyEmbedPublic(i, VivoTierEmbed(v, roster), nil)
-		}
-		return
-	}
 	// Batch 23: only the mods' image (tierimage.go); no text list.
 	has, err := b.store.HasTierImage(ctx)
 	switch {
@@ -179,7 +151,7 @@ func (b *Bot) replyEmbedPublic(i *discordgo.InteractionCreate, e *discordgo.Mess
 // onTierListButton: ◀ ▶ on a batch 22 text list still in a channel. The text list is gone (batch 23): a private
 // pointer to /tierlist instead of a failed interaction.
 func (b *Bot) onTierListButton(i *discordgo.InteractionCreate) {
-	b.replyEphemeral(i, "The text tier list was replaced by the mods' image: use `/tierlist`, or `/tierlist vivosaur:<name>` for one vivosaur.")
+	b.replyEphemeral(i, "The text tier list was replaced by the mods' image: use `/tierlist`, or `/vivo` for one vivosaur.")
 }
 
 // cmdTierMod: /mod tier-set and /mod tier-remove (mods of any approved server).

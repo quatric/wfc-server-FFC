@@ -131,7 +131,8 @@ func TestBatch23NormalisePostgres(t *testing.T) {
 	}
 }
 
-// /tierlist and /mod tier-set|tier-remove take the short or the long name; the list is keyed by the short name.
+// /vivo (batch 25; was /tierlist vivosaur:) and /mod tier-set|tier-remove take the short or the long name; the list is
+// keyed by the short name.
 func TestBatch23NamesPostgres(t *testing.T) {
 	b, g, _, s := b21Bot(t)
 	clearSeed(t, s)
@@ -142,11 +143,11 @@ func TestBatch23NamesPostgres(t *testing.T) {
 	if _, _, err := s.SeedVivoTiers(ctx, roster, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// One vivosaur by its long name.
-	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist", strOpt("vivosaur", "tyrannosaurus lord")))
+	// One vivosaur by its long name (batch 25: its /vivo card, with the tier from the list).
+	b.onInteraction(b.s, slash(testMain, member("1"), "vivo", strOpt("name", "tyrannosaurus lord")))
 	out := g.out21()
-	if !strings.Contains(out, `**T\\-Rex Lord** (Tyrannosaurus Lord) · #1 · **A** tier\nSuper evolution of T\\-Rex\n-# Updated`) ||
-		!strings.Contains(out, tierCredit) || strings.Contains(out, `"flags":64`) {
+	if !strings.Contains(out, `"title":"#1 T-Rex Lord (Tyrannosaurus Lord)"`) || !strings.Contains(out, `"description":"**A** tier · Fire · Close-Range`) ||
+		!strings.Contains(out, vivoCredit) || strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	// A mod sets one by its long name: stored under the short name; the reply and the logs show both names.
@@ -184,18 +185,18 @@ func TestBatch23NamesPostgres(t *testing.T) {
 	if out := g.out21(); !strings.Contains(out, "Removed **Spino** (Spinosaurus) · #34 from the tier list.") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("2"), "tierlist", strOpt("vivosaur", "spinosaurus")))
-	if out := g.out21(); !strings.Contains(out, "**Spino** (Spinosaurus) · #34 isn't on the tier list yet.") || !strings.Contains(out, `"flags":64`) {
+	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "spinosaurus")))
+	if out := g.out21(); !strings.Contains(out, `"title":"#34 Spino (Spinosaurus)"`) || !strings.Contains(out, `"description":"Not on the tier list · Water`) {
 		t.Fatal(out)
 	}
 	// Autocomplete by either name; the value is the short name.
-	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "tierlist", focused(strOpt("vivosaur", "tyranno"))))
+	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "vivo", focused(strOpt("name", "tyranno"))))
 	cs := choicesOf(t, g.calls21())
 	if len(cs) != 4 || cs[0] != [2]string{"T-Rex (Tyrannosaurus) · #1 · A tier", "T-Rex"} || cs[1][1] != "T-Rex Lord" ||
-		cs[2] != [2]string{"B-Rex (Boney Tyrannosaurus) · #151 · E tier", "B-Rex"} || cs[3][1] != "Z-Rex" { // prefix matches first
+		cs[2][1] != "Z-Rex" || cs[3] != [2]string{"B-Rex (Boney Tyrannosaurus) · #151 · E tier", "B-Rex"} { // prefix matches first; batch 25: roster order
 		t.Fatal(cs)
 	}
-	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "tierlist", focused(strOpt("vivosaur", "krypto"))))
+	b.onInteraction(b.s, autocomplete22(testMain, member("1"), "vivo", focused(strOpt("name", "krypto"))))
 	if cs := choicesOf(t, g.calls21()); len(cs) != 1 || cs[0] != [2]string{"Krypto (Kryptops) · #105 · D* tier", "Krypto"} {
 		t.Fatal(cs)
 	}
@@ -383,7 +384,7 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	body := edits[0].Body
-	for _, want := range []string{`"url":"attachment://tierlist.png"`, "Community tier list · `/tierlist vivosaur:<name>` for one vivosaur",
+	for _, want := range []string{`"url":"attachment://tierlist.png"`, "Community tier list · `/vivo` for one vivosaur",
 		tierCredit, `filename="tierlist.png"`, `"parse":[]`} {
 		if !strings.Contains(body, want) {
 			t.Fatal(want, body)
@@ -396,10 +397,10 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 	if out := g.out21(); !strings.Contains(out, "You just used /tierlist") {
 		t.Fatal(out)
 	}
-	// One vivosaur stays text.
+	// One vivosaur: its /vivo card (batch 25), with the tier.
 	_, _ = s.SetVivoTier(ctx, VivoTier{Name: "Krypto", Tier: "D*", UpdatedAt: time.Now()})
-	b.onInteraction(b.s, slash(testMain, member("2"), "tierlist", strOpt("vivosaur", "Kryptops")))
-	if out := g.out21(); !strings.Contains(out, `**Krypto** (Kryptops) · #105 · **D\\*** tier`) || strings.Contains(out, "attachment://") {
+	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "Kryptops")))
+	if out := g.out21(); !strings.Contains(out, `"title":"#105 Krypto (Kryptops)"`) || !strings.Contains(out, `"description":"**D\\*** tier`) || strings.Contains(out, "attachment://tierlist") {
 		t.Fatal(out)
 	}
 	// A new upload replaces it (only the latest is kept): a GIF.
