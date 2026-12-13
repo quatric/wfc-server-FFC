@@ -367,6 +367,10 @@ real DS by this batch).
   Bot batch 20 (short, scannable player text: /help topics of at most 8 lines with topic buttons, each rule explained in
   one /help topic, the action first on battle posts) is bot-only too: text and help buttons only, no server or bot API
   change, no bot database migration; see ffcbot/README.md "Batch 20".
+  Bot batch 22 (a tier choice on the looking-for-battle board, "Any tier", a configured label or typed text; and a
+  vivosaur tier list, `/tierlist`, kept by mods of any approved server with `/mod tier-set|tier-remove`) is bot-only:
+  no server or bot API change; bot database: new table `vivosaur_tiers` and column `lfb_entries.tier` (idempotent, at
+  start); new optional config keys `tier_labels` and `vivosaur_names`; see ffcbot/README.md "Batch 22".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

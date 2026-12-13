@@ -824,6 +824,59 @@ Elo, self-hosted, no privileged intents.
   batch 20 window test now checks 24 h for new matches and 48 h kept for a legacy `long_window` row. The older
   main/offshoot tests were moved to the new model.
 
+## Batch 22: tier choice on the board and the vivosaur tier list (owner, 2026-12-13)
+Owner: "When doing matchmaking let players choose what tier they are looking for opponents for, and maybe let them as
+an "other" option let them type in. Can you also add a tier list command?"; clarified: tier = team/vivosaur tier, and
+/tierlist is a vivosaur tier list. Code: tierlist.go, config_batch22.go, store_batch22.go, lfb.go. Owner rules hold:
+no DMs, pings only through the opt-in Battle pings role, no IPs or locations, self-hosted, no privileged intents.
+- **Tier on the looking-for-battle board.** **I want to battle** (after the game pick, for a player with more than
+  one linked game) now answers privately with a select: **Any tier**, one "<label> tier" per `tier_labels` entry
+  ("S tier", "A tier", …) and **Other…**. Other… opens a form with one short field (at most 40 characters; mentions,
+  markdown and line breaks are stripped, empty is refused). Nothing is listed before the pick. The choice is stored
+  on the entry (`lfb_entries.tier`, "" = any) and shown:
+  - board: ``• **Nate** · `999100 000123` · wants: A tier · since <t:…:R>`` (any tier: no "wants" part; lines stop
+    before the footer would be cut, the rest as "…and N more"), also in the sticky re-post (batch 19);
+  - ping: `🎮 **Nate** wants to battle (A tier)! <@&role> · friend code on the board` (any tier: "wants to battle!");
+    name and tier are escaped, allowed_mentions holds the role only, as before.
+  A listed player who selects **I want to battle** again sees "You're on the board (wants: …)" and the same select
+  changes the tier (time restarted, no new ping). **Stop looking** and the 30 minutes are unchanged. A tier whose
+  label was taken out of the config is refused at the pick.
+- **/tierlist** (public, 10 s per-user cooldown like /leaderboard): an embed "Vivosaur tier list", one line per tier
+  (`**S** · Aeros, Spinax`), the configured labels in order, then any tier a row still has after its label was
+  removed. Pages of at most 1000 characters (a tier too long for a page goes on as `**S** (more) · …`) with ◀ ▶: the
+  member who ran it turns their message, anyone else gets a private copy (like /leaderboard). Empty list: one private
+  line, "The tier list is empty. Mods: `/mod tier-set`." `/tierlist vivosaur:<name>` (autocomplete): that vivosaur's
+  tier, note and "Updated <relative time>"; unknown names get a private line.
+- **/mod tier-set vivosaur:<name> tier:<label> note:<optional, ≤100>** and **/mod tier-remove vivosaur:<name>**: mods
+  of ANY approved server (CanModerate, as every /mod subcommand). The tier option autocompletes the configured labels
+  (any other value is refused: Discord can't take choices from the config at run time). Names are trimmed, inner
+  spaces collapsed, capped at 32 characters, without `@ < >` or backticks; unique ignoring case (a re-set keeps the
+  new spelling). Notes get the same cleaning (≤100). Each change goes to every server's mod log, naming the server,
+  no pings.
+- **Autocomplete** of vivosaur names: the names on the list (shown with their tier); for tier-set also the optional
+  `vivosaur_names` config list. **The repo has no vivosaur name list** (the API's optional `vivos.json` is generated
+  from the ROM next to the game server, and is not in the repo), so any typed name can be set and the config key is
+  there for the owner to fill.
+- **Config** (optional, SIGHUP reloads both): `tier_labels` (default `["S","A","B","C","D"]`; at most 10 labels of
+  1–16 characters, no `@`/`<`, no spaces around, no duplicates ignoring case), `vivosaur_names` (a list, at most
+  1000 plain names of at most 32 characters). The live config loads unchanged.
+- **Database** (idempotent, on every start): table `vivosaur_tiers (name, tier, note DEFAULT '', updated_by DEFAULT '',
+  updated_at DEFAULT now())` with a unique index on `lower(name)`; `ALTER TABLE lfb_entries ADD COLUMN IF NOT EXISTS
+  tier text NOT NULL DEFAULT ''`. `/mod transfer` and `/forget-me` rewrite `vivosaur_tiers.updated_by` like
+  `error_codes.edited_by`. No game-server or bot API change.
+- **Text.** /help Finding a battle: one line (pick a tier, Other…, select **I want to battle** again to change it).
+  New topic **Vivosaur tier list** (/tierlist, the pages, one vivosaur). For mods: `/mod tier-set|tier-remove`. The
+  rules post's "More help" names the tier list. Buttons say "Select"; the batch 20 length and one-home checks pass.
+- Tests: batch22_test.go (label rules, name/note/Other… cleaning, grouping and paging of a 300-name list, the paging
+  buttons, autocomplete matching, the exact board and ping lines, a full board of long tiers under the limit, the
+  select and the form, help text), batch22_db_test.go (Postgres: store CRUD, case-insensitive uniqueness, transfer of
+  the editor, idempotent schema; /tierlist empty, public, cooldown, one vivosaur; the mod gate in both servers;
+  tier-set/remove with the mod-log fan-out without pings; sanitised names and notes; autocomplete with and without
+  `vivosaur_names`; paging by the owner and by someone else; the board flow: select first, Other… form, empty refused,
+  sanitised text on the board and in the ping with no user mention, a tier change without a ping, any tier, a removed
+  label, Stop looking), the batch 17b/19 board tests (now through the select; the sticky re-post shows the tier),
+  TestCommandList (/tierlist, /mod tier-set and tier-remove, both mod-gated) and the batch 20 guards.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
@@ -843,7 +896,7 @@ Elo, self-hosted, no privileged intents.
 Rollback: `sudo systemctl disable --now ffcbot`; set `<enabled>false</enabled>` and restart wwfc (tables stay, unused).
 
 ## Tests
-`go test ./...` (batch 21: see its section; unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
+`go test ./...` (batches 21 and 22: see their sections; unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
 server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, main/offshoot posting and permissions,
 double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines; v2: late and
 expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
