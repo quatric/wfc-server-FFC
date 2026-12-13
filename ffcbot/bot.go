@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,6 +57,8 @@ type Bot struct {
 	b17    social17b   // batch 17b: social features (hooks17b.go)
 	dash   dashState   // batch 17c: the mod dashboard (mod_dashboard.go)
 	sticky stickyState // batch 19: the panel and boards stay at the bottom (sticky.go)
+
+	cdn *http.Client // batch 23: downloads of a mod's tier-list image (tierimage.go); nil = a client with a timeout
 }
 
 type nameEntry struct {
@@ -176,6 +179,8 @@ func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo
 		b.cmdStats(i, g)
 	case "tier-set", "tier-remove": // batch 22: tierlist.go
 		b.cmdTierMod(i, g, sub, opts)
+	case "tier-image": // batch 23: tierimage.go
+		b.cmdTierImage(i, g, d, opts)
 	}
 }
 

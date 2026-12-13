@@ -432,8 +432,8 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaur tier list**",
-			"• `/tierlist`: every vivosaur on the list, by tier. ◀ ▶ turn the pages.",
-			"• `/tierlist vivosaur:<name>`: one vivosaur's tier and note.",
+			"• `/tierlist`: the mods' tier-list picture, or every vivosaur by tier (◀ ▶ turn the pages).",
+			"• `/tierlist vivosaur:<name>`: one vivosaur by its short or long name (T-Rex or Tyrannosaurus): tier, number and note.",
 			"• Mods keep the list up to date."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
@@ -467,7 +467,8 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• A mod's own match is decided by another mod.",
 			"• `/match create|set-score|void` (preview first: select **Confirm**). Changing a FINAL result: head mods only.",
 			"• `/mod unlink-player|transfer|export|stats|error-edit|error-list`",
-			"• `/mod tier-set|tier-remove`: the vivosaur tier list (`/tierlist`). Tiers come from the config's `tier_labels`.",
+			"• `/mod tier-set|tier-remove`: the vivosaur tier list (`/tierlist`). Tiers come from the config's `tier_labels`. A name not in the game's list is saved, and flagged.",
+			"• `/mod tier-image image:<file>`: the picture `/tierlist` shows (PNG, JPEG, WEBP or GIF, up to 8 MB); `remove:True` takes it off.",
 			"• `/restore list|resolve|dismiss|undo|check` for R-codes.",
 			"• `/setup mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",
 			"**Your server's tournaments**",

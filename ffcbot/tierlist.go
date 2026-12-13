@@ -27,6 +27,18 @@ import (
 //   - Names: trimmed, inner spaces collapsed, at most 32 characters, no "@", "<", ">" or backticks (no mentions);
 //     unique ignoring case. Autocomplete offers the names already listed plus the optional vivosaur_names config
 //     list (the repo has no vivosaur name list: the game's names come from the ROM). Any typed name can be set.
+//
+// Batch 23 (owner: "Make sure you have the official long and short names of every vivo"; "Mods of the server will
+// supply the image"):
+//   - The official roster (roster.go) is embedded: a vivosaur is found by its short OR long name, ignoring case, and
+//     is stored under its short name (vivosaur_tiers.name). Answers show "**Short** (Long) · #id · **tier** tier",
+//     the form of a super evolution and the note. A name that isn't in the roster can still be set by a mod (a typo
+//     doesn't block them); the mod's reply says "not in the game's list". vivosaur_names (config) is optional now,
+//     still merged into autocomplete.
+//   - The tiers are seeded once from the roster (store_batch23.go SeedVivoTiers, at start); a tier no configured
+//     label has is listed under "Other" with its tier.
+//   - /tierlist without a vivosaur posts the mods' image (/mod tier-image, tierimage.go) when one is stored, else the
+//     text pages. Every /tierlist answer carries the credit line (tierCredit).
 
 const (
 	vivoNameMax     = 32
@@ -36,6 +48,11 @@ const (
 	tierListTitle   = "Vivosaur tier list"
 	tierListEmpty   = "The tier list is empty. Mods: `/mod tier-set`."
 	tierPickTimeout = 2 * time.Second // autocomplete and the public answer can't be deferred long
+	tierOtherGroup  = "Other"         // batch 23: rows whose tier no configured label has
+	tierOneHint     = "/tierlist vivosaur:<name> for one vivosaur"
+	tierNotInGame   = "not in the game's list"
+	// tierCredit: the community list the seed came from (batch 23, owner); on every /tierlist answer.
+	tierCredit = "Tiers: community list by HydraHQ, Sydekic, Charlie, SurrealDestroyer, boots, EchoSpace, Ponyboy · kept by the mods"
 )
 
 var tierlistCommand = &discordgo.ApplicationCommand{Name: "tierlist", Description: "The vivosaur tier list (or one vivosaur's tier)",
@@ -62,6 +79,7 @@ var tierSubcommands = []*discordgo.ApplicationCommandOption{
 func init() {
 	commands = append(commands, tierlistCommand)
 	modCommand.Options = append(modCommand.Options, tierSubcommands...)
+	modCommand.Options = append(modCommand.Options, tierImageSubcommand) // batch 23: tierimage.go
 }
 
 // plainText: s on one line, without the runes in drop and control characters, spaces collapsed, trimmed, at most max
@@ -91,30 +109,25 @@ func SanitizeVivoName(s string) string { return plainText(s, "@<>`", vivoNameMax
 // SanitizeVivoNote: a tier-list note as stored (no mentions, one line, at most 100 characters).
 func SanitizeVivoNote(s string) string { return plainText(s, "@<>`", vivoNoteMax) }
 
-// TierGroup: the names of one tier.
+// TierGroup: the names of one tier. Other (batch 23): the group of rows whose tier no label has; Tiers holds each
+// name's own tier.
 type TierGroup struct {
 	Tier  string
 	Names []string
+	Other bool
+	Tiers []string
 }
 
-// TierGroups: rows grouped by tier: the labels' order first, then other stored tiers (a label taken out of the
-// config) by name. Names keep the rows' order; empty tiers are left out.
+// TierGroups: rows grouped by tier in the labels' order, then (batch 23) one "Other" group with the rows whose tier
+// no configured label has (a label taken out of the config, or a seeded tier the config lacks), by tier then name.
+// Names keep the rows' order; empty tiers are left out.
 func TierGroups(rows []VivoTier, labels []string) []TierGroup {
-	order := append([]string(nil), labels...)
 	known := map[string]bool{}
 	for _, l := range labels {
 		known[strings.ToLower(l)] = true
 	}
-	var extra []string
-	for _, r := range rows {
-		if k := strings.ToLower(r.Tier); !known[k] {
-			known[k] = true
-			extra = append(extra, r.Tier)
-		}
-	}
-	sort.Slice(extra, func(a, c int) bool { return strings.ToLower(extra[a]) < strings.ToLower(extra[c]) })
 	var out []TierGroup
-	for _, t := range append(order, extra...) {
+	for _, t := range labels {
 		g := TierGroup{Tier: t}
 		for _, r := range rows {
 			if strings.EqualFold(r.Tier, t) {
@@ -124,6 +137,21 @@ func TierGroups(rows []VivoTier, labels []string) []TierGroup {
 		if len(g.Names) > 0 {
 			out = append(out, g)
 		}
+	}
+	var extra []VivoTier
+	for _, r := range rows {
+		if !known[strings.ToLower(r.Tier)] {
+			extra = append(extra, r)
+		}
+	}
+	sort.SliceStable(extra, func(a, c int) bool { return strings.ToLower(extra[a].Tier) < strings.ToLower(extra[c].Tier) })
+	if len(extra) > 0 {
+		g := TierGroup{Tier: tierOtherGroup, Other: true}
+		for _, r := range extra {
+			g.Names = append(g.Names, r.Name)
+			g.Tiers = append(g.Tiers, r.Tier)
+		}
+		out = append(out, g)
 	}
 	return out
 }
@@ -136,15 +164,19 @@ func TierListPages(rows []VivoTier, labels []string) []string {
 		head := "**" + escapeName(g.Tier) + "** · "
 		line := head
 		n := 0
-		for _, name := range g.Names {
-			part := escapeName(name)
+		for k, name := range g.Names {
+			item := escapeName(name)
+			if g.Other { // batch 23: "Krypto (D\*)"
+				item += " (" + escapeName(g.Tiers[k]) + ")"
+			}
+			part := item
 			if n > 0 {
 				part = ", " + part
 			}
 			if n > 0 && len([]rune(line+part)) > tierPageRunes {
 				lines = append(lines, line)
 				line, n = "**"+escapeName(g.Tier)+"** (more) · ", 0
-				part = escapeName(name)
+				part = item
 			}
 			line += part
 			n++
@@ -174,7 +206,7 @@ func TierListPages(rows []VivoTier, labels []string) []string {
 func TierListEmbed(pages []string, page int, owner string) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
 	page = max(1, min(page, len(pages)))
 	e := &discordgo.MessageEmbed{Title: tierListTitle, Description: pages[page-1],
-		Footer: &discordgo.MessageEmbedFooter{Text: "/tierlist vivosaur:<name> shows one vivosaur's note"}}
+		Footer: &discordgo.MessageEmbedFooter{Text: tierOneHint + "\n" + tierCredit}}
 	if len(pages) == 1 {
 		return e, nil
 	}
@@ -186,14 +218,33 @@ func TierListEmbed(pages []string, page int, owner string) (*discordgo.MessageEm
 	}}}
 }
 
-// VivoTierEmbed: one vivosaur's entry.
-func VivoTierEmbed(v VivoTier) *discordgo.MessageEmbed {
-	lines := []string{"**Tier:** " + escapeName(v.Tier)}
+// VivoHead: "**Short** (Long) · #id" for a roster vivosaur (batch 23; no "(Long)" when both names are the same),
+// else "**name**".
+func VivoHead(name string, r *Roster) string {
+	v, ok := r.Lookup(name)
+	if !ok {
+		return "**" + escapeName(name) + "**"
+	}
+	s := "**" + escapeName(v.Short) + "**"
+	if !strings.EqualFold(v.Long, v.Short) {
+		s += " (" + escapeName(v.Long) + ")"
+	}
+	return s + fmt.Sprintf(" · #%d", v.ID)
+}
+
+// VivoTierEmbed: one vivosaur's entry (batch 23): "**Short** (Long) · #id · **tier** tier", the form of a super
+// evolution, the note, the last update and the credit.
+func VivoTierEmbed(v VivoTier, r *Roster) *discordgo.MessageEmbed {
+	lines := []string{VivoHead(v.Name, r) + " · **" + escapeName(v.Tier) + "** tier"}
+	if rv, ok := r.Lookup(v.Name); ok && rv.SuperEvolution() {
+		lines = append(lines, escapeName(strings.ToUpper(rv.Form[:1])+rv.Form[1:]))
+	}
 	if v.Note != "" {
 		lines = append(lines, "**Note:** "+escapeName(v.Note))
 	}
 	lines = append(lines, "-# Updated "+ts(v.UpdatedAt, "R"))
-	return &discordgo.MessageEmbed{Title: v.Name, Description: strings.Join(lines, "\n")}
+	return &discordgo.MessageEmbed{Title: tierListTitle, Description: strings.Join(lines, "\n"),
+		Footer: &discordgo.MessageEmbedFooter{Text: tierCredit}}
 }
 
 // cmdTierList: /tierlist [vivosaur].
@@ -205,16 +256,24 @@ func (b *Bot) cmdTierList(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 	ctx, cancel := context.WithTimeout(context.Background(), tierPickTimeout)
 	defer cancel()
 	if raw := optString(opts, "vivosaur"); raw != "" {
-		name := SanitizeVivoName(raw)
+		name, _ := roster.Canonical(SanitizeVivoName(raw)) // batch 23: the short or the long name
 		v, ok, err := b.store.VivoTierByName(ctx, name)
 		switch {
 		case err != nil:
 			b.replyEphemeral(i, "Couldn't read the tier list. Try again in a minute.")
 		case !ok:
-			b.replyEphemeral(i, "**"+escapeName(name)+"** isn't on the tier list yet. See `/tierlist`.")
+			b.replyEphemeral(i, VivoHead(name, roster)+" isn't on the tier list yet. See `/tierlist`.")
 		default:
-			b.replyEmbedPublic(i, VivoTierEmbed(v), nil)
+			b.replyEmbedPublic(i, VivoTierEmbed(v, roster), nil)
 		}
+		return
+	}
+	// Batch 23: the mods' image when there is one (tierimage.go), else the text pages.
+	if has, err := b.store.HasTierImage(ctx); err != nil {
+		log.Printf("tier list image: %v", err)
+	} else if has {
+		cancel()
+		b.postTierImage(i)
 		return
 	}
 	rows, err := b.store.VivoTiers(ctx)
@@ -295,7 +354,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
-	name := SanitizeVivoName(optString(opts, "vivosaur"))
+	name, known := roster.Canonical(SanitizeVivoName(optString(opts, "vivosaur"))) // batch 23: stored under the short name
 	if b.store == nil {
 		b.replyEphemeral(i, "Couldn't save that. Try again.")
 		return
@@ -318,7 +377,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		default:
 			b.modLogAll(ctx, fmt.Sprintf("🏷️ %s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
 				escapeName(v.Tier), b.serverLabel(g.GuildID)))
-			b.replyEphemeral(i, "Removed **"+escapeName(v.Name)+"** from the tier list.")
+			b.replyEphemeral(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.")
 		}
 		return
 	}
@@ -341,11 +400,19 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 	}
 	line := fmt.Sprintf("🏷️ %s %s **%s** to tier **%s** on the tier list (in %s).", mention(mod), verb, escapeName(name), escapeName(tier),
 		b.serverLabel(g.GuildID))
+	if !known {
+		line += " (" + tierNotInGame + ")"
+	}
 	if note != "" {
 		line += " Note: " + escapeName(note)
 	}
 	b.modLogAll(ctx, line)
-	b.replyEphemeral(i, fmt.Sprintf("Saved: **%s** is tier **%s**. See `/tierlist`.", escapeName(name), escapeName(tier)))
+	reply := fmt.Sprintf("Saved: %s is tier **%s**. See `/tierlist`.", VivoHead(name, roster), escapeName(tier))
+	if !known { // batch 23: saved anyway, so a typo never blocks a mod
+		reply = fmt.Sprintf("Saved: **%s** is tier **%s**. It's %s: check the spelling (`/mod tier-remove` takes it off).",
+			escapeName(name), escapeName(tier), tierNotInGame)
+	}
+	b.replyEphemeral(i, reply)
 }
 
 // tierLabelChoices: the configured labels matching typed (autocomplete of /mod tier-set tier).
@@ -360,8 +427,9 @@ func (b *Bot) tierLabelChoices(typed string) []*discordgo.ApplicationCommandOpti
 	return out
 }
 
-// vivoChoices: vivosaur names matching typed (names starting with it first): the names on the tier list (with their
-// tier) and, with known, the vivosaur_names config list.
+// vivoChoices: vivosaur names matching typed by their short or long name (names starting with it first): the names
+// on the tier list (with their tier) and, with known, the whole roster and the vivosaur_names config list (batch 23).
+// The value is always the stored (short) name.
 func (b *Bot) vivoChoices(ctx context.Context, typed string, known bool) []*discordgo.ApplicationCommandOptionChoice {
 	var rows []VivoTier
 	if b.store != nil {
@@ -372,39 +440,59 @@ func (b *Bot) vivoChoices(ctx context.Context, typed string, known bool) []*disc
 	}
 	var names []string
 	shown := map[string]string{}
+	alt := map[string]string{}
 	seen := map[string]bool{}
-	for _, r := range rows {
-		k := strings.ToLower(r.Name)
+	add := func(n, tier string) {
+		k := strings.ToLower(n)
+		if n == "" || seen[k] {
+			return
+		}
 		seen[k] = true
-		names = append(names, r.Name)
-		shown[r.Name] = r.Name + " · " + r.Tier + " tier"
-	}
-	if known {
-		for _, n := range b.cfg().VivosaurNames {
-			if k := strings.ToLower(n); n != "" && !seen[k] {
-				seen[k] = true
-				names = append(names, n)
+		names = append(names, n)
+		label := n
+		if v, ok := roster.Lookup(n); ok {
+			if !strings.EqualFold(v.Long, v.Short) {
+				label += " (" + v.Long + ")"
+				alt[n] = v.Long
 			}
+			label += fmt.Sprintf(" · #%d", v.ID)
+		}
+		if tier != "" {
+			label += " · " + tier + " tier"
+		}
+		if label != n {
+			shown[n] = label
 		}
 	}
-	return VivoMatches(names, shown, typed)
+	for _, r := range rows {
+		add(r.Name, r.Tier)
+	}
+	if known {
+		for _, v := range roster.List {
+			add(v.Short, "")
+		}
+		for _, n := range b.cfg().VivosaurNames {
+			add(roster.Canonicalize(n), "")
+		}
+	}
+	return VivoMatches(names, shown, alt, typed)
 }
 
-// VivoMatches: the names matching typed, ignoring case (prefix matches first, then the others containing it), at
-// most 25; shown = a choice's label when it isn't the name itself.
-func VivoMatches(names []string, shown map[string]string, typed string) []*discordgo.ApplicationCommandOptionChoice {
+// VivoMatches: the names matching typed, ignoring case, by the name or its alt (the long name): prefix matches
+// first, then the others containing it; at most 25; shown = a choice's label when it isn't the name itself.
+func VivoMatches(names []string, shown, alt map[string]string, typed string) []*discordgo.ApplicationCommandOptionChoice {
 	t := strings.ToLower(SanitizeVivoName(typed))
 	var first, rest []*discordgo.ApplicationCommandOptionChoice
 	for _, n := range names {
-		l := strings.ToLower(n)
+		l, a := strings.ToLower(n), strings.ToLower(alt[n])
 		label := n
 		if s, ok := shown[n]; ok {
 			label = s
 		}
 		switch {
-		case strings.HasPrefix(l, t):
+		case strings.HasPrefix(l, t) || (a != "" && strings.HasPrefix(a, t)):
 			first = append(first, choice(label, n))
-		case strings.Contains(l, t):
+		case strings.Contains(l, t) || (a != "" && strings.Contains(a, t)):
 			rest = append(rest, choice(label, n))
 		}
 	}
