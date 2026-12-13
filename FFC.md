@@ -329,7 +329,7 @@ real DS by this batch).
   starting mod, created/expires (10 min), `friend_at`, `login_at`, `login_count`, `presented_old`). No IP. Rows
   older than 30 days are swept daily (they keep challenge ids unique meanwhile). A linked profile needs no check of
   its own: the /link challenge already proved the console.
-- `restore` (a main-server mod, `/restore check`; `/restore-review action:Check` before bot batch 16): for a candidate of a pending review and the Discord
+- `restore` (a bot mod of any approved server since bot batch 21, `/restore check`; `/restore-review action:Check` before bot batch 16): for a candidate of a pending review and the Discord
   player who asked. Two signals, shown apart: **added the code** (`friend_at`: only a console logged in as that
   candidate, whoever was shown the code, i.e. the player) and **connected** (`login_at`: the candidate completed a
   GPCM login inside the window). A console stuck in error 60000 can only show the second: it logs in as the throwaway

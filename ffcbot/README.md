@@ -12,12 +12,13 @@ database. No privileged gateway intents; it cannot read chat.
 - Session reports (owner decision 2026-12-07): the game server only sees two friends connect and leave; every
   rematch in between is console to console. So each SESSION the server saw connect and end, between two linked
   players on different accounts and lasting at least 2 minutes (shorter ones are stored as skipped, never posted),
-  is posted once in the battle channel of every configured server where both are members, pinging just those two.
+  is posted once in the battle channel of every configured server where both are members, pinging just those two
+  (batch 21: every approved server where either is a member; each player is pinged only in their home server).
   Buttons: **Report score** opens a form (My wins / Their wins / Draws, each 0-20, empty = 0, at least 1 battle) and
   **Didn't finish**; usable only by the two players (anyone else gets a private "not your match"). A player may
   re-submit until the session is final (latest counts). Same score from both -> final. One reports and the other is
-  silent for 24 h -> that report counts (48 h, batch 16, when the silent player isn't in the main server). Different scores, or a score against Didn't finish -> (batch 16) a private Fix mine / Send to mods prompt; the mod queue with
-  "Use <A>'s score / Use <B>'s score / Void". Nobody reports within the report window -> expired (batch 20: 24 h, 48 h when a player isn't in the main server; was 7 days). Final posts collapse to one line:
+  silent for 24 h -> that report counts (batch 16 gave 48 h when the silent player wasn't in the main server; batch 21: 24 h for everyone). Different scores, or a score against Didn't finish -> (batch 16) a private Fix mine / Send to mods prompt; the mod queue with
+  "Use <A>'s score / Use <B>'s score / Void". Nobody reports within the report window -> expired (batch 20: 24 h; was 7 days. Batch 21: no more 48 h for new matches). Final posts collapse to one line:
   `🏆 @A won 3–2 vs @B (1 draw) · @A 1032 (+16) · @B 984 (−16) · #123`, a drawn session
   `🤝 @A 2–2 @B · …`, and (batch 16) "(didn't count for rating: you two reached today's limit)" when a cap applied (batch 20 wording).
 - Elo: one rating per Discord account, start 1000, ONE update per session: whoever won more battles in the score wins
@@ -61,7 +62,7 @@ database. No privileged gateway intents; it cannot read chat.
 - `/code [ign]`: posts your linked friend code(s) (6+6 digits, no pings), with autocomplete of your in-game names.
 - It leaves any server that is not in `guilds`, after a short note in that server's system channel.
 
-## Main server and offshoots (owner, 2026-12-09)
+## Main server and offshoots (owner, 2026-12-09; REPLACED by batch 21, below: all approved servers are equal)
 - `guilds` in the config is the ALLOWLIST. Exactly one entry has `"main": true`: the main FFC server; the others are
   its offshoots. (Older configs: with no `main`, the first `trusted` guild is the main server, or the only guild
   when there is one; a warning is logged.) Channel ids and the mod role may be left out of the file: a server admin
@@ -69,17 +70,17 @@ database. No privileged gateway intents; it cannot read chat.
   role, weekly leaderboard scope; `post_rules` posts and pins the rules; batch 17c: `mod_dashboard`); they are stored in `guild_settings` and win over the file.
 - Ratings, XP, levels and the battle record are combined across all servers (one per Discord account). Level roles
   are given in every approved server the player is in.
-- Battle reports: ALWAYS posted in the main server's battle channel, which is the only copy that pings the two
+- (Before batch 21.) Battle reports: ALWAYS posted in the main server's battle channel, which is the only copy that pings the two
   players; every offshoot (with a battle channel) where at least one of them is a member gets an identical copy
   (mentions rendered, same working buttons, edited together) that pings nobody. Edits never ping.
-- Disputes go to the main server's mod queue only, and only main-server mods (mod role or Administrator) can settle
+- (Before batch 21.) Disputes went to the main server's mod queue only, and only main-server mods (mod role or Administrator) could settle
   them, `/match void`, `/mod unlink-player`, someone else's match list in `/profile` and the restore reviews (`/restore`).
   Offshoot mods are told results are handled in the main server.
-- `/link` in an offshoot adds a line that reports appear there and in the main server; `main_invite_url` (optional,
-  a discord.gg / discord.com/invite link) is shown with it for players not in the main server yet.
+- (Before batch 21.) `/link` in an offshoot added a line that reports appear there and in the main server; `main_invite_url`
+  (optional, a discord.gg / discord.com/invite link) was shown with it. Batch 21: no such line; the key is still accepted.
 - `/leaderboard` is global with that server's nicknames; `scope:This server` keeps only its members. Weekly post per
-  server: `weekly_scope` "global" or "server" (config or `/setup`; default global in the main server, server-only in
-  offshoots).
+  server: `weekly_scope` "global" or "server" (config or `/setup`; batch 21: default global in every server; was
+  server-only in offshoots).
 
 ## Tournaments (owner, 2026-12-09)
 - One server per tournament, one active (sign-ups or running) tournament per server. Only members with a linked
@@ -586,7 +587,7 @@ link codes. Change the text when one of those changes.
 >   `/forget-me`. A `/link` code works for 15 minutes.
 > - **Matches**: who played whom, when, for how long, the scores you both reported and the result, and the rating
 >   change. Kept with no end date so ratings stay right. After `/forget-me` you show as "(deleted player)".
-> - **Rating, levels, season results and settings** (also badges and the tier-role choice): kept until
+> - **Rating, levels, season results and settings** (also badges, the tier-role choice and your home server): kept until
 >   `/forget-me`, which deletes them.
 > - **Looking for battle**: your entry (name and friend code on the board) lasts 30 minutes at most.
 > - **Tournaments**: sign-ups, sets and results. Kept; after `/forget-me` you show as "(deleted player)".
@@ -748,6 +749,81 @@ plus help-topic buttons; no logic, button id, custom_id prefix or database chang
   rules post's embeds stay under Discord's 6000 characters). Bot-only: no server or bot API change, no database
   migration.
 
+## Batch 21: equal servers with home servers (owner, 2026-12-13)
+Owner: "Is there any way to remove the main and side server divide?"; this design approved "Yes". Code: equal21.go,
+store_batch21.go (and the call sites). Replaces "Main server and offshoots" above and every "main server only" note
+in the earlier batches; the owner rule "battle reports ping only in the main server" is replaced by "each player is
+pinged only in their home server". The other owner rules hold: no DMs, no IPs or locations, tournaments never change
+Elo, self-hosted, no privileged intents.
+- **All approved servers are equal.** `guilds` stays the allowlist. The Get-started panel (`/setup panel`), the mod
+  dashboard (`/setup mod_dashboard`, one per server; it lists every open dispute and that server's tournament), the
+  status embed (`/setup status_channel`, one per server; the "🟢 N online" rename already was), looking-for-battle
+  pings (still the opt-in role; `lfb.pings` default ON in every server, was main only), restore reviews (`/restore`),
+  disputes and the mod queue, `/match`, `/mod` and `/setup create_channels` (now the same full set everywhere,
+  #status and #mod-dashboard included) work in every approved server. `weekly_scope` defaults to "global" in every
+  server (an admin sets "server" with `/setup weekly_scope`).
+- **Home server.** Each linked player has one (table `home_servers`): the server where they linked (set when the
+  link finishes, never moved by a later link). `/settings home_server:` changes it (autocomplete: the approved
+  servers they are a member of; another server, or one they aren't in, is refused). `/settings` shows it, and says
+  so when they aren't in it. A deleted player has none; `/forget-me` deletes it, `/mod transfer` moves it.
+- **Battle reports.** Posted in every approved server with a battle channel where either player is a member (as for
+  copies before), all copies identical and kept in sync. A player is pinged ONLY in their home server, and only when
+  they are a member there; every other copy has allowed_mentions without users, so nobody is pinged twice. A home
+  server they left pings them nowhere (/reports, /profile, /link and /code still list waiting reports, linking the
+  copy in the server they ask in, else the home server's). A match counts as posted once every copy that pings
+  someone exists (else it is retried as before). Rematch? pings the other player only in that player's home server.
+- **Report window: 24 h for everyone.** `long_window` is no longer set for new matches (not at record time, not at
+  the first answer); matches recorded with it keep their 48 h. /help Report deadlines no longer mentions 48 h.
+- **Mods of any approved server** (the server's mod role or Administrator) settle disputes (mod-queue buttons, the
+  dashboard), run `/match create|set-score|void`, `/mod unlink-player|transfer|export|stats|error-edit|error-list`,
+  `/restore list|resolve|dismiss|undo|check` and see someone else's matches in /profile. Tournaments stay
+  single-server (that server's mods, its mod queue for set flags).
+  - A dispute goes to the mod queue of each player's home server (once per server); when none of those has a mod
+    queue, to every approved server's queue. The 48 h reminder goes to the same queues.
+  - **First decision wins.** The decision is written with `UPDATE matches … WHERE id = $1 AND state = <the state the
+    mod saw>` (Store.SaveReportIf; also for /match set-score and void), so of two simultaneous decisions exactly one
+    lands. A later one gets "Already decided by @mod in <server>" privately and changes nothing. `matches.decided_in`
+    keeps the deciding server.
+  - The other servers' queue posts are edited to "✅ Settled by @mod in <server>: …" / "🚫 Voided by @mod in <server>",
+    with the same buttons disabled.
+  - Every decision (and every other mod action: unlink, transfer, export, /match, restores, error edits, ownership
+    checks) goes to the mod log of EVERY approved server, naming the server, no pings. So do the bot's start line,
+    API/poll health alerts, config reloads and the weekly integrity summary.
+  - R-codes: the first mod to resolve or dismiss an R-code (or to undo its restore) claims it in `restore_decisions`
+    before the game server is asked; a later attempt from any server gets "Already decided by @mod in <server>"; a
+    claim whose game-server call failed is released.
+- **Head mods** (old-result corrections): `/match set-score` and `/match void` of a match that is already FINAL need
+  a head mod; the preview and Confirm stay, and Confirm checks again. Settling a live dispute (buttons, or set-score
+  of a disputed match) doesn't. Config `head_mod_role` per guild entry (a role id): members with it, or
+  Administrator in that server, are head mods, also when they act from another approved server (the bot reads their
+  roles there). No `head_mod_role` anywhere: the legacy main server's mod role (its Administrators too). Neither:
+  Manage Server admins of the server where they run it. `/setup` shows the server's head-mod role.
+- **Config.** `"main": true` is optional and legacy: it only supplies the defaults above (home server of players
+  linked before batch 21 whose server is unknown; the head-mod role). At most one guild may have it; several guilds
+  and none is fine now (was an error). `"trusted"` still picks it in old configs; a single guild is it. `main_invite_url`
+  is accepted but no longer shown. New optional key `head_mod_role` (per guild, a Discord id). The live config loads
+  unchanged.
+- **Text.** /help Battles (pings only in your home server, `/settings home_server`), Report deadlines (24 h only),
+  For mods (every server, first decision wins, head mods for final results), Connection help (post the R-code in any
+  FFC server), the rules post (built from those topics), the data policy (home server listed with the settings) and
+  the /setup summary ("Status: approved FFC server (all approved servers are equal)", "Head-mod role", warnings for
+  every server). Buttons still say "Select"; the batch 20 length checks pass.
+- **Database** (idempotent, on every start): table `home_servers (discord_id PK, guild_id, source 'link'|'default'|'user',
+  updated_at)`, `matches.decided_in text DEFAULT ''`, table `restore_decisions (ref, kind PK, action, mod_id,
+  guild_id, at)`. Backfill at start (Store.BackfillHomes, INSERT … ON CONFLICT DO NOTHING, so a second run adds
+  nothing and never overwrites a row): every player with a finished link gets the server of their FIRST finished
+  link; every other known player (ratings, both sides of every match; never a "(deleted player)") gets the legacy
+  main server (skipped when no guild is flagged main; those players then fall back to the main flag at lookup, or
+  have no home). No game-server or bot API change.
+- Tests: batch21_test.go (head-mod roles and checks, the already-decided text, disabled queue buttons, the window),
+  tournament_test.go (copies and pings per home server, a home server the player isn't in, dispute routing, mods of
+  any server), batch21_db_test.go (Postgres: pings once per player at home only, no fallback ping, disputes routed to
+  home queues, first decision wins through Discord and under two concurrent writes, R-code first-wins, the mod-log
+  fan-out without pings, head-mod gating of set-score and void incl. a main mod acting from another server and a
+  configured `head_mod_role`, backfill idempotency, /settings home_server, a finished link setting the home), and the
+  batch 20 window test now checks 24 h for new matches and 48 h kept for a legacy `long_window` row. The older
+  main/offshoot tests were moved to the new model.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
@@ -767,7 +843,7 @@ plus help-topic buttons; no logic, button id, custom_id prefix or database chang
 Rollback: `sudo systemctl disable --now ffcbot`; set `<enabled>false</enabled>` and restart wwfc (tables stay, unused).
 
 ## Tests
-`go test ./...` (unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
+`go test ./...` (batch 21: see its section; unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
 server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, main/offshoot posting and permissions,
 double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines; v2: late and
 expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
