@@ -433,17 +433,12 @@ func TestBatch25Help(t *testing.T) {
 	}
 }
 
-// The model picture (batch 25 addition): the main card's big image for a row with a good picture, 256x256; never for
-// the rows in modelBroken (medal only); the private-card update sends both files again.
+// The model picture (batch 25 addition): the main card's big image, 256x256, for every dex row (the super evolutions
+// are the decomp's fixed re-renders, all distinct); the private-card update sends both files again.
 func TestBatch25Model(t *testing.T) {
+	seen := map[string]int{}
 	for _, v := range roster.List {
 		raw, ok := VivoModelPNG(v.Row)
-		if _, err := vivoModels.ReadFile(fmt.Sprintf("data/model/%d.png", v.Row)); modelBroken[v.Row] {
-			if ok || err == nil {
-				t.Fatal("broken row has a picture", v.Row)
-			}
-			continue
-		}
 		if !ok {
 			t.Fatal("no model picture", v.Row, v.Short)
 		}
@@ -451,9 +446,15 @@ func TestBatch25Model(t *testing.T) {
 		if err != nil || img.Bounds().Dx() != 256 || img.Bounds().Dy() != 256 {
 			t.Fatal(v.Row, err, img.Bounds())
 		}
+		if r, dup := seen[string(raw)]; dup {
+			t.Fatalf("rows %d and %d share one picture", r, v.Row)
+		}
+		seen[string(raw)] = v.Row
 	}
-	if len(modelBroken) != 28 || modelBroken[177] || modelBroken[179] {
-		t.Fatal(len(modelBroken))
+	for row := 193; row <= 198; row++ { // story duplicates: not embedded
+		if _, ok := VivoModelPNG(row); ok {
+			t.Fatal("story duplicate embedded", row)
+		}
 	}
 	names := func(fs []*discordgo.File) (out []string) {
 		for _, f := range fs {
@@ -466,7 +467,7 @@ func TestBatch25Model(t *testing.T) {
 		page string
 		want string
 	}{{122, "stats", "[medal.png model.png]"}, {1, "stats", "[medal.png model.png]"}, {177, "stats", "[medal.png model.png]"},
-		{159, "stats", "[medal.png]"}, {150, "stats", "[medal.png]"}, {1, "skills", "[medal.png]"}, {1, "more", "[medal.png]"}} {
+		{159, "stats", "[medal.png model.png]"}, {150, "stats", "[medal.png model.png]"}, {1, "skills", "[medal.png]"}, {1, "more", "[medal.png]"}} {
 		d := vivoByRow(c.row)
 		var v Vivosaur
 		for _, r := range roster.List {
@@ -486,7 +487,9 @@ func TestBatch25Model(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "Blitzigon")))
-	if out := sentText(fd.take()); strings.Contains(out, "model.png") || !strings.Contains(out, `filename="medal.png"`) {
+	blitz, _ := VivoModelPNG(159)
+	if out := sentText(fd.take()); !strings.Contains(out, `"image":{"url":"attachment://model.png"}`) || !strings.Contains(out, `filename="model.png"`) ||
+		!strings.Contains(out, string(blitz)) || !strings.Contains(out, `filename="medal.png"`) {
 		t.Fatal(out)
 	}
 	// The private card turns: both files sent again, the old ones dropped.

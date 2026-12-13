@@ -28,28 +28,14 @@ var vivoStatsJSON []byte
 var vivoArt embed.FS
 
 // vivoModels: data/model/<row>.png, the 3D model pictures the decomp rendered (about 45 degrees from the side, 18
-// from above, transparent background), downscaled offline from 512 to 256 px with a 2x2 box average. The rows in
-// modelBroken and the story duplicates are not embedded.
+// from above, transparent background), downscaled offline from 512 to 256 px with a 2x2 box average, one per dex
+// row (the story duplicates are not embedded). The super evolutions (rows 150-179) are the decomp's fixed re-renders.
 //
 //go:embed data/model/*.png
 var vivoModels embed.FS
 
-// modelBroken: rows whose model picture is wrong (batch 25): the decomp's super-evolution renders repeat one picture
-// across several rows, so it shows a different vivosaur. Byte-identical groups: {150,151,152}, {153,154},
-// {155,156}, {157,158}, {159,160}, {161,162}, {163,164}, {165,166}, {168,169}, {170,171}, {175,176}, {167,178},
-// {172,173,174}. These cards show the medal only. Remove a row (and add its file to data/model) once a fixed
-// picture arrives.
-var modelBroken = map[int]bool{
-	150: true, 151: true, 152: true, 153: true, 154: true, 155: true, 156: true, 157: true, 158: true, 159: true, 160: true,
-	161: true, 162: true, 163: true, 164: true, 165: true, 166: true, 167: true, 168: true, 169: true, 170: true, 171: true,
-	172: true, 173: true, 174: true, 175: true, 176: true, 178: true,
-}
-
-// VivoModelPNG: the row's model picture (256x256 PNG); false for a broken row or a row without one.
+// VivoModelPNG: the row's model picture (256x256 PNG); false for a row without one.
 func VivoModelPNG(row int) ([]byte, bool) {
-	if modelBroken[row] {
-		return nil, false
-	}
 	b, err := vivoModels.ReadFile(fmt.Sprintf("data/model/%d.png", row))
 	return b, err == nil
 }

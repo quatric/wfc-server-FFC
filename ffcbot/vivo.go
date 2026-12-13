@@ -25,7 +25,7 @@ import (
 //     the public card answers with a private card for whoever pressed; a press on a private card turns that card
 //     (respondPrivate, like /help). The medal file is sent again each time (the old attachment is dropped).
 //   - The main card's big image is the vivosaur's 3D model picture (attachment://model.png, vivo_data.go
-//     VivoModelPNG), except for the rows in modelBroken.
+//     VivoModelPNG); a row without one would show the medal only.
 //   - Inferred data (FIELDS.md) is marked with "≈" only where it could mislead: the silver fossil part names and the
 //     status immunities other than Infection and Instant KO. Range multipliers are left out (positions inferred).
 
@@ -432,7 +432,7 @@ func VivoComponents(d *VivoData, st VivoState) []discordgo.MessageComponent {
 }
 
 // VivoCard: the page of st as an embed, its components and its files: the medal (gold rim with a gold fossil) and,
-// on the stats page, the model picture as the big image when the row has a good one (VivoModelPNG).
+// on the stats page, the model picture as the big image when the row has one (VivoModelPNG).
 func VivoCard(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoIcons) (*discordgo.MessageEmbed, []discordgo.MessageComponent, []*discordgo.File, error) {
 	var e *discordgo.MessageEmbed
 	switch st.Page {
