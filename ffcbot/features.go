@@ -318,7 +318,8 @@ func (b *Bot) startupMessage() {
 // short lines (bullets or numbered steps, the action first), and each rule is explained in ONE topic only: other
 // replies point to it with HelpRef. Where each rule lives:
 //   - 2-minute minimum, linked players only, what a match is, /reports: HelpBattles
-//   - 24 h / 48 h / 7-day windows, Fix mine / Send to mods, the modded-ROM Dispute: HelpDeadlines
+//   - 24 h / 48 h windows (one-sided reports and the unreported expiry), Fix mine / Send to mods, the modded-ROM
+//     Dispute: HelpDeadlines
 //   - Elo, daily rating limits, provisional, leaderboard entry: HelpRating
 //   - XP, levels, seasons, badges: HelpLevels
 //   - the looking-for-battle board, battle pings, rematch: HelpFinding
@@ -408,7 +409,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpDeadlines:
 		return strings.Join([]string{"**Report deadlines**",
 			"• Only one of you reported? It counts after **24 h** (**48 h** if the other player isn't in the main server).",
-			"• Nobody reports within **7 days**? The match doesn't count.",
+			"• Nobody reports within **24 h** (48 h if a player isn't in the main server)? The match doesn't count.",
 			"• Scores differ? You get **Fix mine** or **Send to mods**. Still different when time is up: a mod decides.",
 			"• Modded ROM: the score fills in by itself. Wrong? Press **Dispute** within **24 h**."}, "\n")
 	case HelpRating:

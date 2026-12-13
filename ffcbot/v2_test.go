@@ -39,11 +39,11 @@ func TestLateSecondAnswerAfterWindow(t *testing.T) {
 	}
 }
 
-// An answer after the 7-day expiry (before the tick ran) is refused.
+// An answer after the expiry (24 h without any answer, batch 20) is refused, even before the tick ran.
 func TestAnswerAfterExpiry(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	r := &Report{EndedAt: t0, State: StatePending}
-	if r.Answer(ClaimA, "s1-0-0", t0.Add(ExpireAfter+time.Minute/2)) || r.State != StateExpired {
+	if r.Answer(ClaimA, "s1-0-0", t0.Add(ReportWindow+time.Minute/2)) || r.State != StateExpired {
 		t.Fatalf("answer accepted after expiry, state=%s", r.State)
 	}
 }
@@ -119,7 +119,8 @@ func TestModdedScore(t *testing.T) {
 
 func TestReminders(t *testing.T) {
 	r := &Report{EndedAt: t0, State: StatePending}
-	if r.ReminderDue(t0.Add(71*time.Hour)) != ReminderNone || r.ReminderDue(t0.Add(RemindStaleAfter)) != ReminderStale {
+	// Batch 20: the no-report reminder comes 6 h before the 24 h expiry (was after 3 days).
+	if r.ReminderDue(t0.Add(17*time.Hour)) != ReminderNone || r.ReminderDue(t0.Add(18*time.Hour)) != ReminderStale {
 		t.Fatal("stale")
 	}
 	r.Answer(ClaimA, "s1-0-0", t0)

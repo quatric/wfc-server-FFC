@@ -736,6 +736,11 @@ func NewMatch(sb ServerBattle) *Match {
 // recordBattle stores a battle (idempotent) and posts it if it still needs a post.
 func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	m := NewMatch(sb)
+	if m.Report.State == StatePending {
+		// Batch 20: an unreported session expires after the report window; 48 h when a player isn't in the main
+		// server (they only see an offshoot copy that never pings), so nobody is cut off sooner than their own window.
+		m.Report.LongWindow = b.outsideMain(m.A) || b.outsideMain(m.B)
+	}
 	if _, err := b.store.InsertMatch(ctx, m); err != nil {
 		return err
 	}
@@ -755,9 +760,9 @@ func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	return nil
 }
 
-// retryPosts posts every stored session whose post is still missing (last ExpireAfter).
+// retryPosts posts every stored session whose post is still missing (last RetryPostsFor).
 func (b *Bot) retryPosts(ctx context.Context) {
-	ms, err := b.store.UnpostedMatches(ctx, b.now().Add(-ExpireAfter))
+	ms, err := b.store.UnpostedMatches(ctx, b.now().Add(-RetryPostsFor))
 	if err != nil {
 		return
 	}
@@ -1143,11 +1148,9 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 		return false
 	}
 	prev := m.Report.State
-	if m.Report.FirstAt.IsZero() {
-		// The first answer: a silent player who isn't in the main server gets 48 h (batch 16).
-		m.Report.LongWindow = b.outsideMain(OtherPlayer(m, side))
-	}
-	if !m.Report.Answer(side, claim, b.now()) {
+	// The first answer: a silent player who isn't in the main server gets 48 h (batch 16). Batch 20: set after the
+	// expiry check (AnswerWith), which still uses the session's window until now.
+	if !m.Report.AnswerWith(side, claim, b.now(), b.outsideMain(OtherPlayer(m, side))) {
 		b.followup(i, "This match is already decided.")
 		return false
 	}

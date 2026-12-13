@@ -226,20 +226,21 @@ func TestReportDisputeAndMod(t *testing.T) {
 
 func TestReportExpiry(t *testing.T) {
 	r := newReport()
-	if r.Tick(t0.Add(ExpireAfter - time.Minute)) {
+	// Batch 20 (owner): nobody reports within the report window (24 h) = expired (was 7 days).
+	if r.Tick(t0.Add(ReportWindow - time.Minute)) {
 		t.Fatal("expired early")
 	}
-	if !r.Tick(t0.Add(ExpireAfter)) || r.State != StateExpired {
+	if !r.Tick(t0.Add(ReportWindow)) || r.State != StateExpired || !r.FinalAt.Equal(t0.Add(ReportWindow)) {
 		t.Fatal(r.State)
 	}
-	if r.Answer(ClaimA, sc(1, 0, 0), t0.Add(ExpireAfter+time.Minute)) {
+	if r.Answer(ClaimA, sc(1, 0, 0), t0.Add(ReportWindow+time.Minute)) {
 		t.Fatal("answer after expiry")
 	}
 	if r.Void("1", t0) {
 		t.Fatal("expired match voided")
 	}
 	sk := &Report{EndedAt: t0, State: StateSkipped}
-	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ExpireAfter)) || sk.Void("1", t0) {
+	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ReportWindowLong)) || sk.Void("1", t0) {
 		t.Fatalf("skipped session changed: %+v", sk)
 	}
 }

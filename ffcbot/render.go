@@ -82,7 +82,7 @@ func BattleText(m *Match) string {
 	case StatePending:
 		t := head + "\nPress **Report score**: who won more battles?"
 		if m.Reminder == ReminderStale {
-			t += "\n⏳ No score yet. This match stops counting " + ts(r.EndedAt.Add(ExpireAfter), "R") + "."
+			t += "\n⏳ No score yet. This match stops counting " + ts(r.ExpiresAt(), "R") + "."
 		}
 		return t
 	case StateWaiting:
@@ -115,7 +115,7 @@ func BattleText(m *Match) string {
 		}
 		return "⚠️ " + vs + " · the scores differ: a mod decides" + ref
 	case StateExpired:
-		return "⌛ " + vs + " · no score within 7 days: doesn't count" + ref
+		return "⌛ " + vs + " · no score in time: doesn't count" + ref
 	case StateVoid:
 		return "🚫 " + vs + " · cancelled by a mod: doesn't count" + ref
 	case StateSkipped:

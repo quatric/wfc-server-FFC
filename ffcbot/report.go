@@ -20,28 +20,33 @@ import "time"
 //   - One answered and the other said nothing for ReportWindow (24 h) after the first answer -> the answer counts.
 //     Batch 16: ReportWindowLong (48 h) when the other player wasn't a member of the main server at the first answer
 //     (LongWindow): only the main server's post pings, so they may hear of it later.
-//   - Nobody answered within ExpireAfter (7 days) of the session's end -> expired, nothing counts.
+//   - Nobody answered within the report window (Window: 24 h, or 48 h with LongWindow) of the session's end ->
+//     expired, nothing counts (batch 20, owner: "Change to nobody reports in 24 hours instead of 7 days"; was 7
+//     days). For an unreported session LongWindow is set when it is recorded, if either player isn't in the main
+//     server; the first answer then sets it for the silent player as before. A session with an answer never expires:
+//     the one-sided rule decides it.
 //   - A final session can be voided by a mod within VoidWindow (7 days) of becoming final.
 //   - Sessions shorter than MinSessionS are stored as skipped and never posted.
 //   - The time rules are applied BEFORE an answer is recorded (2026-12-09 bug fix): an answer that arrives after the
-//     24 h window of a one-sided report (or after the 7-day expiry), before the minute tick ran or while the bot was
+//     24 h window of a one-sided report (or after the expiry), before the minute tick ran or while the bot was
 //     down, is refused and the rule that already applied wins.
 //   - Modded ROM (both consoles reported every battle, match_results "confirmed"): the bot finalizes the session with
 //     that score itself (FinalBy "modded"); either player can still press Dispute for AutoDisputeWindow (24 h), which
 //     sends it to the mods.
-//   - Reminders (no pings, the post is edited): RemindBeforeWindow (6 h) before a one-sided report counts, and after
-//     RemindStaleAfter (3 days) without any report. A dispute still open after DisputeReminderAfter (48 h) is
+//   - Reminders (no pings, the post is edited): RemindBeforeWindow (6 h) before a one-sided report counts, and
+//     RemindBeforeWindow before an unreported session expires (batch 20: was after 3 days). A dispute still open after DisputeReminderAfter (48 h) is
 //     reminded once in the main server's mod queue.
 
 const (
-	ReportWindow         = 24 * time.Hour
-	ReportWindowLong     = 48 * time.Hour // batch 16: the silent player isn't in the main server (offshoots never ping)
-	ExpireAfter          = 7 * 24 * time.Hour
-	VoidWindow           = 7 * 24 * time.Hour
-	MinSessionS          = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
-	AutoDisputeWindow    = 24 * time.Hour
-	RemindBeforeWindow   = 6 * time.Hour
-	RemindStaleAfter     = 3 * 24 * time.Hour
+	ReportWindow       = 24 * time.Hour
+	ReportWindowLong   = 48 * time.Hour // batch 16: the silent player isn't in the main server (offshoots never ping)
+	VoidWindow         = 7 * 24 * time.Hour
+	MinSessionS        = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
+	AutoDisputeWindow  = 24 * time.Hour
+	RemindBeforeWindow = 6 * time.Hour
+	// RetryPostsFor: how long a session whose post failed is retried (batch 20: the longest window; an older one
+	// has expired unless someone answered, which needs the post).
+	RetryPostsFor        = ReportWindowLong
 	DisputeReminderAfter = 48 * time.Hour
 
 	FinalByModded = "modded" // the modded ROM's confirmed per-battle reports decided the score
@@ -51,7 +56,7 @@ const (
 const (
 	ReminderNone   = ""
 	ReminderWindow = "window" // a one-sided report counts in RemindBeforeWindow
-	ReminderStale  = "stale"  // nobody reported for RemindStaleAfter
+	ReminderStale  = "stale"  // nobody reported; the session expires in RemindBeforeWindow
 )
 
 // Sides and the non-score claim values (score claims: score.go).
@@ -68,7 +73,7 @@ const (
 	StateWaiting  = "waiting"  // one answer, waiting for the other or the 24 h window
 	StateDisputed = "disputed" // answers disagree, waiting for a mod
 	StateFinal    = "final"    // outcome decided (Outcome: a, b or dnf)
-	StateExpired  = "expired"  // nobody answered in 7 days
+	StateExpired  = "expired"  // nobody answered within the report window (ExpiresAt)
 	StateVoid     = "void"     // a mod voided it
 	StateSkipped  = "skipped"  // session shorter than MinSessionS: stored, never posted
 )
@@ -105,6 +110,9 @@ func (r *Report) Window() time.Duration {
 	return ReportWindow
 }
 
+// ExpiresAt: when an unreported session expires (batch 20: the report window after its end).
+func (r *Report) ExpiresAt() time.Time { return r.EndedAt.Add(r.Window()) }
+
 // Mismatch: both players answered and the answers differ (waiting for a fix, a confirm or the window).
 func (r *Report) Mismatch() bool {
 	return r.ClaimA != ClaimNone && r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB
@@ -119,12 +127,22 @@ func (r *Report) Open() bool {
 // the 24 h window of a one-sided report or after the expiry is refused (the state already changed). ok=false when the
 // match no longer takes answers.
 func (r *Report) Answer(side, claim string, now time.Time) bool {
+	return r.AnswerWith(side, claim, now, r.LongWindow)
+}
+
+// AnswerWith is Answer; the first answer sets LongWindow to long (the silent player isn't in the main server). The
+// expiry is checked first with the window the session had until then (batch 20), so an answer in time is never
+// refused because the first answer shortens the window.
+func (r *Report) AnswerWith(side, claim string, now time.Time, long bool) bool {
 	if (side != ClaimA && side != ClaimB) || claim == ClaimNone {
 		return false
 	}
 	r.evaluate(now)
 	if !r.Open() {
 		return false
+	}
+	if r.FirstAt.IsZero() {
+		r.LongWindow = long
 	}
 	if side == ClaimA {
 		r.ClaimA = claim
@@ -175,9 +193,9 @@ func (r *Report) evaluate(now time.Time) {
 		}
 	default:
 		r.State = StatePending
-		if !now.Before(r.EndedAt.Add(ExpireAfter)) {
+		if !now.Before(r.ExpiresAt()) {
 			r.State = StateExpired
-			r.FinalAt = r.EndedAt.Add(ExpireAfter)
+			r.FinalAt = r.ExpiresAt()
 		}
 	}
 }
@@ -292,7 +310,7 @@ func (r *Report) ReminderDue(now time.Time) string {
 			return ReminderWindow
 		}
 	case StatePending:
-		if !now.Before(r.EndedAt.Add(RemindStaleAfter)) {
+		if !now.Before(r.ExpiresAt().Add(-RemindBeforeWindow)) {
 			return ReminderStale
 		}
 	}

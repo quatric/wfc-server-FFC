@@ -97,7 +97,8 @@ UPDATE matches SET disputed_at = COALESCE(first_at, created_at) WHERE state = 'd
 -- 2026-12-12 batch 16: a claim given while the other's different claim was on record is confirmed (report.go).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_a boolean NOT NULL DEFAULT false;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_b boolean NOT NULL DEFAULT false;
--- long_window: the one-sided window is 48 h (the silent player wasn't in the main server at the first answer).
+-- long_window: the one-sided window is 48 h (the silent player wasn't in the main server at the first answer); batch
+-- 20: also set when the session is recorded if either player isn't in the main server (the unreported expiry).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS long_window boolean NOT NULL DEFAULT false;
 -- cap_kind: which daily cap kept a final session unrated ('pair' / 'player'; set by the replay, shown on the post).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS cap_kind text NOT NULL DEFAULT '';
@@ -206,8 +207,9 @@ func (s *Store) InsertMatch(ctx context.Context, m *Match) (bool, error) {
 		state = StatePending
 	}
 	tag, err := s.pool.Exec(ctx, `INSERT INTO matches (id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, state,
-		posted, skip_reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING`,
-		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS, state, state == StateSkipped, m.SkipReason)
+		posted, skip_reason, long_window) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (id) DO NOTHING`,
+		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS, state, state == StateSkipped, m.SkipReason,
+		m.Report.LongWindow)
 	if err != nil {
 		return false, err
 	}
@@ -242,7 +244,7 @@ func (s *Store) SetMatchFlags(ctx context.Context, m *Match) error {
 	return err
 }
 
-// UnpostedMatches: sessions whose battle post still has to be made (not skipped), newest ExpireAfter only.
+// UnpostedMatches: sessions whose battle post still has to be made (not skipped), newest RetryPostsFor only.
 func (s *Store) UnpostedMatches(ctx context.Context, since time.Time) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE NOT posted AND state <> 'skipped' AND ended_at >= $1 ORDER BY id`, since)
 }

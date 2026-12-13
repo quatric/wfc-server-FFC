@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -50,7 +51,7 @@ func TestBatch20ShortHelp(t *testing.T) {
 func TestBatch20OneHome(t *testing.T) {
 	homes := map[string]string{
 		"**24 h**":                HelpDeadlines,
-		"**7 days**":              HelpDeadlines,
+		"Nobody reports within":   HelpDeadlines,
 		"**Dispute**":             HelpDeadlines,
 		"**2+ minute**":           HelpBattles,
 		"6 AM Eastern":            HelpRating,
@@ -109,5 +110,40 @@ func TestBatch20HelpButtons(t *testing.T) {
 	}
 	if total > 6000 {
 		t.Fatal("rules post over Discord's 6000 characters:", total)
+	}
+}
+
+// Batch 20 (owner: "Change to nobody reports in 24 hours instead of 7 days"): an unreported match expires after the
+// report window: 24 h, 48 h when a player isn't in the main server (LongWindow set when it is recorded). The
+// reminder comes 6 h before. A match with one answer never expires: the one-sided rule makes it count.
+func TestBatch20Expiry(t *testing.T) {
+	long := &Report{EndedAt: t0, State: StatePending, LongWindow: true}
+	if long.Tick(t0.Add(ReportWindowLong-time.Minute)) || long.ReminderDue(t0.Add(41*time.Hour)) != ReminderNone ||
+		long.ReminderDue(t0.Add(42*time.Hour)) != ReminderStale {
+		t.Fatal("long window", long.State)
+	}
+	if !long.Tick(t0.Add(ReportWindowLong)) || long.State != StateExpired {
+		t.Fatal(long.State)
+	}
+	// One answer: it counts after its own window, never expires.
+	r := &Report{EndedAt: t0, State: StatePending}
+	if !r.Answer(ClaimA, sc(2, 1, 0), t0.Add(23*time.Hour)) || r.Tick(t0.Add(30*time.Hour)) || r.State != StateWaiting {
+		t.Fatal(r.State)
+	}
+	if !r.Tick(t0.Add(47*time.Hour)) || r.State != StateFinal || r.Outcome != sc(2, 1, 0) {
+		t.Fatal(r.State)
+	}
+	// A session that had 48 h (a player outside the main server) still takes a first answer at hour 30, even when that
+	// answer sets the one-sided window to 24 h (the silent player is in the main server).
+	r = &Report{EndedAt: t0, State: StatePending, LongWindow: true}
+	if !r.AnswerWith(ClaimA, sc(1, 0, 0), t0.Add(30*time.Hour), false) || r.State != StateWaiting || r.LongWindow {
+		t.Fatal(r.State, r.LongWindow)
+	}
+	if !r.Tick(t0.Add(54*time.Hour)) || r.State != StateFinal {
+		t.Fatal(r.State)
+	}
+	if s := HelpTopic(nil, HelpDeadlines); !strings.Contains(s, "Nobody reports within **24 h** (48 h if a player isn't in the main server)") ||
+		strings.Contains(s, "7 days") {
+		t.Fatal(s)
 	}
 }

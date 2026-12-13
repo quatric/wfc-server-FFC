@@ -24,7 +24,7 @@ const (
 var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpLinking, "Linking your game", "/link, /code, /unlink"},
 	{HelpBattles, "Battles and reports", "Which battles count, Report score"},
-	{HelpDeadlines, "Report deadlines", "24 h, 48 h, 7 days, wrong scores"},
+	{HelpDeadlines, "Report deadlines", "24 h, 48 h, wrong scores"},
 	{HelpRating, "Rating", "Elo, daily limits, leaderboard"},
 	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
 	{HelpFinding, "Finding a battle", "The board, battle pings, rematch"},

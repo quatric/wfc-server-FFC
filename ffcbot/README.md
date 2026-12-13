@@ -17,7 +17,7 @@ database. No privileged gateway intents; it cannot read chat.
   **Didn't finish**; usable only by the two players (anyone else gets a private "not your match"). A player may
   re-submit until the session is final (latest counts). Same score from both -> final. One reports and the other is
   silent for 24 h -> that report counts (48 h, batch 16, when the silent player isn't in the main server). Different scores, or a score against Didn't finish -> (batch 16) a private Fix mine / Send to mods prompt; the mod queue with
-  "Use <A>'s score / Use <B>'s score / Void". Nobody reports in 7 days -> expired. Final posts collapse to one line:
+  "Use <A>'s score / Use <B>'s score / Void". Nobody reports within the report window -> expired (batch 20: 24 h, 48 h when a player isn't in the main server; was 7 days). Final posts collapse to one line:
   `🏆 @A won 3–2 vs @B (1 draw) · @A 1032 (+16) · @B 984 (−16) · #123`, a drawn session
   `🤝 @A 2–2 @B · …`, and (batch 16) "(didn't count for rating: you two reached today's limit)" when a cap applied (batch 20 wording).
 - Elo: one rating per Discord account, start 1000, ONE update per session: whoever won more battles in the score wins
@@ -132,7 +132,7 @@ Rules and fixes
   depends on it was played, the bracket rolls back and re-resolves (old pairing posts say they changed), else the
   mods are told. Mods correct a decided set with `/tournament-admin set-result` under the same rule.
 - Reports: once the 24 h window has passed, the first player's report is final even if the bot's minute tick hasn't
-  run yet (a late second answer is refused); answers after the 7-day expiry are refused.
+  run yet (a late second answer is refused); answers after the expiry are refused.
 - Rated status is FROZEN when a session is posted as final: a later void or a late-resolved earlier session can't
   turn a posted rated session unrated (or the other way). A session resolved later (say a dispute from the morning
   settled in the evening) counts against what is LEFT of that server day's caps after the frozen rated sessions.
@@ -146,7 +146,7 @@ Rules and fixes
   marks it expired. Pairing posts are edited only when their text changes.
 
 Reminders and the mod log
-- Battle posts: ~18 h after a one-sided report (6 h before it counts) and 3 days after the session with no report,
+- Battle posts: ~18 h after a one-sided report (6 h before it counts) and (batch 20) 6 h before an unreported session expires (18 h, or 42 h with the 48 h window; was 3 days),
   the post gets a reminder line naming the players as text, no ping (batch 16: `/settings reminders` was cut).
 - Disputes open for 48 h get one reminder line in the mod queue.
 - Tournaments: pairing posts show both friend codes and get a reminder line at half the play time and 1 h before
@@ -721,14 +721,23 @@ plus help-topic buttons; no logic, button id, custom_id prefix or database chang
   Each topic is an embed (title + at most 8 short lines). New topics: Report deadlines, Levels and seasons, Finding a
   battle, DNS and Wi-Fi (= /dns), What the bot keeps (= the data policy). `/help topic:` has the same list.
 - Where each rule lives (features.go comment; other texts point there with `HelpRef`, "`/help` → **Topic**"):
-  2-minute minimum / linked players only / what a match is / `/reports`: Battles and reports; 24 h, 48 h and 7-day
-  windows, Fix mine / Send to mods, the modded-ROM Dispute (24 h): Report deadlines; Elo, daily limits (3 per opponent,
+  2-minute minimum / linked players only / what a match is / `/reports`: Battles and reports; 24 h and 48 h
+  windows (one-sided reports and the unreported expiry), Fix mine / Send to mods, the modded-ROM Dispute (24 h): Report deadlines; Elo, daily limits (3 per opponent,
   20 a day, day starts 6 AM Eastern), provisional, leaderboard entry: Rating; XP, levels, seasons, badges: Levels and
   seasons; the board, battle pings, rematch: Finding a battle; tournaments (never change ratings): Tournaments; error
   codes and the R-code restore: Connection help; no DMs, /settings, /forget-me: Your data; periods: What the bot keeps.
 - The battle post's head line carries `#n`; the next line is the action. Cap labels say "reached today's limit" (the
   numbers are in /help Rating). /reports and the /link steps point to /help instead of repeating the 2-minute rule; the
   /profile card has it as its footer ("Missing a battle? /help → Battles and reports").
+- Expiry (owner, after review: "Change to nobody reports in 24 hours instead of 7 days"): an unreported match expires
+  after the report window from its end (`Report.ExpiresAt`): 24 h, 48 h when `long_window` is set. For a new session
+  the bot sets `long_window` when it records it if either player isn't in the main server (InsertMatch writes it); the
+  first answer then sets it for the silent player as before, AFTER the expiry check with the old window
+  (`AnswerWith`), so an answer in time is never refused. A match with an answer never expires (the one-sided rule).
+  The "No score yet" reminder now comes 6 h before the expiry (18 h / 42 h; was after 3 days); failed posts are
+  retried for 48 h (`RetryPostsFor`; was 7 days). Mod-queue ageing (48 h) and the void window (7 days) are unchanged.
+  On install, open unreported matches whose 24 h have passed (they were recorded without `long_window`) expire at the
+  first minute tick.
 - The rules post (`/setup post_rules`) is one embed per topic (linking, battles, deadlines, rating, tournaments) plus a
   "More help" embed (/help for the rest; the bot never DMs you).
 - /error keeps the (mod-editable) table text; each of its lines is shown as a bullet.
