@@ -73,6 +73,9 @@ func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 		if d := i.ModalSubmitData(); strings.HasPrefix(d.CustomID, errModalPrefix) {
 			b.onErrorModal(i, g, d)
 			return true
+		} else if strings.HasPrefix(d.CustomID, lfbTierModalPrefix) { // batch 22: lfb.go
+			b.onLFBTierModal(i, d)
+			return true
 		}
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID

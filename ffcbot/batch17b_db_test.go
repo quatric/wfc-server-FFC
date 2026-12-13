@@ -140,7 +140,7 @@ func TestLFBBoardPostgres(t *testing.T) {
 	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"pingrole","name":"Battle pings"}]`)
 
 	// Player 111 (one profile) starts looking: the board is edited and the role pinged once.
-	b.onInteraction(b.s, button(testMain, member("111"), "lfb:on"))
+	lfbJoin(b, testMain, member("111"), "5", "any") // batch 22: then the tier select
 	calls = rd.take()
 	noDMs(t, calls)
 	if e := callsTo(calls, "PATCH", "/channels/lfbch/messages/1"); len(e) != 1 || !strings.Contains(e[0].Body, "123456 789012") ||
@@ -161,7 +161,7 @@ func TestLFBBoardPostgres(t *testing.T) {
 	// A second player 10 minutes later: listed, no second ping (15-minute limit).
 	now = now.Add(10 * time.Minute)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":6,"discord_id":"222","name":"Tyra","friend_code":"123456789013"}]}`)
-	b.onInteraction(b.s, button(testMain, member("222"), "lfb:on"))
+	lfbJoin(b, testMain, member("222"), "6", "any")
 	calls = rd.take()
 	if len(callsTo(calls, "POST", "/channels/lfbch/messages")) != 0 {
 		t.Fatal("pinged twice in 15 minutes", sentText(calls))
@@ -180,7 +180,7 @@ func TestLFBBoardPostgres(t *testing.T) {
 	}
 	// Looking again, then the 30 minutes run out.
 	now = now.Add(20 * time.Minute)
-	b.onInteraction(b.s, button(testMain, member("222"), "lfb:on"))
+	lfbJoin(b, testMain, member("222"), "6", "any")
 	if c := callsTo(rd.take(), "POST", "/channels/lfbch/messages"); len(c) != 1 {
 		t.Fatal("no ping after 15 minutes", c)
 	}
@@ -190,7 +190,7 @@ func TestLFBBoardPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	// Stop looking.
-	b.onInteraction(b.s, button(testMain, member("222"), "lfb:on"))
+	lfbJoin(b, testMain, member("222"), "6", "any")
 	rd.take()
 	b.onInteraction(b.s, button(testMain, member("222"), "lfb:off"))
 	if es, _ := s.LFBEntries(ctx, now); len(es) != 0 {
@@ -240,6 +240,10 @@ func TestLFBOffshootAndPickPostgres(t *testing.T) {
 	pick := button(testOff, member("111"), "lfb:pick")
 	pick.Data = discordgo.MessageComponentInteractionData{CustomID: "lfb:pick", ComponentType: discordgo.SelectMenuComponent, Values: []string{"7"}}
 	b.onInteraction(b.s, pick)
+	if out := sentText(rd.take()); !strings.Contains(out, "lfb:tier:7") { // batch 22: then the tier of that game
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, lfbTierPick(testOff, member("111"), "7", "any"))
 	calls = rd.take()
 	if es, _ := s.LFBEntries(ctx, time.Now()); len(es) != 1 || es[0].FriendCode != "999999999999" {
 		t.Fatal(es)

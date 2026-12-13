@@ -307,9 +307,10 @@ func (b *Bot) sendTo(channel, text string, comps []discordgo.MessageComponent, u
 }
 
 // reloadConfig (SIGHUP): re-reads the config file without a restart. The server list (allowlist, legacy main flag,
-// channels, mod and head-mod roles, log channels), main_invite_url, announce_links and weekly_post take effect at once; servers
-// no longer listed are left, newly listed ones get the commands. Settings that need a restart (token, API, database,
-// rating day, seasons, level table) keep their running values; a log line says when they changed.
+// channels, mod and head-mod roles, log channels), main_invite_url, announce_links, weekly_post, tier_labels and
+// vivosaur_names take effect at once; servers no longer listed are left, newly listed ones get the commands.
+// Settings that need a restart (token, API, database, rating day, seasons, level table) keep their running values;
+// a log line says when they changed.
 func (b *Bot) reloadConfig() {
 	cur := b.cfg()
 	nc, err := LoadConfig(b.cfgPath)
@@ -322,6 +323,7 @@ func (b *Bot) reloadConfig() {
 	}
 	merged := *cur
 	merged.Guilds, merged.MainInviteURL, merged.AnnounceLinks, merged.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
+	merged.Batch22 = nc.Batch22 // batch 22: tier_labels, vivosaur_names
 	if fmt.Sprint(cur.AppID, cur.TokenFile, cur.APIBase, cur.APIKeyFile, cur.DatabaseURL, cur.RatingDay.Zone, cur.RatingDay.ResetHour != nil,
 		cur.Seasons, cur.RankXPTable) != fmt.Sprint(nc.AppID, nc.TokenFile, nc.APIBase, nc.APIKeyFile, nc.DatabaseURL, nc.RatingDay.Zone,
 		nc.RatingDay.ResetHour != nil, nc.Seasons, nc.RankXPTable) {

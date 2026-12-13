@@ -29,6 +29,13 @@ import (
 //     (lfb.pings; batch 21: default on in every server) and where the role exists. Nobody else is
 //     pinged, and the bot never DMs.
 //   - Banned players can't be listed; a player needs a linked profile.
+//   - Tier (batch 22, owner: "let players choose what tier they are looking for opponents for"): after **I want to
+//     battle** (and the game pick, for a player with more than one linked game) a select offers **Any tier**, one
+//     "<label> tier" per tier_labels entry and **Other…**, which opens a form with one short field (at most 40
+//     characters; mentions and markdown are stripped, empty is refused). The choice is stored on the entry
+//     (lfb_entries.tier, "" = any) and shown on the board ("· wants: A tier"; nothing for any tier) and in the ping
+//     line ("wants to battle (A tier)!"). A listed player who selects **I want to battle** again changes it (no new
+//     ping).
 
 const (
 	LFBFor       = 30 * time.Minute
@@ -36,6 +43,14 @@ const (
 	lfbDebounce  = 3 * time.Second
 	lfbPrefix    = "lfb:"
 	lfbMaxShown  = 25 // entries listed on the board (the rest as "and N more")
+	// batch 22: the tier select and the "Other…" form
+	lfbTierMax         = 40
+	lfbTierModalPrefix = "lfbtier:" // + profile id
+	lfbTierField       = "tier"
+	lfbTierAny         = "any"
+	lfbTierOther       = "other"
+	lfbTierLabel       = "t:" // + a tier_labels entry
+	lfbBoardMax        = 1990
 )
 
 // LFBBoardText: the board message. names = display names in that server; online < 0 = the game server isn't
@@ -53,19 +68,36 @@ func LFBBoardText(es []LFBEntry, names map[string]string, online int) string {
 	} else {
 		fmt.Fprintf(&sb, "**%s:**\n", plural(len(es), "player looking", "players looking"))
 		for k, e := range es {
-			if k == lfbMaxShown {
+			line := LFBLine(e, names[e.DiscordID])
+			// batch 22: the lines stop before the footer would be cut (long tiers), the rest as "and N more"
+			if k == lfbMaxShown || len([]rune(sb.String()+line))+len([]rune(lfbFooter()))+20 > lfbBoardMax {
 				fmt.Fprintf(&sb, "…and %d more\n", len(es)-k)
 				break
 			}
-			name := escapeName(names[e.DiscordID])
-			if ign := strings.TrimSpace(e.Name); ign != "" && !strings.EqualFold(ign, strings.TrimSpace(names[e.DiscordID])) {
-				name += " (" + escapeName(ign) + ")"
-			}
-			fmt.Fprintf(&sb, "• **%s** · `%s` · since %s\n", name, fmtFC(e.FriendCode), ts(e.Since, "R"))
+			sb.WriteString(line)
 		}
 	}
-	sb.WriteString("-# Add a friend code in the game, then battle online. More: " + HelpRef(HelpFinding)) // batch 20
-	return truncRunes(sb.String(), 1990)
+	sb.WriteString(lfbFooter())
+	return truncRunes(sb.String(), lfbBoardMax)
+}
+
+// lfbFooter: the board's last line (batch 20).
+func lfbFooter() string {
+	return "-# Add a friend code in the game, then battle online. More: " + HelpRef(HelpFinding)
+}
+
+// LFBLine: one board line: "• **Nate** · `999100 000123` · wants: A tier · since <t:…:R>" (name = the display
+// name in that server; "wants" only when they picked a tier).
+func LFBLine(e LFBEntry, display string) string {
+	name := escapeName(display)
+	if ign := strings.TrimSpace(e.Name); ign != "" && !strings.EqualFold(ign, strings.TrimSpace(display)) {
+		name += " (" + escapeName(ign) + ")"
+	}
+	wants := ""
+	if e.Tier != "" {
+		wants = " · wants: " + escapeName(e.Tier)
+	}
+	return fmt.Sprintf("• **%s** · `%s`%s · since %s\n", name, fmtFC(e.FriendCode), wants, ts(e.Since, "R"))
 }
 
 // LFBButtons: the board's buttons (the 🔔 toggle only where the server pings).
@@ -80,9 +112,43 @@ func LFBButtons(pings bool) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
-// LFBPingText: the short message that pings the role when someone starts looking.
-func LFBPingText(name, roleID string) string {
-	return fmt.Sprintf("🎮 **%s** wants to battle! <@&%s> · friend code on the board", escapeName(name), roleID)
+// LFBPingText: the short message that pings the role when someone starts looking (batch 22: with the tier they
+// picked, "" = any). The name and the tier are escaped: no user mention can get in.
+func LFBPingText(name, roleID, tier string) string {
+	t := ""
+	if tier != "" {
+		t = " (" + escapeName(tier) + ")"
+	}
+	return fmt.Sprintf("🎮 **%s** wants to battle%s! <@&%s> · friend code on the board", escapeName(name), t, roleID)
+}
+
+// LFBTierText: the stored tier of a tier_labels entry ("A" -> "A tier").
+func LFBTierText(label string) string { return label + " tier" }
+
+// SanitizeLFBTier: the "Other…" text as stored: no mentions, no markdown, one line, trimmed, at most 40 characters.
+func SanitizeLFBTier(s string) string { return plainText(s, "@<>`*_~|#[]()\\", lfbTierMax) }
+
+// LFBTierSelect: the tier select for profile pid; current = the tier of their entry ("" = any or not listed).
+func LFBTierSelect(labels []string, pid uint32, current string) []discordgo.MessageComponent {
+	opts := []discordgo.SelectMenuOption{{Label: "Any tier", Value: lfbTierAny, Default: current == ""}}
+	other := current != ""
+	for _, l := range labels {
+		t := LFBTierText(l)
+		opts = append(opts, discordgo.SelectMenuOption{Label: t, Value: lfbTierLabel + l, Default: current == t})
+		other = other && current != t
+	}
+	opts = append(opts, discordgo.SelectMenuOption{Label: "Other…", Value: lfbTierOther, Description: "Type your own (up to 40 characters)",
+		Default: other})
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+		CustomID: lfbPrefix + "tier:" + strconv.FormatUint(uint64(pid), 10), Placeholder: "Pick a tier", Options: opts}}}}
+}
+
+// LFBTierModal: the "Other…" form for profile pid.
+func LFBTierModal(pid string) *discordgo.InteractionResponseData {
+	return &discordgo.InteractionResponseData{CustomID: lfbTierModalPrefix + pid, Title: "What are you looking for?",
+		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
+			CustomID: lfbTierField, Label: "Tier or team", Style: discordgo.TextInputShort, Placeholder: "e.g. Mono-fire teams",
+			Required: true, MaxLength: lfbTierMax}}}}}
 }
 
 // ---------------------------------------------------------------- board messages
@@ -319,7 +385,7 @@ func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
 }
 
 // lfbPing: someone started looking: one ping per server that pings, has the role and hasn't pinged in LFBPingEvery.
-func (b *Bot) lfbPing(ctx context.Context, user string) {
+func (b *Bot) lfbPing(ctx context.Context, user, tier string) {
 	b.b17.pingMu.Lock()
 	defer b.b17.pingMu.Unlock()
 	now := b.now()
@@ -341,7 +407,7 @@ func (b *Bot) lfbPing(ctx context.Context, user string) {
 		if role == "" {
 			continue // the role doesn't exist (anymore): no ping
 		}
-		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingText(b.displayName(g.GuildID, user), role),
+		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingText(b.displayName(g.GuildID, user), role, tier),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Roles: []string{role}}}); err != nil {
 			log.Printf("lfb ping in %s: %v", g.GuildID, err)
 			continue
@@ -352,9 +418,13 @@ func (b *Bot) lfbPing(ctx context.Context, user string) {
 
 // ---------------------------------------------------------------- buttons
 
-// onLFBButton: lfb:on, lfb:pick (the profile menu), lfb:off, lfb:ping.
+// onLFBButton: lfb:on, lfb:pick (the profile menu), lfb:tier:<profile> (batch 22), lfb:off, lfb:ping.
 func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id string) {
 	user := i.Member.User.ID
+	if pid, ok := strings.CutPrefix(id, lfbPrefix+"tier:"); ok { // batch 22: the tier select
+		b.onLFBTier(i, user, pid)
+		return
+	}
 	switch strings.TrimPrefix(id, lfbPrefix) {
 	case "on":
 		b.defer_(i, true)
@@ -373,7 +443,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		case 0:
 			b.editReply(i, "Link your game first ("+linkWhere(g)+"), then select **I want to battle** again.")
 		case 1:
-			b.editReply(i, b.lfbAdd(ctx, user, ps[0]))
+			text, cur := b.lfbTierPrompt(ctx, user)
+			b.editReplyComps(i, text, LFBTierSelect(b.cfg().Tiers(), ps[0].ProfileID, cur)) // batch 22: the tier first
 		default:
 			var opts []discordgo.SelectMenuOption
 			for k, p := range ps {
@@ -399,7 +470,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		for _, p := range ps {
 			if strconv.FormatUint(uint64(p.ProfileID), 10) == vals[0] {
-				b.editReplyComps(i, b.lfbAdd(ctx, user, p), []discordgo.MessageComponent{})
+				text, cur := b.lfbTierPrompt(ctx, user) // batch 22: then the tier
+				b.editReplyComps(i, text, LFBTierSelect(b.cfg().Tiers(), p.ProfileID, cur))
 				return
 			}
 		}
@@ -452,19 +524,104 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 	}
 }
 
-// lfbAdd lists user with profile p for LFBFor; a new entry pings. Returns the private answer.
-func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile) string {
+// lfbTierPrompt: the text above the tier select, and the tier of the user's entry ("" = any, or not listed).
+func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (string, string) {
+	es, err := b.store.LFBEntries(ctx, b.now())
+	if err == nil {
+		for _, e := range es {
+			if e.DiscordID == user {
+				wants := "any tier"
+				if e.Tier != "" {
+					wants = escapeName(e.Tier)
+				}
+				return "You're on the board (wants: " + wants + "). Pick a tier to change it, or select **Stop looking**.", e.Tier
+			}
+		}
+	}
+	return "Which tier are you looking for opponents for?", ""
+}
+
+// onLFBTier: lfb:tier:<profile>, a tier picked. "Other…" opens the form (a modal must be the first answer).
+func (b *Bot) onLFBTier(i *discordgo.InteractionCreate, user, pid string) {
+	vals := i.MessageComponentData().Values
+	if len(vals) != 1 {
+		return
+	}
+	tier := ""
+	switch v := vals[0]; {
+	case v == lfbTierOther:
+		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
+			Data: LFBTierModal(pid)}); err != nil {
+			log.Printf("lfb tier form: %v", err)
+		}
+		return
+	case v == lfbTierAny:
+	case strings.HasPrefix(v, lfbTierLabel):
+		l, ok := b.cfg().TierLabel(strings.TrimPrefix(v, lfbTierLabel))
+		if !ok {
+			b.ackUpdate(i)
+			b.editReplyComps(i, "That tier isn't offered any more. Select **I want to battle** again.", []discordgo.MessageComponent{})
+			return
+		}
+		tier = LFBTierText(l)
+	default:
+		return
+	}
+	b.ackUpdate(i)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	b.editReplyComps(i, b.lfbJoin(ctx, user, pid, tier), []discordgo.MessageComponent{})
+}
+
+// onLFBTierModal: the "Other…" form came back.
+func (b *Bot) onLFBTierModal(i *discordgo.InteractionCreate, d discordgo.ModalSubmitInteractionData) {
+	pid := strings.TrimPrefix(d.CustomID, lfbTierModalPrefix)
+	tier := SanitizeLFBTier(ModalValues(d.Components)[lfbTierField])
+	if tier == "" {
+		b.replyEphemeral(i, "Type what you're looking for (up to 40 characters), or pick a tier.")
+		return
+	}
+	b.ackUpdate(i) // the form came from the private tier select: that message shows the answer
+	ctx, cancel := b.ctx()
+	defer cancel()
+	b.editReplyComps(i, b.lfbJoin(ctx, i.Member.User.ID, pid, tier), []discordgo.MessageComponent{})
+}
+
+// lfbJoin lists user with their linked profile pid and tier (checked again: the select may be minutes old).
+func (b *Bot) lfbJoin(ctx context.Context, user, pid, tier string) string {
+	if b.bannedSet(ctx)[user] {
+		return "You can't use the board while your game is banned."
+	}
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		return "The game server didn't answer. Select **I want to battle** again in a minute."
+	}
+	for _, p := range ps {
+		if strconv.FormatUint(uint64(p.ProfileID), 10) == pid {
+			return b.lfbAdd(ctx, user, p, tier)
+		}
+	}
+	return "That game isn't linked to you any more."
+}
+
+// lfbAdd lists user with profile p and tier for LFBFor; a new entry pings, a change of tier doesn't. Returns the
+// private answer.
+func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile, tier string) string {
 	now := b.now()
 	fresh, err := b.store.SetLFB(ctx, LFBEntry{DiscordID: user, ProfileID: p.ProfileID, Name: p.Name, FriendCode: p.FriendCode,
-		Since: now, ExpiresAt: now.Add(LFBFor)})
+		Since: now, ExpiresAt: now.Add(LFBFor), Tier: tier})
 	if err != nil {
 		log.Printf("lfb add: %v", err)
 		return "Couldn't save that. Try again."
 	}
 	b.lfbDirty()
 	if fresh {
-		b.lfbPing(ctx, user)
+		b.lfbPing(ctx, user, tier)
 	}
-	return fmt.Sprintf("✅ You're on the board with **%s** (`%s`) for %d minutes.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
-		escapeName(p.Name), fmtFC(p.FriendCode), int(LFBFor/time.Minute))
+	wants := ""
+	if tier != "" {
+		wants = ", wants: " + escapeName(tier)
+	}
+	return fmt.Sprintf("✅ You're on the board with **%s** (`%s`%s) for %d minutes.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
+		escapeName(p.Name), fmtFC(p.FriendCode), wants, int(LFBFor/time.Minute))
 }

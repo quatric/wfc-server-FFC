@@ -321,7 +321,8 @@ func (b *Bot) startupMessage() {
 //   - where reports ping you (your home server, batch 21): HelpBattles
 //   - Elo, daily rating limits, provisional, leaderboard entry: HelpRating
 //   - XP, levels, seasons, badges: HelpLevels
-//   - the looking-for-battle board, battle pings, rematch: HelpFinding
+//   - the looking-for-battle board (batch 22: and its tier choice), battle pings, rematch: HelpFinding
+//   - the vivosaur tier list, /tierlist (batch 22): HelpTierList
 //   - tournaments (never change Elo): HelpTournaments
 //   - error codes, R-code restore: HelpConnection; DNS and Wi-Fi: HelpDNS (/dns)
 //   - commands for your data, /settings, /forget-me, no DMs: HelpData; what is kept and how long: HelpPolicy
@@ -339,6 +340,7 @@ const (
 	HelpData        = "data"
 	HelpPolicy      = "policy"
 	HelpMods        = "mods"
+	HelpTierList    = "tierlist" // batch 22
 )
 
 var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works (pick a topic for details)",
@@ -424,9 +426,15 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
 			"• Select **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes, until **Stop looking** or your next battle.",
+			"• Then pick a tier (or **Other…** to type one). Select **I want to battle** again to change it.",
 			"• 🔔 **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
 			"• After a match, select **🔁 Rematch?** on its post.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
+	case HelpTierList:
+		return strings.Join([]string{"**Vivosaur tier list**",
+			"• `/tierlist`: every vivosaur on the list, by tier. ◀ ▶ turn the pages.",
+			"• `/tierlist vivosaur:<name>`: one vivosaur's tier and note.",
+			"• Mods keep the list up to date."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
@@ -459,6 +467,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• A mod's own match is decided by another mod.",
 			"• `/match create|set-score|void` (preview first: select **Confirm**). Changing a FINAL result: head mods only.",
 			"• `/mod unlink-player|transfer|export|stats|error-edit|error-list`",
+			"• `/mod tier-set|tier-remove`: the vivosaur tier list (`/tierlist`). Tiers come from the config's `tier_labels`.",
 			"• `/restore list|resolve|dismiss|undo|check` for R-codes.",
 			"• `/setup mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",
 			"**Your server's tournaments**",
@@ -478,7 +487,7 @@ var rulesTopics = []string{HelpLinking, HelpBattles, HelpDeadlines, HelpRating, 
 // rulesMore: the rules post's last embed.
 func rulesMore() string {
 	return strings.Join([]string{"**More help**",
-		"• `/help`: levels, finding a battle, connection help, your data (`/settings`, `/forget-me`).",
+		"• `/help`: levels, finding a battle, the tier list, connection help, your data (`/settings`, `/forget-me`).",
 		"• The bot never DMs you. Stuck? Ask a mod."}, "\n")
 }
 

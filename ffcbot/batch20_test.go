@@ -62,7 +62,9 @@ func TestBatch20OneHome(t *testing.T) {
 		"Nintendo DS Connections": HelpDNS,
 		"never DMs":               HelpData,
 		"(it never sends any)":    HelpPolicy,
-		"/settings home_server":   HelpBattles, // batch 21
+		"/settings home_server":   HelpBattles,  // batch 21
+		"**Other…**":              HelpFinding,  // batch 22
+		"/tierlist":               HelpTierList, // batch 22
 	}
 	g := &GuildConfig{Main: true}
 	for phrase, home := range homes {

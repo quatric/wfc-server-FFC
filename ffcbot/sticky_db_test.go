@@ -38,7 +38,7 @@ func TestStickyBoardMovesAfterPingPostgres(t *testing.T) {
 	}
 
 	// Player 111 starts looking: the board is edited, the role pinged in a separate post (which lands below the board).
-	b.onInteraction(b.s, button(testMain, member("111"), "lfb:on"))
+	lfbJoin(b, testMain, member("111"), "5", "t:A") // batch 22: with a tier
 	calls = sd.take()
 	noDMs(t, calls)
 	if len(callsTo(calls, "PATCH", "/channels/lfbch/messages/"+old)) != 1 || len(callsTo(calls, "POST", "/channels/lfbch/messages")) != 1 {
@@ -54,7 +54,7 @@ func TestStickyBoardMovesAfterPingPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	body := posts[0].Body
-	for _, want := range []string{"1 player looking", "123456 789012", "7 online", "lfb:on", "lfb:ping"} {
+	for _, want := range []string{"1 player looking", "123456 789012", "7 online", "lfb:on", "lfb:ping", "wants: A tier"} {
 		if !strings.Contains(body, want) {
 			t.Fatal(want, body)
 		}

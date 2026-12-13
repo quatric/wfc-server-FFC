@@ -194,7 +194,8 @@ func TestCommandList(t *testing.T) {
 		}
 		byName[c.Name] = c
 	}
-	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "reports", "tournament"}
+	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "reports", "tournament",
+		"tierlist"} // batch 22
 	mods := []string{"match", "mod", "restore", "tournament-admin"}
 	for _, n := range players {
 		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {
@@ -224,7 +225,7 @@ func TestCommandList(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats,error-edit,error-list",
+	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats,error-edit,error-list,tier-set,tier-remove",
 		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
 		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,home_server,rating_tier",
 		// batch 17: every /setup option of 17a (panel, leaderboard_live), 17b (lfb_channel, status_channel_name) and
@@ -258,6 +259,9 @@ func TestCommandList(t *testing.T) {
 		slash(testMain, member("1"), "restore", subOpt("list")),
 		slash(testMain, member("1"), "mod", subOpt("unlink-player", userOpt("user", "2"))),
 		slash(testOff, member("1"), "mod", subOpt("export")), // batch 21: any server's mods, but still mods only
+		// batch 22: the tier list's /mod subcommands
+		slash(testOff, member("1"), "mod", subOpt("tier-set", strOpt("vivosaur", "Aeros"), strOpt("tier", "S"))),
+		slash(testMain, member("1"), "mod", subOpt("tier-remove", strOpt("vivosaur", "Aeros"))),
 	} {
 		b.onInteraction(b.s, i)
 		calls := fd.take()

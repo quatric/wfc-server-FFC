@@ -29,7 +29,7 @@ func TestLFBBoardText(t *testing.T) {
 	if out := LFBBoardText(many, nil, 1); !strings.Contains(out, "and 15 more") || len([]rune(out)) > 2000 {
 		t.Fatal(out)
 	}
-	if len(LFBButtons(false)) != 1 || strings.Contains(LFBPingText("a", "r"), "@everyone") {
+	if len(LFBButtons(false)) != 1 || strings.Contains(LFBPingText("a", "r", ""), "@everyone") {
 		t.Fatal("buttons/ping text")
 	}
 }

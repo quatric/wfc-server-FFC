@@ -102,19 +102,20 @@ type LFBEntry struct {
 	FriendCode string
 	Since      time.Time
 	ExpiresAt  time.Time
+	Tier       string // batch 22: what they want to battle ("" = any tier)
 }
 
-// SetLFB adds or refreshes a member's entry (a refresh keeps "since" and restarts the time). fresh=true when they
-// weren't looking before (an expired entry not yet swept counts as gone), so the board may ping.
+// SetLFB adds or refreshes a member's entry (a refresh keeps "since", restarts the time and sets the tier).
+// fresh=true when they weren't looking before (an expired entry not yet swept counts as gone), so the board may ping.
 func (s *Store) SetLFB(ctx context.Context, e LFBEntry) (fresh bool, err error) {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM lfb_entries WHERE discord_id = $1 AND expires_at <= $2`, e.DiscordID, e.Since); err != nil {
 		return false, err
 	}
-	err = s.pool.QueryRow(ctx, `INSERT INTO lfb_entries (discord_id, profile_id, name, friend_code, since, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	err = s.pool.QueryRow(ctx, `INSERT INTO lfb_entries (discord_id, profile_id, name, friend_code, since, expires_at, tier)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (discord_id) DO UPDATE SET profile_id = EXCLUDED.profile_id, name = EXCLUDED.name,
-			friend_code = EXCLUDED.friend_code, expires_at = EXCLUDED.expires_at
-		RETURNING (xmax = 0)`, e.DiscordID, int64(e.ProfileID), e.Name, e.FriendCode, e.Since, e.ExpiresAt).Scan(&fresh)
+			friend_code = EXCLUDED.friend_code, expires_at = EXCLUDED.expires_at, tier = EXCLUDED.tier
+		RETURNING (xmax = 0)`, e.DiscordID, int64(e.ProfileID), e.Name, e.FriendCode, e.Since, e.ExpiresAt, e.Tier).Scan(&fresh)
 	return fresh, err
 }
 
@@ -147,7 +148,7 @@ func (s *Store) ExpireLFB(ctx context.Context, now time.Time) (int, error) {
 
 // LFBEntries: everyone looking at now, longest waiting first.
 func (s *Store) LFBEntries(ctx context.Context, now time.Time) ([]LFBEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT discord_id, profile_id, name, friend_code, since, expires_at FROM lfb_entries
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, profile_id, name, friend_code, since, expires_at, tier FROM lfb_entries
 		WHERE expires_at > $1 ORDER BY since, discord_id`, now)
 	if err != nil {
 		return nil, err
@@ -157,7 +158,7 @@ func (s *Store) LFBEntries(ctx context.Context, now time.Time) ([]LFBEntry, erro
 	for rows.Next() {
 		var e LFBEntry
 		var pid int64
-		if err := rows.Scan(&e.DiscordID, &pid, &e.Name, &e.FriendCode, &e.Since, &e.ExpiresAt); err != nil {
+		if err := rows.Scan(&e.DiscordID, &pid, &e.Name, &e.FriendCode, &e.Since, &e.ExpiresAt, &e.Tier); err != nil {
 			return nil, err
 		}
 		e.ProfileID = uint32(pid)

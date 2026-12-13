@@ -13,7 +13,8 @@ import (
 const CooldownEvery = 10 * time.Second
 
 // cooldownCommands: the public-answer commands with a cooldown.
-var cooldownCommands = map[string]bool{"code": true, "dns": true, "error": true, "profile": true, "leaderboard": true, "h2h": true}
+var cooldownCommands = map[string]bool{"code": true, "dns": true, "error": true, "profile": true, "leaderboard": true, "h2h": true,
+	"tierlist": true} // batch 22
 
 type cooldowns struct {
 	mu   sync.Mutex

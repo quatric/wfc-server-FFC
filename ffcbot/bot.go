@@ -145,7 +145,7 @@ var commands = []*discordgo.ApplicationCommand{
 
 // modCommand: mod tools that were separate commands before batch 16 (batch 21: mods of any approved server).
 var modCommand = &discordgo.ApplicationCommand{
-	Name: "mod", Description: "Mods: player accounts, export and stats", DefaultMemberPermissions: &permModOnly,
+	Name: "mod", Description: "Mods: player accounts, export, stats and the tier list", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's profile",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -174,6 +174,8 @@ func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo
 		b.cmdExport(i, g)
 	case "stats":
 		b.cmdStats(i, g)
+	case "tier-set", "tier-remove": // batch 22: tierlist.go
+		b.cmdTierMod(i, g, sub, opts)
 	}
 }
 
@@ -340,6 +342,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdTournament(i, g, d, true)
 		case "restore":
 			b.cmdRestore(i, g, d)
+		case "tierlist": // batch 22: tierlist.go
+			b.cmdTierList(i, d.Options)
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
@@ -372,6 +376,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onCreateChannelsButton(i, g, id)
 		case strings.HasPrefix(id, b17Prefix):
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
+		case strings.HasPrefix(id, tierListPrefix):
+			b.onTierListButton(i, id) // batch 22: tierlist.go
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()
