@@ -353,8 +353,15 @@ func skillEffectText(s VivoSkill) string {
 	return d
 }
 
-// skillField: one skill as a field: "Name · R3" and two short lines: "200 FP · Power 176", then "1 enemy · Scare 40%"
-// (target, effect, "can't be countered" for damaging hits on enemies that can't be). atk = the Attack at the card's
+// skillDamages: the skill deals damage: it targets enemies and its attack_defs damage value (power, read by the
+// game's ComputeDamage) is at least 1. Base power 1 counts (Tyrant's Roar: power 1 + Attack, all enemies); power 0
+// enemy skills only inflict a status or move FP/LP (Equalize FP, Infection, spite blast, team status), and skills on
+// allies or self (heals, buffs) never show a power. This matches the data's shown_power_rank20 exactly (batch 26,
+// owner: "Fix the powers not being shown at lower levels").
+func skillDamages(s VivoSkill) bool { return s.Target.Side == "enemy" && s.Power >= 1 }
+
+// skillField: one skill as a field: "Name · R3" and two short lines: "200 FP · Power 176" (damaging skills only,
+// skillDamages), then "1 enemy · Scare 40%" (target, effect, "can't be countered" for damaging skills that can't be). atk = the Attack at the card's
 // rank and fossil: the power shown is the skill's power + that Attack, as the game's info panel shows it (batch 26,
 // owner: "have the number accurate to whatever level is selected"; at rank 20 with the default fossil it equals the
 // data's shown_power_rank20; team skills get no team multiplier, as before).
@@ -366,25 +373,28 @@ func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField
 		name += fmt.Sprintf(" · R%d", s.LearnRank)
 	}
 	first := fmt.Sprintf("%d FP", s.FP)
-	if s.Power > 1 {
+	if skillDamages(s) {
 		first += fmt.Sprintf(" · Power %d", s.Power+atk)
 	}
 	second := []string{targetText(s)}
 	if e := skillEffectText(s); e != "" {
 		second = append(second, gameText(e))
 	}
-	if s.Power > 1 && s.Target.Side == "enemy" && !s.Counterable {
+	if skillDamages(s) && !s.Counterable {
 		second = append(second, "can't be countered")
 	}
 	return vivoField(name, first+"\n"+strings.Join(second, " · "))
 }
 
-// VivoSkillsEmbed: the Skills page, one field per skill (unlock rank in the name; FP and power, then target and
+// VivoSkillsEmbed: the Skills page, one field per skill unlocked at the card's rank (unlock rank in the name; FP and power, then target and
 // effect), the team skill, and the link skill when it isn't the first skill (it never is in this data).
 func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbed {
 	e := vivoEmbed(d, v, st, "")
 	total, _ := d.StatsAt(st.Rank, st.Fossil, vivoFossilScore)
 	for _, s := range d.Skills {
+		if s.LearnRank > st.Rank { // batch 26 (owner: "Hide skill that aren't unlocked"): the game's rule,
+			continue // DinoBattle_CountUnlockedSkills: unlocked when learn level <= rank
+		}
 		e.Fields = append(e.Fields, skillField(s, "", total.Atk))
 	}
 	if d.TeamSkill != nil && d.TeamSkill.Name != "" {

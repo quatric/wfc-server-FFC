@@ -1048,6 +1048,13 @@ text wall with a 3-line legend); "No emojis, they are cringe. Use only in game e
   (`vivo:rank-skills:…`, `vivo:fossil-skills:…`) and re-render Skills; every button carries the rank and fossil, so
   they survive Stats → Skills → More → Stats. More has no selects. Skills footer: `Rank 20 · Gold fossil · Stats from
   the game data (FFC decomp project)` (plain text: footers can't show the game icons).
+- **Only unlocked skills** (owner: "Hide skill that aren't unlocked"): the Skills page lists the skills with learn
+  rank <= the selected rank (the game's rule, DinoBattle_CountUnlockedSkills); the team skill has no learn rank and
+  always shows. Every dex row has a rank-1 skill. No note about hidden skills.
+- **Power on every damaging skill** (owner: "Fix the powers not being shown at lower levels"): a skill shows a Power
+  when it targets enemies and its damage value is at least 1 (Tyrant's Roar: base 1, all enemies, shows Power 38 at
+  rank 1 and 110 at rank 20), at every rank, team skill included; heals, buffs and power-0 status/FP/LP skills show
+  none. This matches the data's shown_power_rank20 for every skill.
 - **More page**: short fields: Ability; Super evolution (`→ T-Rex Lord (gold fossil)` / `from Chasmo (gold
   fossil)` / None); Growth (one line, with the game's stat icons when the emojis exist); Immune to (only if any);
   Era · Diet · Length (one line, the parts known); Found at (dig site or how to obtain it); Dex (at most 2

@@ -641,9 +641,94 @@ func TestBatch26SkillPower(t *testing.T) {
 		t.Fatal(f)
 	}
 	r1, _ := d.StatsAt(1, "silver_arms", 100)
-	if f := field(1, "silver_arms", "Scare Tactics"); !strings.HasPrefix(f, fmt.Sprintf("200 FP · Power %d\n", 67+r1.Atk)) || !strings.Contains(f, "|Rank 1 · ") ||
-		r1.Atk != d.StatsByRank[0].Atk+10 {
+	if f := field(3, "silver_arms", "Scare Tactics"); !strings.Contains(f, "|Rank 3 · ") || r1.Atk != d.StatsByRank[0].Atk+10 {
 		t.Fatal(f, r1)
+	}
+	// Exact powers (skill power + Attack at the rank with the fossil), every damaging skill incl. base-1 Tyrant's Roar
+	// and the team skill: T-Rex (silver arms, +10 Atk) at ranks 1, 5, 12; Blitzigon (gold, +5) at rank 1.
+	pages := func(name string, rank int) string {
+		d, v, _ := VivoByName(name)
+		var out []string
+		for _, f := range VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: rank, Fossil: d.DefaultFossil}).Fields {
+			out = append(out, f.Name+" = "+strings.SplitN(f.Value, "\n", 2)[0])
+		}
+		return strings.Join(out, "|")
+	}
+	for _, c := range []struct {
+		name string
+		rank int
+		want string
+	}{
+		{"T-Rex", 1, "Tyrant's Roar · R1 = 100 FP · Power 38|Team: Tyrant's Breath = 280 FP · Power 102"},
+		{"T-Rex", 5, "Tyrant's Roar · R1 = 100 FP · Power 55|Scare Tactics · R3 = 200 FP · Power 121|Frightful Assault · R5 = 300 FP · Power 144|" +
+			"Team: Tyrant's Breath = 280 FP · Power 119"},
+		{"T-Rex", 12, "Tyrant's Roar · R1 = 100 FP · Power 74|Scare Tactics · R3 = 200 FP · Power 140|Frightful Assault · R5 = 300 FP · Power 163|" +
+			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 138"},
+		{"T-Rex", 20, "Tyrant's Roar · R1 = 100 FP · Power 110|Scare Tactics · R3 = 200 FP · Power 176|Frightful Assault · R5 = 300 FP · Power 199|" +
+			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 174"},
+		{"Blitzigon", 1, "Blitzigon Blade · R1 = 120 FP · Power 65|Team: Blitz Cleave = 810 FP · Power 191"},
+	} {
+		if got := pages(c.name, c.rank); got != c.want {
+			t.Errorf("%s R%d:\n got %s\nwant %s", c.name, c.rank, got, c.want)
+		}
+	}
+	// The eight base-power-1 attacks (the c32f149 regression: "Power > 1" hid them): Power and the counter tag.
+	for name, skill := range map[string]string{"T-Rex": "Tyrant's Roar", "Z-Rex": "Zombie Roar", "B-Rex": "Boney Roar", "O-Raptor": "O-Sonic",
+		"Perso": "Clear the Path", "E-Raptor": "E-Rip", "Dunkle": "Dunkle Down", "Tophis": "Tophis Hiss"} {
+		d, v, _ := VivoByName(name)
+		found := false
+		all := append([]VivoSkill(nil), d.Skills...)
+		if d.TeamSkill != nil {
+			all = append(all, *d.TeamSkill) // O-Sonic is O-Raptor's team skill
+		}
+		for _, s := range all {
+			if s.Name != skill {
+				continue
+			}
+			found = true
+			tot, _ := d.StatsAt(20, d.DefaultFossil, 100)
+			f := skillField(s, "", tot.Atk)
+			if s.Power != 1 || !skillDamages(s) || !strings.Contains(f.Value, fmt.Sprintf(" · Power %d\n", s.ShownPowerRank20)) ||
+				strings.Contains(f.Value, "can't be countered") == s.Counterable {
+				t.Fatal(name, skill, f.Value)
+			}
+		}
+		if !found {
+			t.Fatal(name, skill, v.Short)
+		}
+	}
+	// Every row, every rank: each unlocked damaging skill shows a Power, each non-damaging one none; damaging = the
+	// data has a shown power.
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		all := append([]VivoSkill(nil), d.Skills...)
+		if d.TeamSkill != nil {
+			all = append(all, *d.TeamSkill)
+		}
+		for _, s := range all {
+			if skillDamages(s) != (s.ShownPowerRank20 > 0) {
+				t.Fatal(v.Short, s.Name, s.Power, s.Target.Side)
+			}
+		}
+		for _, rank := range vivoRanks {
+			e := VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: rank, Fossil: d.DefaultFossil})
+			tot, _ := d.StatsAt(rank, d.DefaultFossil, 100)
+			k := 0
+			for _, s := range all {
+				if s.LearnRank > rank {
+					continue
+				}
+				f := e.Fields[k]
+				k++
+				has := strings.Contains(f.Value, " · Power ")
+				if has != skillDamages(s) || (has && !strings.Contains(f.Value, fmt.Sprintf(" · Power %d\n", s.Power+tot.Atk))) {
+					t.Fatalf("%s R%d %s: %q", v.Short, rank, s.Name, f.Value)
+				}
+			}
+			if k != len(e.Fields) || k == 0 {
+				t.Fatal(v.Short, rank, k, len(e.Fields))
+			}
+		}
 	}
 	if f := field(20, "silver_legs", "Scare Tactics"); !strings.HasPrefix(f, "200 FP · Power 166\n") { // legs: no Atk bonus
 		t.Fatal(f)
@@ -657,7 +742,7 @@ func TestBatch26SkillPower(t *testing.T) {
 			all = append(all, *d.TeamSkill)
 		}
 		for _, s := range all {
-			if s.Power > 1 && s.ShownPowerRank20 > 0 && s.Power+tot.Atk != s.ShownPowerRank20 {
+			if skillDamages(s) && s.Power+tot.Atk != s.ShownPowerRank20 {
 				t.Fatal(v.Short, s.Name, s.Power+tot.Atk, s.ShownPowerRank20)
 			}
 		}
@@ -694,6 +779,35 @@ func TestBatch26SkillPower(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:1:5:silver_legs"))
 	if out := sentText(fd.take()); !strings.Contains(out, "Rank 5 · Silver fossil (legs)") {
 		t.Fatal(out)
+	}
+	// Only the skills unlocked at the rank (the game: learn level <= rank); the team skill is not rank-gated.
+	names := func(rank int) string {
+		var out []string
+		for _, f := range VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: 1, Rank: rank, Fossil: "silver_arms"}).Fields {
+			out = append(out, f.Name)
+		}
+		return strings.Join(out, "|")
+	}
+	if n := names(5); n != "Tyrant's Roar · R1|Scare Tactics · R3|Frightful Assault · R5|Team: Tyrant's Breath" {
+		t.Fatal(n)
+	}
+	if n := names(20); n != "Tyrant's Roar · R1|Scare Tactics · R3|Frightful Assault · R5|Law of the Jungle · R7|Team: Tyrant's Breath" {
+		t.Fatal(n)
+	}
+	if n := names(1); n != "Tyrant's Roar · R1|Team: Tyrant's Breath" {
+		t.Fatal(n)
+	}
+	for _, v := range roster.List { // every row has a skill at rank 1, and all of them at rank 20
+		d := vivoByRow(v.Row)
+		one := 0
+		for _, s := range d.Skills {
+			if s.LearnRank <= 1 {
+				one++
+			}
+		}
+		if one == 0 || len(VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}).Fields) < len(d.Skills) {
+			t.Fatal(v.Short)
+		}
 	}
 	// More has no selects.
 	for _, c := range VivoComponents(d, VivoState{"more", 1, 5, "silver_legs"}) {
