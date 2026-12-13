@@ -952,6 +952,12 @@ or locations, self-hosted, no privileged intents.
   Enemy AZ, ↑/↓ %); the crit chance (and the one with type advantage when it differs); the tier note; the medal as
   the thumbnail (`attachment://medal.png`, 128 px nearest-neighbour, gold rim with a gold fossil); footer "Stats from
   the game data (FFC decomp project)".
+- **Model picture** (added before release): the main card's big image is the vivosaur's 3D model as rendered by the
+  decomp (about 45° from the side, 18° from above, transparent; `attachment://model.png`), downscaled offline from
+  512 to 256 px with a 2x2 box average and embedded in `data/model/<row>.png` (176 files, about 6 MB). The decomp's
+  super-evolution renders are wrong (one picture repeated across rows 150-152, 153-154, ..., 167/178, 172-174): those
+  28 rows are in `modelBroken` (vivo_data.go), not embedded, and their cards show the medal only. Remove a row from
+  the map (and add its file) once a fixed picture arrives. The Skills and More pages carry the medal only.
 - **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
   15, 20: stats and support at that rank, the fossil's bonus added) and a Fossil select (only when the vivosaur can
   hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a

@@ -74,8 +74,8 @@ func TestBatch25AllCards(t *testing.T) {
 				for _, f := range d.Fossils() {
 					for _, ic := range []VivoIcons{nil, icons} {
 						st := VivoState{Page: page, Row: v.Row, Rank: rank, Fossil: f}
-						e, comps, file, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "Nigo", Note: strings.Repeat("n", vivoNoteMax)}, ic)
-						if err != nil || file == nil {
+						e, comps, files, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "Nigo", Note: strings.Repeat("n", vivoNoteMax)}, ic)
+						if err != nil || len(files) == 0 {
 							t.Fatal(v.Short, err)
 						}
 						vivoEmbedLimits(t, v.Short+" "+page, e)
@@ -430,5 +430,71 @@ func TestBatch25Help(t *testing.T) {
 	}
 	if !strings.Contains(tierImageCaption, "`/vivo`") {
 		t.Fatal(tierImageCaption)
+	}
+}
+
+// The model picture (batch 25 addition): the main card's big image for a row with a good picture, 256x256; never for
+// the rows in modelBroken (medal only); the private-card update sends both files again.
+func TestBatch25Model(t *testing.T) {
+	for _, v := range roster.List {
+		raw, ok := VivoModelPNG(v.Row)
+		if _, err := vivoModels.ReadFile(fmt.Sprintf("data/model/%d.png", v.Row)); modelBroken[v.Row] {
+			if ok || err == nil {
+				t.Fatal("broken row has a picture", v.Row)
+			}
+			continue
+		}
+		if !ok {
+			t.Fatal("no model picture", v.Row, v.Short)
+		}
+		img, err := png.Decode(bytes.NewReader(raw))
+		if err != nil || img.Bounds().Dx() != 256 || img.Bounds().Dy() != 256 {
+			t.Fatal(v.Row, err, img.Bounds())
+		}
+	}
+	if len(modelBroken) != 28 || modelBroken[177] || modelBroken[179] {
+		t.Fatal(len(modelBroken))
+	}
+	names := func(fs []*discordgo.File) (out []string) {
+		for _, f := range fs {
+			out = append(out, f.Name)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		row  int
+		page string
+		want string
+	}{{122, "stats", "[medal.png model.png]"}, {1, "stats", "[medal.png model.png]"}, {177, "stats", "[medal.png model.png]"},
+		{159, "stats", "[medal.png]"}, {150, "stats", "[medal.png]"}, {1, "skills", "[medal.png]"}, {1, "more", "[medal.png]"}} {
+		d := vivoByRow(c.row)
+		var v Vivosaur
+		for _, r := range roster.List {
+			if r.Row == c.row {
+				v = r
+			}
+		}
+		e, _, fs, err := VivoCard(d, v, VivoState{Page: c.page, Row: c.row, Rank: 20, Fossil: d.DefaultFossil}, nil, nil)
+		if err != nil || fmt.Sprint(names(fs)) != c.want || (e.Image != nil) != strings.Contains(c.want, "model") ||
+			e.Thumbnail.URL != "attachment://medal.png" || (e.Image != nil && e.Image.URL != "attachment://model.png") {
+			t.Fatal(c, names(fs), e.Image)
+		}
+	}
+	b, fd, _ := b17Bot(t)
+	b.onInteraction(b.s, slash(testMain, member("1"), "vivo", strOpt("name", "Chasmo")))
+	if out := sentText(fd.take()); !strings.Contains(out, `"image":{"url":"attachment://model.png"}`) || !strings.Contains(out, `filename="model.png"`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "Blitzigon")))
+	if out := sentText(fd.take()); strings.Contains(out, "model.png") || !strings.Contains(out, `filename="medal.png"`) {
+		t.Fatal(out)
+	}
+	// The private card turns: both files sent again, the old ones dropped.
+	b.onInteraction(b.s, selectMenu(testMain, member("3"), "vivo:fossil:1:20:silver_arms", true, "silver_legs"))
+	out := sentText(fd.take())
+	model, _ := VivoModelPNG(1)
+	if !strings.Contains(out, `"type":7`) || !strings.Contains(out, `"attachments":[]`) || !strings.Contains(out, `filename="medal.png"`) ||
+		!strings.Contains(out, `filename="model.png"`) || !strings.Contains(out, string(model)) || !strings.Contains(out, "attachment://model.png") {
+		t.Fatal(out)
 	}
 }

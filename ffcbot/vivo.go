@@ -24,6 +24,8 @@ import (
 //     20: the stats and support at that rank) and a Fossil select (only with more than one legal fossil). A press on
 //     the public card answers with a private card for whoever pressed; a press on a private card turns that card
 //     (respondPrivate, like /help). The medal file is sent again each time (the old attachment is dropped).
+//   - The main card's big image is the vivosaur's 3D model picture (attachment://model.png, vivo_data.go
+//     VivoModelPNG), except for the rows in modelBroken.
 //   - Inferred data (FIELDS.md) is marked with "≈" only where it could mislead: the silver fossil part names and the
 //     status immunities other than Infection and Instant KO. Range multipliers are left out (positions inferred).
 
@@ -31,6 +33,7 @@ const (
 	vivoPrefix    = "vivo:"
 	vivoCredit    = "Stats from the game data (FFC decomp project)"
 	vivoMedalFile = "medal.png"
+	vivoModelFile = "model.png"
 	vivoInferred  = "≈"
 )
 
@@ -428,8 +431,9 @@ func VivoComponents(d *VivoData, st VivoState) []discordgo.MessageComponent {
 	return out
 }
 
-// VivoCard: the page of st as an embed, its components and the medal (gold rim with a gold fossil).
-func VivoCard(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoIcons) (*discordgo.MessageEmbed, []discordgo.MessageComponent, *discordgo.File, error) {
+// VivoCard: the page of st as an embed, its components and its files: the medal (gold rim with a gold fossil) and,
+// on the stats page, the model picture as the big image when the row has a good one (VivoModelPNG).
+func VivoCard(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoIcons) (*discordgo.MessageEmbed, []discordgo.MessageComponent, []*discordgo.File, error) {
 	var e *discordgo.MessageEmbed
 	switch st.Page {
 	case "skills":
@@ -444,7 +448,12 @@ func VivoCard(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoI
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return e, VivoComponents(d, st), &discordgo.File{Name: vivoMedalFile, ContentType: "image/png", Reader: bytes.NewReader(medal)}, nil
+	files := []*discordgo.File{{Name: vivoMedalFile, ContentType: "image/png", Reader: bytes.NewReader(medal)}}
+	if model, ok := VivoModelPNG(d.Row); ok && st.Page == "stats" {
+		e.Image = &discordgo.MessageEmbedImage{URL: "attachment://" + vivoModelFile}
+		files = append(files, &discordgo.File{Name: vivoModelFile, ContentType: "image/png", Reader: bytes.NewReader(model)})
+	}
+	return e, VivoComponents(d, st), files, nil
 }
 
 // vivoTier: the vivosaur's row on the tier list (nil: not listed, or the database didn't answer in time).
@@ -473,14 +482,14 @@ func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		return
 	}
 	st := VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
-	e, comps, file, err := VivoCard(d, v, st, b.vivoTier(v.Short), b.vivoIcons())
+	e, comps, files, err := VivoCard(d, v, st, b.vivoTier(v.Short), b.vivoIcons())
 	if err != nil {
 		log.Printf("vivo card: %v", err)
 		b.replyEphemeral(i, "Couldn't draw that card. Try again.")
 		return
 	}
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: []*discordgo.File{file},
+		Data: &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: files,
 			AllowedMentions: noMentions()}}); err != nil {
 		log.Printf("vivo reply: %v", err)
 		return
@@ -506,15 +515,15 @@ func (b *Bot) onVivoComponent(i *discordgo.InteractionCreate, id string) {
 	if st.Page == "stats" {
 		tier = b.vivoTier(v.Short)
 	}
-	e, comps, file, err := VivoCard(d, v, st, tier, b.vivoIcons())
+	e, comps, files, err := VivoCard(d, v, st, tier, b.vivoIcons())
 	if err != nil {
 		log.Printf("vivo card: %v", err)
 		b.replyEphemeral(i, "Couldn't draw that card. Try again.")
 		return
 	}
-	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: []*discordgo.File{file}}
+	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: files}
 	if fromEphemeral(i) {
-		data.Attachments = &[]*discordgo.MessageAttachment{} // drop the old medal; the new file is added
+		data.Attachments = &[]*discordgo.MessageAttachment{} // drop the old files; the new ones are added
 	}
 	if err := b.respondPrivate(i, data); err != nil {
 		log.Printf("vivo card: %v", err)
