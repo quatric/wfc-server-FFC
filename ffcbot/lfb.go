@@ -49,7 +49,7 @@ func LFBBoardText(es []LFBEntry, names map[string]string, online int) string {
 		sb.WriteString("⚪ Online count unavailable right now\n")
 	}
 	if len(es) == 0 {
-		sb.WriteString("Nobody is looking. Press **I want to battle** to be the first!\n")
+		sb.WriteString("Nobody is looking. Select **I want to battle** to be the first!\n")
 	} else {
 		fmt.Fprintf(&sb, "**%s:**\n", plural(len(es), "player looking", "players looking"))
 		for k, e := range es {
@@ -371,7 +371,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		switch len(ps) {
 		case 0:
-			b.editReply(i, "Link your game first ("+linkWhere(g)+"), then press **I want to battle** again.")
+			b.editReply(i, "Link your game first ("+linkWhere(g)+"), then select **I want to battle** again.")
 		case 1:
 			b.editReply(i, b.lfbAdd(ctx, user, ps[0]))
 		default:
@@ -394,7 +394,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		vals := i.MessageComponentData().Values
 		ps, err := b.api.Profiles(ctx, user)
 		if err != nil || len(vals) != 1 {
-			b.editReplyComps(i, "The game server didn't answer. Press **I want to battle** again in a minute.", []discordgo.MessageComponent{})
+			b.editReplyComps(i, "The game server didn't answer. Select **I want to battle** again in a minute.", []discordgo.MessageComponent{})
 			return
 		}
 		for _, p := range ps {
@@ -437,7 +437,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 			}
 		}
 		var err error
-		text := "🔔 Battle pings **on**: you get pinged here when someone starts looking. Press again to turn them off."
+		text := "🔔 Battle pings **on**: you get pinged here when someone starts looking. Select it again to turn them off."
 		if has {
 			err = b.s.GuildMemberRoleRemove(g.GuildID, user, role)
 			text = "🔕 Battle pings **off**."
@@ -465,6 +465,6 @@ func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile) string {
 	if fresh {
 		b.lfbPing(ctx, user)
 	}
-	return fmt.Sprintf("✅ You're on the board with **%s** (`%s`) for %d minutes.\nDone early? Press **Stop looking**. Your next battle also takes you off.",
+	return fmt.Sprintf("✅ You're on the board with **%s** (`%s`) for %d minutes.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
 		escapeName(p.Name), fmtFC(p.FriendCode), int(LFBFor/time.Minute))
 }

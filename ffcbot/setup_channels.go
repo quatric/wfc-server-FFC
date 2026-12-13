@@ -299,7 +299,7 @@ func CreatePreviewText(p ChannelPlan, modRole string, categoryExists, lfbPings b
 		}
 		sb.WriteString("Already set, left as they are: " + strings.Join(kept, ", ") + "\n")
 	}
-	fmt.Fprintf(&sb, "Press **Create** within %d minutes. Nobody is pinged.", int(createChannelsTTL/time.Minute))
+	fmt.Fprintf(&sb, "Select **Create** within %d minutes. Nobody is pinged.", int(createChannelsTTL/time.Minute))
 	return sb.String()
 }
 

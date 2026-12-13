@@ -151,7 +151,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
 	if m.State == TMDone {
 		if m.Forfeit && m.DecidedBy == DecidedNoShow {
-			return fmt.Sprintf("%s\n✅ %s advances: %s didn't press **Ready** within %d minutes (no-show). A mod can change it (`/tournament-admin set-result`).",
+			return fmt.Sprintf("%s\n✅ %s advances: %s didn't select **Ready** within %d minutes (no-show). A mod can change it (`/tournament-admin set-result`).",
 				head, mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
 		}
 		if m.Forfeit {
@@ -193,9 +193,9 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	switch {
 	case m.NoShowFlagged:
-		ready += fmt.Sprintf("\n⏰ Neither player pressed **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
+		ready += fmt.Sprintf("\n⏰ Neither player selected **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
 	case t.NoShowMinutes > 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
-		ready += fmt.Sprintf("\n⏰ Press **Ready** by %s, or a ready opponent wins the set (no-show).",
+		ready += fmt.Sprintf("\n⏰ Select **Ready** by %s, or a ready opponent wins the set (no-show).",
 			ts(NoShowAt(m, t.NoShowMinutes), "t"))
 	}
 	progress := ""
@@ -203,7 +203,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		progress = fmt.Sprintf("\nSo far: %d–%d (first to %d).", m.AWins, m.BWins, Need(t.BestOf))
 	}
 	// Batch 20: the action first, one short line.
-	return head + "\n" + line + fmt.Sprintf("\nPress **Ready**, then battle and report as usual. First to %d wins takes the set.", Need(t.BestOf)) +
+	return head + "\n" + line + fmt.Sprintf("\nSelect **Ready**, then battle and report as usual. First to %d wins takes the set.", Need(t.BestOf)) +
 		progress + ready
 }
 
@@ -229,7 +229,7 @@ func CheckInText(t *Tournament, ps []TPlayer) string {
 	}
 	text := fmt.Sprintf("🏟️ **%s** check-in", escapeName(t.Name))
 	if t.State == TStateCheckIn {
-		text += ": press **Check in** by " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + ") to play, or you're left out."
+		text += ": select **Check in** by " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + ") to play, or you're left out."
 	} else {
 		text += " is closed."
 	}

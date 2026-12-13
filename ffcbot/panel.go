@@ -30,7 +30,7 @@ func PanelMessage() *discordgo.MessageSend {
 	return &discordgo.MessageSend{
 		Embeds: []*discordgo.MessageEmbed{{
 			Title: "👋 New here? Get started",
-			Description: "1. Press **Link my game** and type your friend code\n" +
+			Description: "1. Select **Link my game** and type your friend code\n" +
 				"2. Go online from the game's Wi-Fi menu\n" +
 				"3. Battle a linked friend, then report who won",
 			Footer: &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
@@ -61,7 +61,7 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 		}
 		text, _ := CodeText(ps, "")
 		if len(ps) == 0 {
-			text = "No game linked yet. Press **Link my game** first."
+			text = "No game linked yet. Select **Link my game** first."
 		}
 		b.editReply(i, text)
 	case "conn": // batch 20: the connection topic; DNS and Wi-Fi tips behind its button

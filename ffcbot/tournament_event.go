@@ -164,7 +164,7 @@ func (b *Bot) eventLine(ctx context.Context, t *Tournament) string {
 	case err != nil:
 		return ""
 	case e.EventID != "":
-		return fmt.Sprintf("\n📅 Discord event made for %s: members can press **Interested** for Discord's reminders.", WhenConfirm(EventStart(t, e)))
+		return fmt.Sprintf("\n📅 Discord event made for %s: members can select **Interested** for Discord's reminders.", WhenConfirm(EventStart(t, e)))
 	case e.Gone:
 		return "\n📅 No Discord event: the bot may not make events here (see the mod log)."
 	case EventStart(t, e).IsZero():

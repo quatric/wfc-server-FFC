@@ -78,7 +78,7 @@ func ParseScoreForm(mine, theirs, draws string) (m, t, d int, msg string) {
 		v[k] = n
 	}
 	if v[0]+v[1]+v[2] == 0 {
-		return 0, 0, 0, "That's 0 battles. Didn't finish? Press **Didn't finish** instead."
+		return 0, 0, 0, "That's 0 battles. Didn't finish? Select **Didn't finish** instead."
 	}
 	return v[0], v[1], v[2], ""
 }

@@ -147,3 +147,23 @@ func TestBatch20Expiry(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// Owner: "Maybe do tap or press? Or maybe a different neutral word": buttons and menus say "Select".
+func TestBatch20Select(t *testing.T) {
+	texts := []string{HelpIndex(true), PanelMessage().Embeds[0].Description}
+	for _, tp := range helpTopics {
+		texts = append(texts, HelpTopic(&GuildConfig{Main: true}, tp.Value))
+	}
+	rb, _, _ := ReadBack("123456789012")
+	texts = append(texts, rb, BattleText(&Match{ID: 1, A: "1", B: "2", Report: Report{State: StatePending}}))
+	for _, s := range texts {
+		for _, w := range []string{"Press", "press", "Tap", "tap "} {
+			if strings.Contains(s, w) {
+				t.Errorf("%q in %s", w, s)
+			}
+		}
+	}
+	if !strings.Contains(HelpIndex(false), "3. Select **Report score**") || !strings.Contains(HelpIndex(false), "selects ✅ **Agree**") {
+		t.Error(HelpIndex(false))
+	}
+}

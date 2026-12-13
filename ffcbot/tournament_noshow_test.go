@@ -78,17 +78,17 @@ func TestNoShowTick(t *testing.T) {
 	if !strings.Contains(txt, "<@p04> advances") || !strings.Contains(txt, "within 15 minutes (no-show)") {
 		t.Fatal(txt)
 	}
-	if txt := PairingText(tr, ms[1], nil); !strings.Contains(txt, "Neither player pressed **Ready** within 15 minutes") {
+	if txt := PairingText(tr, ms[1], nil); !strings.Contains(txt, "Neither player selected **Ready** within 15 minutes") {
 		t.Fatal(txt)
 	}
 	ms[2].A, ms[2].B, ms[2].State, ms[2].PlayableAt = "p02", "p03", TMPlayable, t0
-	if txt := PairingText(tr, ms[2], nil); !strings.Contains(txt, "Press **Ready** by <t:") {
+	if txt := PairingText(tr, ms[2], nil); !strings.Contains(txt, "Select **Ready** by <t:") {
 		t.Fatal(txt)
 	}
 	// Off: the pairing post doesn't change (no edits of every running tournament's posts on upgrade).
 	off := *tr
 	off.NoShowMinutes = 0
-	if txt := PairingText(&off, ms[2], nil); strings.Contains(txt, "no-show") || strings.Contains(txt, "Press **Ready** by") {
+	if txt := PairingText(&off, ms[2], nil); strings.Contains(txt, "no-show") || strings.Contains(txt, "Select **Ready** by") {
 		t.Fatal(txt)
 	}
 	// The bracket moves on from a no-show like from any forfeit; a mod's result undoes it.

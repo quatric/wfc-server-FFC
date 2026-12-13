@@ -80,14 +80,14 @@ func BattleText(m *Match) string {
 	head := fmt.Sprintf("⚔️ **%s** · %s · %s%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS), ref)
 	switch r.State {
 	case StatePending:
-		t := head + "\nPress **Report score**: who won more battles?"
+		t := head + "\nSelect **Report score**: who won more battles?"
 		if m.Reminder == ReminderStale {
 			t += "\n⏳ No score yet. This match stops counting " + ts(r.ExpiresAt(), "R") + "."
 		}
 		return t
 	case StateWaiting:
 		if r.Mismatch() {
-			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: press ✅ **Agree** or **Report score** to fix yours. "+
+			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select ✅ **Agree** or **Report score** to fix yours. "+
 				"Else a mod decides %s.", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
 				ts(r.FirstAt.Add(r.Window()), "R"))
 			if m.Reminder == ReminderWindow {
@@ -99,7 +99,7 @@ func BattleText(m *Match) string {
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		t := fmt.Sprintf("%s\n%s reported %s.\n%s: press ✅ **Agree**, or **Report score** if it's wrong. It counts %s otherwise.", head,
+		t := fmt.Sprintf("%s\n%s reported %s.\n%s: select ✅ **Agree**, or **Report score** if it's wrong. It counts %s otherwise.", head,
 			mention(who), claimText(m, claim), mention(silent), ts(r.FirstAt.Add(r.Window()), "R"))
 		if m.Reminder == ReminderWindow {
 			name := "the other player"
@@ -135,7 +135,7 @@ func BattleText(m *Match) string {
 		if r.FinalBy == FinalByModded {
 			t += "\n🎮 Score filled in by your games."
 			if !m.AutoWindowDone {
-				t += " Wrong? Press **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+				t += " Wrong? Select **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
 			}
 		}
 		if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {

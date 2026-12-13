@@ -106,7 +106,7 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool)
 	if tournament {
 		b.WriteString("\nIt is a tournament match: its set is recomputed too (tournament matches never change ratings).")
 	}
-	b.WriteString("\nNothing changes until you press **Confirm**.")
+	b.WriteString("\nNothing changes until you select **Confirm**.")
 	return truncRunes(b.String(), 1900)
 }
 

@@ -74,7 +74,7 @@ func DashSets(t *Tournament, ms []*TMatch) []DashSet {
 		}
 		switch {
 		case m.NoShowFlagged:
-			out = append(out, DashSet{t, m, "nobody pressed Ready", "noshow"})
+			out = append(out, DashSet{t, m, "nobody selected Ready", "noshow"})
 		case m.TieFlagged:
 			out = append(out, DashSet{t, m, fmt.Sprintf("tied %d–%d", m.AWins, m.BWins), "wait"})
 		case m.Flagged:

@@ -948,7 +948,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 			by, claim = ClaimB, m.Report.ClaimB
 		}
 		if side == by {
-			b.replyEphemeral(i, "That's your own answer. To change it, press **Report score**.")
+			b.replyEphemeral(i, "That's your own answer. To change it, select **Report score**.")
 			return
 		}
 		if claim == ClaimNone {
@@ -1030,11 +1030,11 @@ func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) stri
 	// Batch 20: the action first; the deadline last.
 	if SameWinner(mine, theirs) { // batch 17a: e.g. "I won" against their 3–1 for you
 		return fmt.Sprintf("**Same winner, different battle counts.**\n• Yours: %s · %s: %s\n"+
-			"Press **✅ Agree** on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
+			"Select **✅ Agree** on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
 			claimFromSide(side, mine), otherName, claimFromSide(side, theirs), ts(decideAt, "R"))
 	}
 	return fmt.Sprintf("**Your answers don't match.**\n• Yours: %s · %s: %s\n"+
-		"Wrong? Press **Fix mine**. Sure? Press **Send to mods**.\n-# No change: a mod decides %s.", claimFromSide(side, mine), otherName,
+		"Wrong? Select **Fix mine**. Sure? Select **Send to mods**.\n-# No change: a mod decides %s.", claimFromSide(side, mine), otherName,
 		claimFromSide(side, theirs), ts(decideAt, "R"))
 }
 
@@ -1088,7 +1088,7 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	v := ModalValues(d.Components)
 	mine, theirs, draws, msg := ParseScoreForm(v[fieldMine], v[fieldTheirs], v[fieldDraws])
 	if msg != "" {
-		b.replyEphemeral(i, msg+" Press **Report score** again to fix it.")
+		b.replyEphemeral(i, msg+" Select **Report score** again to fix it.")
 		return
 	}
 	ctx, cancel := b.ctx()

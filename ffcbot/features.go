@@ -372,8 +372,8 @@ func HelpIndex(mods bool) string {
 		"**How it works**",
 		"1. `/link` your game (once)",
 		"2. Battle a linked friend online",
-		"3. Tap **Report score**: who won?",
-		"4. The other player taps ✅ **Agree**",
+		"3. Select **Report score**: who won?",
+		"4. The other player selects ✅ **Agree**",
 	}
 	if mods {
 		lines = append(lines, "Mods: pick **For mods** below.")
@@ -392,7 +392,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpLinking:
 		return strings.Join([]string{"**Linking your game**",
 			"1. `/link` + your friend code (or **Link my game**)",
-			"2. Check the code and press **Confirm**",
+			"2. Check the code and select **Confirm**",
 			"3. Add the code you get to your friend roster in the game",
 			"4. Go online from the Wi-Fi menu. Linked within a minute!",
 			"• The code works for 15 minutes. You can link more than one game.",
@@ -402,8 +402,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Only **2+ minute** battles between **linked** players count.",
 			"• One **match** = every battle until one of you disconnects.",
 			"• Then a post appears in " + where + ":",
-			"1. Press **Report score** and pick who won.",
-			"2. The other player presses ✅ **Agree**. Done!",
+			"1. Select **Report score** and pick who won.",
+			"2. The other player selects ✅ **Agree**. Done!",
 			"• `/reports` lists matches waiting for your score.",
 			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
 	case HelpDeadlines:
@@ -411,7 +411,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Only one of you reported? It counts after **24 h** (**48 h** if the other player isn't in the main server).",
 			"• Nobody reports within **24 h** (48 h if a player isn't in the main server)? The match doesn't count.",
 			"• Scores differ? You get **Fix mine** or **Send to mods**. Still different when time is up: a mod decides.",
-			"• Modded ROM: the score fills in by itself. Wrong? Press **Dispute** within **24 h**."}, "\n")
+			"• Modded ROM: the score fills in by itself. Wrong? Select **Dispute** within **24 h**."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating**",
 			"• One rating (Elo) per Discord account. Everyone starts at **1000**.",
@@ -428,21 +428,21 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• 🏅 Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
-			"• Press **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes, until **Stop looking** or your next battle.",
+			"• Select **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes, until **Stop looking** or your next battle.",
 			"• 🔔 **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• After a match, press **🔁 Rematch?** on its post.",
+			"• After a match, select **🔁 Rematch?** on its post.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
 			"• Leave before the start: **Withdraw** or `/tournament leave`. Later: `/tournament drop`.",
-			"• Your set gets a private thread with your opponent. Press **Ready** there.",
+			"• Your set gets a private thread with your opponent. Select **Ready** there.",
 			"• Battle and report as usual. First to the wins needed (best of 1, 3 or 5) takes the set.",
 			"• No-show time? Not ready in time while your opponent is = you lose the set.",
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
 	case HelpConnection:
 		return strings.Join([]string{"**Connection help**",
-			"• Error code? `/error code:<number>` (or right-click a message > Apps > **Explain FFC error**).",
+			"• Error code? `/error code:<number>` (or a message's Apps menu > **Explain FFC error**).",
 			"• DNS and Wi-Fi tips: `/dns`.",
 			"• **Lost your friend code?** The restore page gives you an R-code (like R-12). Post it in the main FFC server or ask a mod there.",
 			"• The mod checks the code is yours, then moves it onto your profile. They may give you a code to add in the game: error 60000 then is normal."}, "\n")
@@ -461,7 +461,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**For mods**",
 			"**Main server**",
 			"• Disputes: the mod-queue buttons. A mod's own match is decided by another mod.",
-			"• `/match create|set-score|void` (set-score and void show a preview first: press **Confirm**).",
+			"• `/match create|set-score|void` (set-score and void show a preview first: select **Confirm**).",
 			"• `/mod unlink-player|transfer|export|stats|error-edit|error-list`",
 			"• `/restore list|resolve|dismiss|undo|check` for R-codes.",
 			"• `/setup mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",

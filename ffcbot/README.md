@@ -543,7 +543,7 @@ Progress line and export:
 Discord event per tournament:
 - `/tournament-admin create … [starts_at]` (new option, same pickers and free text as the deadline) also makes a
   server event: external, location "FFC online / Discord", guild-only, start = `starts_at`, else the sign-up
-  deadline, planned end 3 hours later. Members press **Interested** and Discord sends its own reminders (the bot
+  deadline, planned end 3 hours later. Members select **Interested** and Discord sends its own reminders (the bot
   still never DMs). Its description shows the format and the stage line; it is edited only when that changes, goes
   live when the tournament starts, ends when it finishes; a cancel cancels it (or ends it, once live). No start
   time, or one less than a minute away: no event, and the create reply says so. An event deleted by hand is left
@@ -716,7 +716,7 @@ text"; approved rules ("Yes"): 5 lines or fewer per reply (more goes behind a bu
 numbered steps, one idea per line, plain words; each rule explained in ONE place only; lead with the action. Text only,
 plus help-topic buttons; no logic, button id, custom_id prefix or database change; allowed_mentions unchanged.
 - /help and the panel's How it works: the owner's four steps ("`/link` your game (once)", "Battle a linked friend
-  online", "Tap **Report score**: who won?", "The other player taps ✅ **Agree**"), a row of topic buttons
+  online", "Select **Report score**: who won?", "The other player selects ✅ **Agree**"; batch 20 follow-up, owner: "Maybe do tap or press? Or maybe a different neutral word": every text says **Select** for buttons and menus), a row of topic buttons
   (`ux:ht:<topic>`, help_card.go; also usable under public posts: the answer is a new private card) and the topic select.
   Each topic is an embed (title + at most 8 short lines). New topics: Report deadlines, Levels and seasons, Finding a
   battle, DNS and Wi-Fi (= /dns), What the bot keeps (= the data policy). `/help topic:` has the same list.

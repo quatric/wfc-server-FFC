@@ -52,7 +52,7 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 					{Name: "By Elo", Value: "elo"}, {Name: "Random", Value: "random"}}},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "bracket_reset", Description: "Double elimination: replay the grand final if the losers-bracket player wins it"},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "check_in_minutes", Description: "Check-in before the start (0 = none)", MinValue: ptrF(0), MaxValue: 1440},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to press Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to select Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "A player forfeits (drops out)",
@@ -301,7 +301,7 @@ func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	}
 	if t.State == TStateSignup && t.CheckInMinutes > 0 {
 		b.openCheckIn(ctx, t, ps)
-		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players press **Check in**; run `/tournament-admin start` again to start early.", ts(t.CheckInEnds, "t")))
+		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players select **Check in**; run `/tournament-admin start` again to start early.", ts(t.CheckInEnds, "t")))
 		return
 	}
 	if t.State == TStateCheckIn {
@@ -1278,7 +1278,7 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 				}
 				m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, "deadline"
 				changed = true
-				b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d: %s advances (deadline; only they pressed Ready).", escapeName(t.Name), m.Key+1, mention(w)))
+				b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d: %s advances (deadline; only they selected Ready).", escapeName(t.Name), m.Key+1, mention(w)))
 			case "flag":
 				m.Flagged, changed = true, true
 				b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s vs %s passed its deadline. Use `/tournament-admin set-result` or `/tournament-admin forfeit`.",

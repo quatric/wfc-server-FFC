@@ -299,7 +299,7 @@ func TestCorrectionEffect(t *testing.T) {
 	}
 	text := CorrectionPreviewText("**Void?**", []RatingChange{{"1", 1032, 1018}, {"2", 990, 1004}}, true)
 	if !strings.Contains(text, "This changes 2 players' ratings: <@1> 1032→1018, <@2> 990→1004.") || !strings.Contains(text, "tournament") ||
-		!strings.HasSuffix(text, "Nothing changes until you press **Confirm**.") {
+		!strings.HasSuffix(text, "Nothing changes until you select **Confirm**.") {
 		t.Fatal(text)
 	}
 	var many []RatingChange

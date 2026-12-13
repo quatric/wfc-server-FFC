@@ -137,7 +137,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	calls := fd.take()
 	out := sent17(calls)
 	if !strings.Contains(out, "Void match `#20`") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
-		!strings.Contains(out, "Nothing changes until you press **Confirm**") || !strings.Contains(out, `"flags":64`) {
+		!strings.Contains(out, "Nothing changes until you select **Confirm**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	ids := customIDs(calls)
