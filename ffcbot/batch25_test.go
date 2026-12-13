@@ -25,7 +25,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	if !ok || d.Row != 159 || v.ID != 121 {
 		t.Fatal(ok, v)
 	}
-	total, bonus := d.StatsAt(20, "gold")
+	total, bonus := d.StatsAt(20, "gold", 100)
 	if total != (VivoStats{540, 86, 41, 38, 12}) || bonus != (VivoStats{100, 5, 5, 5, 5}) {
 		t.Fatal(total, bonus)
 	}
@@ -35,7 +35,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	}
 	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, &VivoTier{Name: "Blitzigon", Tier: "B"}, nil)
 	want := "**B** tier · Air · Mid-Range / Large\n" +
-		"⭐ **Rank 20** · Gold fossil\n" +
+		"⭐ **Rank 20** · Gold fossil · score 100\n" +
 		"❤️ LP **540** +100\n⚔️ Atk **86** +5\n🛡️ Def **41** +5\n🎯 Acc **38** +5\n👟 Spd **12** +5\n" +
 		"**Support effects: Own AZ**\n⚔️ Atk ↑20% · 🛡️ Def ↓10%\n🎯 Acc ↑80% · 👟 Spd ↓40%\n" +
 		"**Crit chance:** 20%"
@@ -43,27 +43,38 @@ func TestBatch25Blitzigon(t *testing.T) {
 		t.Fatalf("%q\n%s", e.Title, e.Description)
 	}
 	// Lower ranks: the stats and the support effect of that rank, the fossil's bonus still added.
-	total, _ = d.StatsAt(1, "gold")
+	total, _ = d.StatsAt(1, "gold", 100)
 	if az, _, _ := d.SupportAt(1); total != (VivoStats{157, 27, 13, 33, 10}) || az != (VivoAZ{6, -3, 24, -12}) {
 		t.Fatal(total, az)
 	}
-	// Below rank 20 the fossil's bonus is unconfirmed: the raw stat, the bonus as a hint; rank 20 unchanged.
-	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 12, Fossil: "gold"}, nil, nil)
-	raw := d.StatsByRank[11].VivoStats
-	if vivoFossilBelow20Confirmed || !strings.Contains(e.Description, "⭐ **Rank 12** · Gold fossil\n"+
-		fmt.Sprintf("❤️ LP **%d** (+100 with fossil≈)\n⚔️ Atk **%d** (+5 with fossil≈)\n", raw.LP, raw.Atk)) {
+	// The bonus is flat at every rank (game code: stats of the rank first, then DinoMain_AddFields), shown the same way.
+	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 1, Fossil: "gold"}, nil, nil)
+	if !strings.Contains(e.Description, "⭐ **Rank 1** · Gold fossil · score 100\n❤️ LP **157** +100\n⚔️ Atk **27** +5\n🛡️ Def **13** +5\n🎯 Acc **33** +5\n👟 Spd **10** +5\n") ||
+		strings.Contains(e.Description, "≈") {
 		t.Fatal(e.Description)
 	}
-	if s := fossilStatText("", "Spd", 12, 5, 20); s != "Spd **12** +5" {
+	// The cleaning score scales it: trunc(score x table / 100) per stat (the card assumes 100).
+	if total, bonus := d.StatsAt(20, "gold", 70); bonus != (VivoStats{70, 3, 3, 3, 3}) || total != (VivoStats{510, 84, 39, 36, 10}) {
+		t.Fatal(total, bonus)
+	}
+	if _, bonus := d.StatsAt(5, "gold", 50); bonus != (VivoStats{50, 2, 2, 2, 2}) {
+		t.Fatal(bonus)
+	}
+	if rex, _, _ := VivoByName("T-Rex"); true {
+		if _, bonus := rex.StatsAt(1, "silver_arms", 70); bonus != (VivoStats{14, 7, 0, 0, 0}) {
+			t.Fatal(bonus)
+		}
+	}
+	if s := fossilStatText("", "Spd", 12, 5); s != "Spd **12** +5" {
 		t.Fatal(s)
 	}
-	if s := fossilStatText("", "Def", 36, 0, 1); s != "Def **36**" {
+	if s := fossilStatText("", "Def", 36, 0); s != "Def **36**" {
 		t.Fatal(s)
 	}
 	// T-Rex: four silver fossils, silver arms by default; the long name in the title.
 	d, v, _ = VivoByName("Tyrannosaurus")
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: d.DefaultFossil}, nil, nil)
-	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n⭐ **Rank 20** · Silver fossil (arms≈)\n❤️ LP **620** +20\n⚔️ Atk **109** +10\n🛡️ Def **50**\n") {
+	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n⭐ **Rank 20** · Silver fossil (arms≈) · score 100\n❤️ LP **620** +20\n⚔️ Atk **109** +10\n🛡️ Def **50**\n") {
 		t.Fatal(e.Description)
 	}
 }
@@ -261,9 +272,9 @@ func TestBatch25Selects(t *testing.T) {
 	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:rank:1:20:silver_arms", false, "10"))
 	out := sentText(fd.take())
 	d, _, _ := VivoByName("T-Rex")
-	total, _ := d.StatsAt(10, "silver_arms")
+	total, _ := d.StatsAt(10, "silver_arms", 100)
 	if !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "**Rank 10**") ||
-		!strings.Contains(out, fmt.Sprintf("LP **%d** (+20 with fossil≈)", total.LP-20)) || !strings.Contains(out, `"value":"12"`) || !strings.Contains(out, `"value":"10","description":"","default":true`) ||
+		!strings.Contains(out, fmt.Sprintf("LP **%d** +20", total.LP)) || !strings.Contains(out, `"value":"12"`) || !strings.Contains(out, `"value":"10","description":"","default":true`) ||
 		strings.Contains(out, `"attachments"`) {
 		t.Fatal(out)
 	}

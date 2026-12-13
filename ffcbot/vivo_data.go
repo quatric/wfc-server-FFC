@@ -155,9 +155,16 @@ func (d *VivoData) Fossils() []string {
 	return out
 }
 
-// StatsAt: the stats at rank (1..20) with fossil ("" = the default fossil), and the fossil's bonus. The bonus is the
-// fossil's rank-20 gain (game: rank20 + score*bonus/100, score 100), added at every rank.
-func (d *VivoData) StatsAt(rank int, fossil string) (total, bonus VivoStats) {
+// StatsAt: the stats at rank (1..20) with fossil ("" = the default fossil) cleaned to score (1..100), and the
+// fossil's bonus. Game rule (decomp, confirmed in code): the stats of the current rank are built first
+// (DinoMain_FillFieldsFromResource), then the super fossil's bonus is added flat (DinoMain_Update122 ->
+// DinoMain_AddFields, src/main/DinoMain_UpdateValue.c); rank is never an input, so the same bonus applies at every
+// rank (a super revival starts at rank 1 with it). Per stat, bonus = trunc(score * table / 100). The JSON's
+// super_fossil_options hold the rank-20 stats at score 100, so table = option - rank20.
+func (d *VivoData) StatsAt(rank int, fossil string, score int) (total, bonus VivoStats) {
+	if score < 0 || score > 100 {
+		score = 100
+	}
 	if rank < 1 || rank > len(d.StatsByRank) {
 		rank = len(d.StatsByRank)
 	}
@@ -166,7 +173,9 @@ func (d *VivoData) StatsAt(rank int, fossil string) (total, bonus VivoStats) {
 	}
 	base := d.StatsByRank[rank-1].VivoStats
 	if opt, ok := d.FossilOptions[fossil]; ok {
-		bonus = opt.Minus(d.Rank20)
+		t := opt.Minus(d.Rank20)
+		sc := func(v int) int { return score * v / 100 } // trunc: every table value is >= 0
+		bonus = VivoStats{sc(t.LP), sc(t.Atk), sc(t.Def), sc(t.Acc), sc(t.Spd)}
 	}
 	return base.Plus(bonus), bonus
 }

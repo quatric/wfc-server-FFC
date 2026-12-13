@@ -958,11 +958,15 @@ or locations, self-hosted, no privileged intents.
   7 MB). The super evolutions (rows 150-179) are the decomp's fixed re-renders (the first renders repeated one
   picture across several rows); every vivosaur shows its own model. The Skills and More pages carry the medal only.
 - **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
-  12, 15, 20: stats and support at that rank; below rank 20 the stat is shown raw and the fossil's bonus as a hint,
-  "LP **57** (+100 with fossil≈)", because the game's rule there is unconfirmed: one constant,
-  `vivoFossilBelow20Confirmed`, flips it) and a Fossil select (only when the vivosaur can
+  12, 15, 20: stats and support at that rank, e.g. Blitzigon rank 1 gold "LP **157** +100") and a Fossil select (only when the vivosaur can
   hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a
   private card turns it (like /help). Old or bad ids answer privately "This card is out of date".
+- **Fossil bonus** (game code, confirmed by the decomp): the stats of the current rank are built first
+  (`DinoMain_FillFieldsFromResource`), then the super fossil's bonus is added flat (`DinoMain_Update122` ->
+  `DinoMain_AddFields`, `src/main/DinoMain_UpdateValue.c`); rank is never an input, so the same bonus applies at every
+  rank (a super revival starts at rank 1 with it). It scales with the fossil's cleaning score: per stat
+  `trunc(score x table / 100)` (gold at 100: +100 LP, +5 each; at 70: +70 LP, +3 each). Owner: "No fossil score
+  picker, just assume 100": the card always uses score 100 and says so on the fossil line ("Gold fossil · score 100").
 - **Skills page**: per skill: name, learn rank, FP, power and (in brackets) the power the game shows at rank 20 with
   the default fossil, target, status and chance, counter flags, description; the team skill; the link skill only when
   it isn't the first skill (it never is in this data).
