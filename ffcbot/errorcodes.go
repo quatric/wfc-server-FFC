@@ -72,7 +72,7 @@ var ErrorTable = []ErrorEntry{
 		"Usually DNS too. Recheck it first.",
 		true, "owner's join instructions 2026-12-13; ops notes 2026-11-28"},
 	{23000, 23999, "Connection problem",
-		"Verify you have read the directions carefully (`/dns`), then message " + ownerContactToken + " directly.",
+		"Verify you have read the directions carefully (`/help` > **Connection help**), then message " + ownerContactToken + " directly.",
 		false, "owner's join instructions 2026-12-13; DSi manual 023000-025999"},
 	{24000, 25999, "The server is busy",
 		"The server is busy or down for maintenance. Wait a few minutes and try again; tell us here if it lasts.",
@@ -206,7 +206,7 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 		if shown == "" {
 			shown = truncRunes(strings.TrimSpace(typed), 20)
 		}
-		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (`/dns`) and run the connection test in Nintendo WFC Settings.\n"+
+		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (`/help` > **Connection help**) and run the connection test in Nintendo WFC Settings.\n"+
 			"• Still stuck? Ask in this Discord with the code and what you were doing (%s).", escapeName(shown), discordInvite)
 	}
 	// Batch 20: the table's text is kept as it is (mods edit it); each of its lines becomes a bullet.
@@ -223,7 +223,7 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 		}
 	}
 	if e.DNS { // batch 27: the DNS as the owner's instructions give it
-		fmt.Fprintf(&sb, "\n• DNS: `%s` for Primary and Secondary DNS, with Auto-obtain DNS: No. Steps: `/dns`.", DNSPadded(dnsIP))
+		fmt.Fprintf(&sb, "\n• DNS: `%s` for Primary and Secondary DNS, with Auto-obtain DNS: No. Steps: `/help` > **Connection help**.", DNSPadded(dnsIP))
 	}
 	if strings.HasPrefix(e.Src, "unverified") {
 		sb.WriteString("\n-# This code's meaning is not confirmed.")

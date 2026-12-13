@@ -181,8 +181,9 @@ func waitMeta18(t *testing.T, s *Store, key string) {
 	}
 }
 
-// The main server: preview of only the unset settings, only the asking admin can confirm, then every missing
-// channel with its overwrites, the settings assigned through /setup's own code, the boards posted, one mod-log line.
+// Batch 29: the main server already has a battle channel and a mod log; the plan creates #start-here and #mod, the
+// battle settings share the battle channel, only the asking admin can confirm, the settings are assigned through
+// /mod setup's own code, the panel and the dashboard posted, one mod-log line, no pings.
 func TestCreateChannelsMainPostgres(t *testing.T) {
 	b, fg, _, s := bot18(t)
 	ctx := context.Background()
@@ -190,13 +191,14 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	for _, want := range []string{"#links", "Get started panel", "#leaderboard", "live leaderboard", "#status", "#tournaments",
-		"#mod-queue", "#mod-dashboard", "a new category", "<@&mods>", "battle reports <#battles>", "mod log <#modlog>", "<#oldlfb>"} {
+	for _, want := range []string{"#start-here: Get-started panel with the live status", "#mod: mod queue (disputes), mod dashboard",
+		"link announcements: uses the existing <#battles>", "tournaments and set threads: uses the existing <#battles>", "a new category", "<@&mods>",
+		"battle reports <#battles>", "mod log <#modlog>", "<#oldlfb>"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("%q missing: %s", want, out)
 		}
 	}
-	for _, not := range []string{"#battle-reports", "#mod-log", "#looking-for-battle", "No mod role"} {
+	for _, not := range []string{"#battles:", "#status", "live leaderboard", "No mod role"} {
 		if strings.Contains(out, not) {
 			t.Fatalf("%q in the preview: %s", not, out)
 		}
@@ -204,7 +206,6 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 	if goID == "" || !strings.Contains(goID, ":9:") {
 		t.Fatal(out)
 	}
-	// Another admin, or the asker without Manage Server, can't press it.
 	b.onInteraction(b.s, button(testMain, admin("8"), goID))
 	if out := sentText(fg.take()); !strings.Contains(out, "isn't yours") || strings.Contains(out, "/channels ") {
 		t.Fatal(out)
@@ -224,59 +225,39 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 	for _, c := range fg.made() {
 		names = append(names, c.Name)
 	}
-	if strings.Join(names, ",") != "FFC BOT,links,leaderboard,status,tournaments,mod-queue,mod-dashboard" {
+	if strings.Join(names, ",") != "FFC BOT,start-here,mod" {
 		t.Fatal(names)
 	}
-	cat := fg.byName("FFC BOT")
-	if cat.Type != int(discordgo.ChannelTypeGuildCategory) || len(cat.Overwrites) != 0 {
-		t.Fatal(cat)
+	cat, start, mod := fg.byName("FFC BOT"), fg.byName("start-here"), fg.byName("mod")
+	if cat.Type != int(discordgo.ChannelTypeGuildCategory) || start.Parent != cat.ID || mod.Parent != cat.ID {
+		t.Fatal(cat, start, mod)
 	}
-	links, lb, status, trn, mq, dash := fg.byName("links"), fg.byName("leaderboard"), fg.byName("status"), fg.byName("tournaments"),
-		fg.byName("mod-queue"), fg.byName("mod-dashboard")
-	for _, c := range []*createdChannel18{links, lb, status, trn, mq, dash} {
-		if c.Parent != cat.ID || c.Type != int(discordgo.ChannelTypeGuildText) {
-			t.Fatal(c)
-		}
+	ev, bot := overwriteOf(start.Overwrites, testMain), overwriteOf(start.Overwrites, "app")
+	if ev == nil || ev.Deny&discordgo.PermissionSendMessages == 0 || ev.Deny&discordgo.PermissionViewChannel != 0 || bot == nil || len(start.Overwrites) != 2 {
+		t.Fatal(start.Overwrites)
 	}
-	for _, c := range []*createdChannel18{links, lb, status, trn} { // public read-only
-		ev, bot := overwriteOf(c.Overwrites, testMain), overwriteOf(c.Overwrites, "app")
-		if ev == nil || ev.Deny&discordgo.PermissionSendMessages == 0 || ev.Deny&discordgo.PermissionViewChannel != 0 || ev.Allow != 0 ||
-			bot == nil || bot.Type != discordgo.PermissionOverwriteTypeMember || bot.Allow&discordgo.PermissionSendMessages == 0 || len(c.Overwrites) != 2 {
-			t.Fatalf("%s: %+v %+v", c.Name, ev, bot)
-		}
+	if ev, m := overwriteOf(mod.Overwrites, testMain), overwriteOf(mod.Overwrites, testModRole); ev == nil || ev.Deny != discordgo.PermissionViewChannel ||
+		m == nil || m.Allow&discordgo.PermissionViewChannel == 0 {
+		t.Fatal(mod.Overwrites)
 	}
-	if bot := overwriteOf(trn.Overwrites, "app"); bot.Allow&discordgo.PermissionCreatePrivateThreads == 0 {
-		t.Fatal(bot)
-	}
-	for _, c := range []*createdChannel18{mq, dash} { // mods only
-		ev, mod, bot := overwriteOf(c.Overwrites, testMain), overwriteOf(c.Overwrites, testModRole), overwriteOf(c.Overwrites, "app")
-		if ev == nil || ev.Deny != discordgo.PermissionViewChannel || mod == nil || mod.Allow&discordgo.PermissionViewChannel == 0 ||
-			bot == nil || bot.Allow&discordgo.PermissionViewChannel == 0 {
-			t.Fatalf("%s: %+v", c.Name, c.Overwrites)
-		}
-	}
-	// The settings: new ones assigned, the ones already set untouched.
 	g := b.guild(testMain)
-	if g.LinksChannel != links.ID || g.LeaderboardChannel != lb.ID || g.TournamentChannel != trn.ID || g.ModQueueChannel != mq.ID ||
-		g.BattleChannel != "battles" || g.LogChannel != "modlog" || g.ModRole != testModRole {
+	if g.BattleChannel != "battles" || g.LinksChannel != "battles" || g.LeaderboardChannel != "battles" || g.TournamentChannel != "battles" ||
+		g.ModQueueChannel != mod.ID || g.LogChannel != "modlog" || g.ModRole != testModRole {
 		t.Fatalf("%+v", g)
 	}
-	for key, want := range map[string]string{metaPanelChannel + testMain: links.ID, metaLiveChannel + testMain: lb.ID,
-		"status_channel:" + testMain: status.ID, "dashboard_channel:" + testMain: dash.ID, "lfb_channel:" + testMain: "oldlfb"} {
+	for key, want := range map[string]string{metaPanelChannel + testMain: start.ID, "dashboard_channel:" + testMain: mod.ID,
+		"lfb_channel:" + testMain: "oldlfb", "status_channel:" + testMain: "", metaLiveChannel + testMain: ""} {
 		if v, _ := s.Meta(ctx, key); v != want {
 			t.Fatalf("%s = %q, want %q", key, v, want)
 		}
 	}
-	// The panel and the live leaderboard were posted like /setup does; the status embed and the dashboard follow.
-	if countCalls(calls, "POST", "/channels/"+links.ID+"/messages") != 1 || countCalls(calls, "PUT", "/channels/"+links.ID+"/pins/") != 0 {
+	if countCalls(calls, "POST", "/channels/"+start.ID+"/messages") != 1 || countCalls(calls, "PUT", "/channels/"+start.ID+"/pins/") != 0 {
 		t.Fatal("panel", sentText(calls))
 	}
-	if countCalls(calls, "POST", "/channels/"+lb.ID+"/messages") != 1 {
-		t.Fatal("live board", sentText(calls))
+	if p := callsTo(calls, "POST", "/channels/"+start.ID+"/messages"); !strings.Contains(p[0].Body, "p:lb") || !strings.Contains(p[0].Body, "Leaderboard") {
+		t.Fatal("panel without the Leaderboard button", p[0].Body)
 	}
-	waitMeta18(t, s, "status_msg:"+testMain)
 	waitMeta18(t, s, "dashboard_msg:"+testMain)
-	// One mod-log line, no pings anywhere.
 	logs := 0
 	for _, c := range callsTo(calls, "POST", "/channels/modlog/messages") {
 		if strings.Contains(c.Body, "create_channels") {
@@ -294,28 +275,27 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		}
 	}
 	final := sentText(callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original"))
-	if !strings.Contains(final, "Created 6 channels") || !strings.Contains(final, "FFC BOT settings for this server") ||
+	if !strings.Contains(final, "Created 2 channels") || !strings.Contains(final, "FFC BOT settings for this server") ||
 		!strings.Contains(final, `"components":[]`) {
 		t.Fatal(final)
 	}
-	// Run again: nothing left to create.
-	fg.take() // the background status embed and dashboard posts
+	fg.take()
 	out, goID = preview18(t, b, fg, testMain, admin("9"))
 	if goID != "" || !strings.Contains(out, "nothing to create") {
 		t.Fatal(out)
 	}
 }
 
-// Batch 21: an offshoot gets the same full set as any server (panel, status embed and mod dashboard included), in its
-// existing FFC BOT category; with lfb.pings off its board doesn't ping, so no Mention All Roles.
+// Batch 29: an offshoot with only a mod log gets #start-here, #battles and #mod in its existing FFC BOT category; with
+// lfb.pings off the board in #battles doesn't ping, so no Mention All Roles there.
 func TestCreateChannelsOffshootPostgres(t *testing.T) {
 	b, fg, _, s := bot18(t)
 	b.cfg().LFB.Pings = map[string]bool{testOff: false}
 	fg.channels = `[{"id":"cat1","name":"ffc bot","type":4},{"id":"x","name":"general","type":0}]`
 	fg.perms = allCreatePerms &^ (discordgo.PermissionMentionEveryone | discordgo.PermissionManageMessages)
 	out, goID := preview18(t, b, fg, testOff, admin("9"))
-	if !strings.Contains(out, "the existing category") || !strings.Contains(out, "#status") || !strings.Contains(out, "dashboard") ||
-		!strings.Contains(out, "Get started panel") || !strings.Contains(out, "Manage Messages") {
+	if !strings.Contains(out, "the existing category") || !strings.Contains(out, "#battles: battle reports, link announcements") ||
+		!strings.Contains(out, "#start-here") || !strings.Contains(out, "Manage Messages") || strings.Contains(out, "Battle pings") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, admin("9"), goID))
@@ -328,28 +308,26 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 			t.Fatal(c)
 		}
 	}
-	if strings.Join(names, ",") != "links,battle-reports,leaderboard,status,tournaments,looking-for-battle,mod-queue,mod-dashboard" {
+	if strings.Join(names, ",") != "start-here,battles,mod" {
 		t.Fatal(names)
 	}
-	lfb := fg.byName("looking-for-battle")
-	if bot := overwriteOf(lfb.Overwrites, "app"); bot.Allow&(discordgo.PermissionMentionEveryone|discordgo.PermissionManageMessages) != 0 {
+	battles := fg.byName("battles")
+	if bot := overwriteOf(battles.Overwrites, "app"); bot.Allow&(discordgo.PermissionMentionEveryone|discordgo.PermissionManageMessages) != 0 ||
+		bot.Allow&discordgo.PermissionCreatePrivateThreads == 0 {
 		t.Fatal(bot)
 	}
 	g := b.guild(testOff)
-	if g.BattleChannel != fg.byName("battle-reports").ID || g.LogChannel != "offlog" {
+	if g.BattleChannel != battles.ID || g.LinksChannel != battles.ID || g.TournamentChannel != battles.ID || g.LeaderboardChannel != battles.ID ||
+		g.LogChannel != "offlog" || g.ModQueueChannel != fg.byName("mod").ID {
 		t.Fatalf("%+v", g)
 	}
 	ctx := context.Background()
-	if v, _ := s.Meta(ctx, "lfb_channel:"+testOff); v != lfb.ID {
-		t.Fatal(v)
-	}
-	for k, want := range map[string]string{"status_channel:": fg.byName("status").ID, "dashboard_channel:": fg.byName("mod-dashboard").ID,
-		metaPanelChannel: fg.byName("links").ID} {
+	for k, want := range map[string]string{"lfb_channel:": battles.ID, "dashboard_channel:": fg.byName("mod").ID,
+		metaPanelChannel: fg.byName("start-here").ID} {
 		if v, _ := s.Meta(ctx, k+testOff); v != want {
 			t.Fatal(k, v, want)
 		}
 	}
-	waitMeta18(t, s, "status_msg:"+testOff)
 	waitMeta18(t, s, "dashboard_msg:"+testOff)
 	if !strings.Contains(sentText(callsTo(calls, "POST", "/channels/offlog/messages")), "create_channels") {
 		t.Fatal(sentText(calls))
@@ -361,7 +339,8 @@ func TestCreateChannelsMissingPermsPostgres(t *testing.T) {
 	b, fg, _, _ := bot18(t)
 	fg.perms = allCreatePerms &^ (discordgo.PermissionManageRoles | discordgo.PermissionMentionEveryone)
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	if goID != "" || !strings.Contains(out, "**Manage Roles**, **Mention @everyone, @here, and All Roles**") ||
+	if goID != "" || !strings.Contains(out, "**Manage Roles** in") || // batch 29: #battles exists here, so no Mention All Roles
+
 		!strings.Contains(out, "Nothing was created") {
 		t.Fatal(out)
 	}
@@ -397,7 +376,7 @@ func TestCreateChannelsMissingPermsPostgres(t *testing.T) {
 func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 	b, fg, _, s := bot18(t)
 	ctx := context.Background()
-	fg.fail["status"] = true
+	fg.fail["mod"] = true
 	_, goID := preview18(t, b, fg, testMain, admin("9"))
 	b.onInteraction(b.s, button(testMain, admin("9"), goID))
 	calls := fg.take()
@@ -405,50 +384,41 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 	for _, c := range fg.made() {
 		names = append(names, c.Name)
 	}
-	if strings.Join(names, ",") != "FFC BOT,links,leaderboard" {
+	if strings.Join(names, ",") != "FFC BOT,start-here" {
 		t.Fatal(names)
 	}
 	final := sentText(callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original"))
-	for _, want := range []string{"Created 2 channels", "Not created", "Missing Permissions", "#status", "#tournaments", "#looking-for-battle",
-		"#mod-queue", "#mod-dashboard"} {
+	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (mod queue (disputes), mod dashboard)"} {
 		if !strings.Contains(final, want) {
 			t.Fatalf("%q missing: %s", want, final)
 		}
 	}
 	g := b.guild(testMain)
-	if g.LinksChannel != fg.byName("links").ID || g.LeaderboardChannel != fg.byName("leaderboard").ID || g.TournamentChannel != "" || g.ModQueueChannel != "" {
+	if g.ModQueueChannel != "" || g.LinksChannel != "battles" {
 		t.Fatalf("%+v", g)
 	}
-	for _, k := range []string{"status_channel:", "dashboard_channel:", "lfb_channel:"} {
-		if v, _ := s.Meta(ctx, k+testMain); v != "" {
-			t.Fatal(k, "points at a channel that wasn't created:", v)
-		}
+	if v, _ := s.Meta(ctx, metaPanelChannel+testMain); v != fg.byName("start-here").ID {
+		t.Fatal("panel", v)
+	}
+	if v, _ := s.Meta(ctx, "dashboard_channel:"+testMain); v != "" {
+		t.Fatal("dashboard points at a channel that wasn't created:", v)
 	}
 	if !strings.Contains(sentText(callsTo(calls, "POST", "/channels/modlog/messages")), "not created") {
 		t.Fatal(sentText(calls))
 	}
-	// Fixed: the next run offers only what's still missing and reuses the category.
-	delete(fg.fail, "status")
+	delete(fg.fail, "mod")
 	fg.channels = fmt.Sprintf(`[{"id":"%s","name":"FFC BOT","type":4}]`, fg.byName("FFC BOT").ID)
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	if strings.Contains(out, "#links") || strings.Contains(out, "#leaderboard") || !strings.Contains(out, "#status") || !strings.Contains(out, "the existing category") {
+	if strings.Contains(out, "• #start-here") || !strings.Contains(out, "• #mod:") || !strings.Contains(out, "the existing category") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, admin("9"), goID))
 	fg.take()
-	names = nil
-	for _, c := range fg.made()[3:] {
-		names = append(names, c.Name)
+	if n := fg.made(); len(n) != 3 || n[2].Name != "mod" {
+		t.Fatal(n)
 	}
-	if strings.Join(names, ",") != "status,tournaments,looking-for-battle,mod-queue,mod-dashboard" {
-		t.Fatal(names)
+	if b.guild(testMain).ModQueueChannel != fg.byName("mod").ID {
+		t.Fatal("mod queue")
 	}
-	if lfb := fg.byName("looking-for-battle"); overwriteOf(lfb.Overwrites, "app").Allow&discordgo.PermissionMentionEveryone == 0 {
-		t.Fatal("main-server board pings: Mention All Roles", lfb.Overwrites)
-	}
-	if b.guild(testMain).LinksChannel != fg.byName("links").ID {
-		t.Fatal("first run's setting changed")
-	}
-	waitMeta18(t, s, "status_msg:"+testMain)
 	waitMeta18(t, s, "dashboard_msg:"+testMain)
 }

@@ -531,7 +531,7 @@ func TestDashboardTexts(t *testing.T) {
 
 func TestDataPolicy(t *testing.T) {
 	p := DataPolicyText()
-	for _, want := range []string{"15 minutes", "after 1 year", "device IDs kept", "ownership checks**: kept", "/forget-me", "can't read it", "never sends any", "IP addresses",
+	for _, want := range []string{"15 minutes", "after 1 year", "device IDs kept", "ownership checks**: kept", "/settings forget_me", "can't read it", "never sends any", "IP addresses",
 		"Playtime", "Restore requests", "mod log", "(deleted player)"} {
 		if !strings.Contains(p, want) {
 			t.Fatal(want)

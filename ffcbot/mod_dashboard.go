@@ -520,7 +520,7 @@ func (b *Bot) dashSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int64,
 	mod := i.Member.User.ID
 	need := Need(t.BestOf)
 	text := fmt.Sprintf("**%s** match %d (%s): %s vs %s · so far %d–%d.\n• Pick who takes the set (recorded as %d–0).\n"+
-		"• Another score: `/tournament-admin set-result match:%d`. Drop a player: `/tournament-admin forfeit`.",
+		"• Another score: `/mod tournament set-result match:%d`. Drop a player: `/mod tournament forfeit`.",
 		escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), m.AWins, m.BWins, need, m.Key+1)
 	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: truncRunes(b.quickName(g.GuildID, m.A)+" takes the set", 80), Style: discordgo.PrimaryButton,

@@ -126,10 +126,11 @@ type kv interface {
 
 // statusState: what was last shown (in memory; a restart edits the embed once).
 type statusState struct {
-	mu       sync.Mutex
-	presence string
-	embed    map[string]string // guild -> JSON of the last embed sent there (batch 21: one per server)
-	meta     kv                // nil = b.store
+	mu        sync.Mutex
+	presence  string
+	panelLine string            // batch 29: the status line the panels show (panel.go)
+	embed     map[string]string // guild -> JSON of the last embed sent there (batch 21: one per server)
+	meta      kv                // nil = b.store
 }
 
 func (b *Bot) statusKV() kv {
@@ -150,6 +151,10 @@ func (b *Bot) statusTick() {
 	b.status17b(st, err) // batch 17b: hooks17b.go
 	b.status.mu.Lock()
 	defer b.status.mu.Unlock()
+	panelChanged := false
+	if p := PresenceText(st, err); p != b.status.panelLine { // batch 29: the panel's live line
+		b.status.panelLine, panelChanged = p, true
+	}
 	if p := PresenceText(st, err); p != b.status.presence {
 		if uerr := b.s.UpdateCustomStatus(p); uerr != nil {
 			log.Printf("presence: %v", uerr)
@@ -158,6 +163,14 @@ func (b *Bot) statusTick() {
 		}
 	}
 	b.publishStatus(ctx, b.statusEmbed17b(StatusEmbed(st, err))) // batch 17b: + looking to battle (status17b.go)
+	if panelChanged {
+		line := b.status.panelLine
+		go func() { // the panel lock is taken there; not under b.status.mu
+			ctx, cancel := b.ctx()
+			defer cancel()
+			b.refreshPanels(ctx, line)
+		}()
+	}
 }
 
 // publishStatus edits every server's status embed when it changed; posts it when there is none (or it was

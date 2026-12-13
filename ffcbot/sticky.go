@@ -49,6 +49,7 @@ type stickyState struct {
 // stickyRef: one sticky message.
 type stickyRef struct {
 	board   bool // the looking-for-battle board (false: the Get-started panel)
+	dash    bool // batch 29: the mod dashboard (kept at the bottom of #mod)
 	guildID string
 	channel string
 	msgID   string
@@ -81,6 +82,11 @@ func (b *Bot) stickyRefs(ctx context.Context, ch string) []stickyRef {
 			if c, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID); c != "" && (ch == "" || c == ch) {
 				id, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID)
 				out = append(out, stickyRef{board: true, guildID: g.GuildID, channel: c, msgID: id})
+			}
+			// Batch 29: the mod dashboard is the sticky message of #mod (disputes and mod-log lines post there).
+			if c, _ := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID); c != "" && (ch == "" || c == ch) {
+				id, _ := b.store.Meta(ctx, "dashboard_msg:"+g.GuildID)
+				out = append(out, stickyRef{dash: true, guildID: g.GuildID, channel: c, msgID: id})
 			}
 		}
 	}
@@ -205,7 +211,9 @@ func (b *Bot) stickyMove(ctx context.Context, ch string, now time.Time) {
 		_ = kv.SetMeta(ctx, metaStickyMoved+ch, strconv.FormatInt(now.Unix(), 10))
 	}
 	for _, r := range refs {
-		if r.board {
+		if r.dash {
+			b.moveDashboard(ctx, r)
+		} else if r.board {
 			b.moveBoard(ctx, r)
 		} else {
 			b.movePanel(ctx, r)
@@ -251,7 +259,7 @@ func (b *Bot) movePanel(ctx context.Context, r stickyRef) {
 	if cur, _ := kv.Meta(ctx, metaPanelMsg+r.guildID); cur != r.msgID {
 		return // re-posted meanwhile (/setup or the deleted-panel check)
 	}
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, PanelMessage())
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, PanelMessage(b.panelStatusLine()))
 	if err != nil {
 		log.Printf("sticky: panel post in %s: %v", r.guildID, err)
 		return
@@ -300,5 +308,38 @@ func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
 	}
 	st.shown[r.guildID] = lfbKey(text, pings)
 	st.mu.Unlock()
+	b.stickyDelete(ctx, r.channel, r.msgID)
+}
+
+// moveDashboard: a fresh dashboard (the current state) at the bottom of #mod, its id stored (later edits go there),
+// then the old one deleted (batch 29). Never pings.
+func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
+	b.dash.run.Lock()
+	defer b.dash.run.Unlock()
+	if cur, _ := b.store.Meta(ctx, "dashboard_msg:"+r.guildID); cur != r.msgID {
+		return
+	}
+	g := b.guild(r.guildID)
+	if g == nil {
+		return
+	}
+	d := b.dashData(ctx, g)
+	text, comps := DashboardText(d), DashboardButtons(d)
+	full := text + "\nUpdated " + ts(b.now(), "R") + "."
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
+	if err != nil {
+		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
+		return
+	}
+	if err := b.store.SetMeta(ctx, "dashboard_msg:"+r.guildID, msg.ID); err != nil {
+		log.Printf("sticky: dashboard id in %s: %v (keeping the old one)", r.guildID, err)
+		_ = b.s.ChannelMessageDelete(r.channel, msg.ID)
+		return
+	}
+	b.dash.mu.Lock()
+	if b.dash.hash != nil {
+		delete(b.dash.hash, r.guildID) // the next refresh compares against the new message
+	}
+	b.dash.mu.Unlock()
 	b.stickyDelete(ctx, r.channel, r.msgID)
 }

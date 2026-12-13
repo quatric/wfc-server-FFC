@@ -412,7 +412,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatalf("%s has no text of its own: %s", code, s)
 		}
 	}
-	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(HelpTopic(nil, HelpMods), "/restore list") || !strings.Contains(h, "never DMs") ||
+	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(HelpTopic(nil, HelpMods), "/mod restore list") || !strings.Contains(h, "never DMs") ||
 		utf8.RuneCountInString(h) > 4000 {
 		t.Fatal("help:", utf8.RuneCountInString(h))
 	}
@@ -420,7 +420,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 	for _, c := range commands {
 		names[c.Name] = true
 	}
-	if !names["restore"] || names["restore-reviews"] || names["restore-review"] {
+	if names["restore"] || names["restore-reviews"] || names["restore-review"] || !names["mod"] { // batch 29: /mod restore
 		t.Fatal("commands not registered")
 	}
 }

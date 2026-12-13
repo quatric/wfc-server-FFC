@@ -344,9 +344,11 @@ const (
 	HelpTierList    = "tierlist" // batch 22
 )
 
-var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works (pick a topic for details)",
+var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works, how to connect, and error codes",
 	Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionString, Name: "topic", Description: "Which part",
-		Choices: helpChoices()}}}
+		Choices: helpChoices()},
+		// Batch 29: /help error:<code> is what /error was (public, its own cooldown).
+		{Type: discordgo.ApplicationCommandOptionString, Name: "error", Description: "An error code the game shows, e.g. 60000", MaxLength: 12}}}
 
 // helpChoices: the /help topic choices, the same list as the card's select (help_card.go).
 func helpChoices() []*discordgo.ApplicationCommandOptionChoice {
@@ -394,7 +396,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"3. Add the code you get to your friend roster in the game",
 			"4. Go online from the Wi-Fi menu. Linked within a minute!",
 			"• The code works for 15 minutes. You can link more than one game.",
-			"• `/code` shares your friend code. `/unlink` removes a game."}, "\n")
+			"• `/code` shares your friend code. `/settings unlink` removes a game."}, "\n")
 	case HelpBattles:
 		return strings.Join([]string{"**Battles and reports**",
 			"• Only **2+ minute** battles between **linked** players count.",
@@ -402,7 +404,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Then a post appears in the battle channel. It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
 			"1. Select **Report score** and pick who won.",
 			"2. The other player selects ✅ **Agree**. Done!",
-			"• `/reports` lists matches waiting for your score.",
+			"• Your `/profile` lists matches waiting for your score.",
 			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
 	case HelpDeadlines:
 		return strings.Join([]string{"**Report deadlines**",
@@ -445,40 +447,37 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Battle and report as usual. First to the wins needed (best of 1, 3 or 5) takes the set.",
 			"• No-show time? Not ready in time while your opponent is = you lose the set.",
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
-	case HelpConnection: // batch 27: the steps live in /dns only (the owner's join instructions)
-		return strings.Join([]string{"**Connection help**",
-			"• How to connect, step by step for your system: `/dns`.",
-			"• Played on Wiimmfi or Nintendo WFC before? `/dns`, then select that option: you keep your old friend code.",
-			"• Error code? `/error code:<number>` (or a message's Apps menu > **Explain FFC error**)."}, "\n")
+	case HelpConnection, HelpDNS: // batch 29: /dns folded in; the owner's join instructions (dns.go), one home
+		return "**Connection help**\n" + DNSText("") + "\n" +
+			"Error code? `/help error:<code>` (or a message's Apps menu > **Explain FFC error**)."
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"• `/profile` (or `/profile @someone`), **More stats**, `/leaderboard`, `/reports`.",
-			"• `/h2h player:@x` for you vs x · add `versus:@y` for x vs y.",
+			"• `/profile`: your card and the matches waiting for your score (select **Report**). `/leaderboard`.",
+			"• `/profile player:@x`: their profile and your record vs them · add `versus:@y` for x vs y.",
 			"• `/settings hide_from_leaderboard:True`: off the leaderboards, your playtime hidden.",
 			"• `/settings rating_tier:on`: a Bronze/Silver/Gold… role where a server uses them.",
-			"• `/forget-me`: unlinks your games and deletes your bot data.",
+			"• `/settings forget_me:True`: unlinks your games and deletes your bot data.",
 			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
-	case HelpDNS:
-		return "**DNS and Wi-Fi**\n" + DNSText("") // the card shows the configured value (help_card.go helpText)
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
 			"**Every approved server (all equal)**",
 			"• Disputes: select a mod-queue button. The first decision wins; it shows in every server and every mod log.",
 			"• A mod's own match is decided by another mod.",
-			"• `/match create|set-score|void` (preview first: select **Confirm**). Changing a FINAL result: head mods only.",
+			"• `/mod match create|set-score|void` (preview first: select **Confirm**). Changing a FINAL result: head mods only.",
 			"• `/mod unlink-player|transfer|export|stats|error-edit|error-list`",
 			"• `/mod tier-set|tier-remove`: vivosaur tiers (shown on `/vivo`). Tiers come from the config's `tier_labels`. A name not in the game's list is saved, and flagged.",
 			"• `/mod tier-image image:<file>`: the picture `/tierlist` shows (PNG, JPEG, WEBP or GIF, up to 8 MB); `remove:True` takes it off.",
-			"• `/restore list|resolve|dismiss|undo|check` for R-codes.",
-			"• `/setup mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",
+			"• `/mod restore list|resolve|dismiss|undo|check` for R-codes.",
+			"• `/mod setup channels mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",
 			"**Your server's tournaments**",
-			"• `/tournament-admin create|start|forfeit|set-result|next-round|cancel|export` (export: JSON and CSV, privately).",
+			"• `/mod tournament create|start|forfeit|set-result|next-round|cancel|export` (export: JSON and CSV, privately).",
 			"• Match numbers, R-codes, profiles, sets, players and dates have pickers: start typing.",
 			"**Admins (Manage Server)**",
-			"• `/setup create_channels:True`: makes every missing bot channel (preview first, then **Create**).",
-			"• `/setup`: channels, mod role, rules post, `panel`, `status_channel`, `leaderboard_live`, `lfb_channel`, `status_channel_name`.",
+			"• `/mod setup create_channels`: makes #start-here, #battles and #mod (preview first, then **Create**).",
+			"• `/mod setup consolidate`: moves every setting into those 3 channels (old ones listed, never deleted).",
+			"• `/mod setup channels`: one setting at a time, mod role, rules post.",
 			"Every mod action goes to the mod log."}, "\n")
 	}
 	return ""
@@ -490,7 +489,7 @@ var rulesTopics = []string{HelpLinking, HelpBattles, HelpDeadlines, HelpRating, 
 // rulesMore: the rules post's last embed.
 func rulesMore() string {
 	return strings.Join([]string{"**More help**",
-		"• `/help`: levels, finding a battle, vivosaurs and tiers, connection help, your data (`/settings`, `/forget-me`).",
+		"• `/help`: levels, finding a battle, vivosaurs and tiers, connection help, your data (`/settings`, `/settings forget_me`).",
 		"• The bot never DMs you. Stuck? Ask a mod."}, "\n")
 }
 
@@ -657,14 +656,29 @@ func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*dis
 		b.replyEphemeral(i, "Couldn't read the matches.")
 		return
 	}
-	h := HeadToHead(ms, a)
-	na, nb := escapeName(b.displayName(g.GuildID, a)), escapeName(b.displayName(g.GuildID, other.ID))
+	b.replyEphemeral(i, H2HText(HeadToHead(ms, a), b.displayName(g.GuildID, a), b.displayName(g.GuildID, other.ID)))
+}
+
+// H2HText: "**A vs B**" and the matches and battles won–lost–drawn (or "no finished matches yet").
+func H2HText(h H2H, a, other string) string {
+	na, nb := escapeName(a), escapeName(other)
 	if h.Sessions == 0 {
-		b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**: no finished matches yet.", na, nb))
-		return
+		return fmt.Sprintf("**%s vs %s**: no finished matches yet.", na, nb)
 	}
-	b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**\n• Matches won–lost–drawn: %d–%d–%d (%d played, %d rated)\n• Battles won–lost–drawn: %d–%d–%d",
-		na, nb, h.W, h.L, h.D, h.Sessions, h.Rated, h.BW, h.BL, h.BD))
+	return fmt.Sprintf("**%s vs %s**\n• Matches won–lost–drawn: %d–%d–%d (%d played, %d rated)\n• Battles won–lost–drawn: %d–%d–%d",
+		na, nb, h.W, h.L, h.D, h.Sessions, h.Rated, h.BW, h.BL, h.BD)
+}
+
+// h2hLine: viewer's record against target for /profile player:@x (batch 29; "" when the matches can't be read).
+func (b *Bot) h2hLine(ctx context.Context, g *GuildConfig, viewer, target string) string {
+	if b.store == nil || viewer == target {
+		return ""
+	}
+	ms, err := b.store.Between(ctx, viewer, target)
+	if err != nil {
+		return ""
+	}
+	return H2HText(HeadToHead(ms, viewer), b.displayName(g.GuildID, viewer), b.displayName(g.GuildID, target))
 }
 
 // ---------------------------------------------------------------- /profile extras
@@ -837,7 +851,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
-	b.modLogAll(ctx, "🗑️ A player used /forget-me: profiles unlinked and bot data deleted.")
+	b.modLogAll(ctx, "🗑️ A player used /settings forget_me: profiles unlinked and bot data deleted.")
 	b.followup(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.")
 	go b.rerenderMember(tomb)
 }

@@ -157,7 +157,7 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		}
 	case "mod tier-set tier":
 		out = b.tierLabelChoices(typed)
-	case "unlink  friend_code":
+	case "unlink  friend_code", "settings  unlink": // batch 29: /settings unlink
 		out = b.unlinkChoices(ctx, i.Member.User.ID, typed)
 	}
 	b.respondChoices(i, out)

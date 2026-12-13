@@ -276,7 +276,7 @@ func TestProfileHiddenPlaytimePostgres(t *testing.T) {
 	if out := sentText(fd.take()); strings.Contains(out, "10.0 h") || !strings.Contains(out, "Playtime: private") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("222"), "profile", userOpt("user", "111")))
+	b.onInteraction(b.s, slash(testMain, member("222"), "profile", userOpt("player", "111")))
 	if out := sentText(fd.take()); strings.Contains(out, "10.0 h") || !strings.Contains(out, morePrefix+"111") {
 		t.Fatal(out)
 	}
@@ -317,11 +317,11 @@ func TestProfileHistoryPostgres(t *testing.T) {
 	}
 	// Someone else's profile: no list for a regular member, a private one for a main-server mod.
 	b.cool.Reset()
-	b.onInteraction(b.s, slash(testMain, member("222"), "profile", userOpt("user", "111")))
+	b.onInteraction(b.s, slash(testMain, member("222"), "profile", userOpt("player", "111")))
 	if out := sentText(fd.take()); strings.Contains(out, "Last matches") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "profile", userOpt("user", "111")))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "profile", userOpt("player", "111")))
 	calls := fd.take()
 	last := calls[len(calls)-1]
 	if !strings.Contains(last.Path, "/webhooks/") || last.Method != "POST" || !strings.Contains(last.Body, "Last matches") ||

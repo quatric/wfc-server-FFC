@@ -166,7 +166,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		startsAt = at
 	}
 	if g.TournamentChannel == "" && g.BattleChannel == "" {
-		b.editReply(i, "Set a tournament channel first with /setup.")
+		b.editReply(i, "Set a tournament channel first with /mod setup.")
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -195,7 +195,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if !startsAt.IsZero() {
 		dl += " Starts " + WhenConfirm(startsAt) + "."
 	}
-	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/tournament-admin start`.%s", escapeName(t.Name), dl,
+	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/mod tournament start`.%s", escapeName(t.Name), dl,
 		b.eventLine(ctx, t)))
 }
 
@@ -301,7 +301,7 @@ func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	}
 	if t.State == TStateSignup && t.CheckInMinutes > 0 {
 		b.openCheckIn(ctx, t, ps)
-		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players select **Check in**; run `/tournament-admin start` again to start early.", ts(t.CheckInEnds, "t")))
+		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players select **Check in**; run `/mod tournament start` again to start early.", ts(t.CheckInEnds, "t")))
 		return
 	}
 	if t.State == TStateCheckIn {
@@ -1177,7 +1177,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			hs := b.setsWithSessions(ctx, t.ID)
 			ok, blockers := CanRollback(ms, set.Key, t.Format == FormatSwiss, func(k int) bool { return k != set.Key && hs[k] })
 			if !ok {
-				modNote = fmt.Sprintf("⚠️ **%s** match %d (%s vs %s): a match changed after the set was decided. It would now be %d–%d, but later sets (%s) were played. Check it; fix with `/tournament-admin set-result` if needed.",
+				modNote = fmt.Sprintf("⚠️ **%s** match %d (%s vs %s): a match changed after the set was decided. It would now be %d–%d, but later sets (%s) were played. Check it; fix with `/mod tournament set-result` if needed.",
 					escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, keyList(blockers))
 				break
 			}
@@ -1201,7 +1201,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			SetResult(set, aw, bw, "play")
 		case tie && !set.TieFlagged:
 			set.TieFlagged = true
-			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (their next match counts) unless you decide it with `/tournament-admin set-result`.",
+			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (their next match counts) unless you decide it with `/mod tournament set-result`.",
 				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf))
 		case (aw != prevA || bw != prevB) && aw+bw > 0:
 			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next match counts too.",
@@ -1281,7 +1281,7 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 				b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d: %s advances (deadline; only they selected Ready).", escapeName(t.Name), m.Key+1, mention(w)))
 			case "flag":
 				m.Flagged, changed = true, true
-				b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s vs %s passed its deadline. Use `/tournament-admin set-result` or `/tournament-admin forfeit`.",
+				b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s vs %s passed its deadline. Use `/mod tournament set-result` or `/mod tournament forfeit`.",
 					escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B)))
 			}
 		}

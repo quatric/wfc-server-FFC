@@ -185,7 +185,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 	pid := optInt(opts, "profile")
 	playerID := optUserID(opts, "player")
 	if pid <= 0 || pid > 0xFFFFFFFF || playerID == "" {
-		b.replyEphemeral(i, "Check needs `profile:` (the candidate's profile id from `/restore list`) and `player:` (who asked). "+
+		b.replyEphemeral(i, "Check needs `profile:` (the candidate's profile id from `/mod restore list`) and `player:` (who asked). "+
 			"Run it in a channel the player can see: the steps are posted there.")
 		return
 	}
@@ -216,7 +216,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
 	b.modLogAll(ctx, fmt.Sprintf("🔎 %s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
-	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/restore list` shows the result.\n"+
+	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/mod restore list` shows the result.\n"+
 		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID
 	go b.watchCheck(st, func(o OwnerCheck) {
@@ -260,7 +260,7 @@ func restoreCheckSummary(cs []OwnerCheck, ref int64, pid uint32, offered bool) s
 	}
 	mine := checksFor(cs, refText(ref), pid)
 	if len(mine) == 0 {
-		return "\nOwnership check: none for this profile yet (`/restore check` asks the player to prove it)."
+		return "\nOwnership check: none for this profile yet (`/mod restore check` asks the player to prove it)."
 	}
 	return "\nOwnership check (latest): " + OwnerCheckLine(mine[0])
 }

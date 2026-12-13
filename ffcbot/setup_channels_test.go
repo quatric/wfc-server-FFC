@@ -27,39 +27,46 @@ func planKeys(p ChannelPlan, name string) []string {
 	return nil
 }
 
-// Batch 21: every approved server gets the same full set (the panel, status embed and dashboard included).
+// Batch 29: three channels (#start-here, #battles, #mod) instead of nine, the same in every server.
 func TestPlanChannelsEverywhere(t *testing.T) {
 	p := PlanChannels(map[string]string{})
-	if got, want := planNames(p), []string{"links", "battle-reports", "leaderboard", "status", "tournaments", "looking-for-battle",
-		"mod-queue", "mod-log", "mod-dashboard"}; !reflect.DeepEqual(got, want) {
+	if got, want := planNames(p), []string{"start-here", "battles", "mod"}; !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
-	if k := planKeys(p, "links"); !reflect.DeepEqual(k, []string{"links_channel", "panel"}) {
+	if k := planKeys(p, "start-here"); !reflect.DeepEqual(k, []string{"panel"}) {
 		t.Fatal(k)
 	}
-	if k := planKeys(p, "leaderboard"); !reflect.DeepEqual(k, []string{"leaderboard_channel", "leaderboard_live"}) {
+	if k := planKeys(p, "battles"); !reflect.DeepEqual(k, []string{"battle_channel", "links_channel", "leaderboard_channel", "tournament_channel", "lfb_channel"}) {
+		t.Fatal(k)
+	}
+	if k := planKeys(p, "mod"); !reflect.DeepEqual(k, []string{"modqueue_channel", "log_channel", "mod_dashboard"}) {
 		t.Fatal(k)
 	}
 	for _, c := range p.Create {
-		if c.Mod != strings.HasPrefix(c.Name, "mod-") {
+		if c.Mod != (c.Name == "mod") {
 			t.Fatal("privacy", c)
+		}
+	}
+	for _, s := range createSlots {
+		if s.Key == "status_channel" || s.Key == "leaderboard_live" {
+			t.Fatal("the status embed and the live leaderboard are optional now:", s.Key)
 		}
 	}
 }
 
-// Only unset settings get a channel; a set one is kept, and the panel and live board share an existing channel.
+// Only unset settings get a channel; a set one is kept, and the others of its group share it.
 func TestPlanChannelsOnlyUnset(t *testing.T) {
-	p := PlanChannels(map[string]string{"links_channel": "L", "log_channel": "LOG", "leaderboard_live": "LIVE", "status_channel": "ST"})
-	if got, want := planNames(p), []string{"battle-reports", "leaderboard", "tournaments", "looking-for-battle", "mod-queue", "mod-dashboard"}; !reflect.DeepEqual(got, want) {
+	p := PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG"})
+	if got, want := planNames(p), []string{"start-here", "mod"}; !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
-	if k := planKeys(p, "leaderboard"); !reflect.DeepEqual(k, []string{"leaderboard_channel"}) {
-		t.Fatal(k)
-	}
-	if !reflect.DeepEqual(p.Reuse, []ChannelAssign{{"panel", "L"}}) {
+	if !reflect.DeepEqual(p.Reuse, []ChannelAssign{{"links_channel", "B"}, {"leaderboard_channel", "B"}, {"tournament_channel", "B"}, {"lfb_channel", "B"}}) {
 		t.Fatal(p.Reuse)
 	}
-	if len(p.Kept) != 4 {
+	if k := planKeys(p, "mod"); !reflect.DeepEqual(k, []string{"modqueue_channel", "mod_dashboard"}) {
+		t.Fatal(k)
+	}
+	if len(p.Kept) != 2 {
 		t.Fatal(p.Kept)
 	}
 	all := map[string]string{}
@@ -84,7 +91,7 @@ func overwriteOf(os []*discordgo.PermissionOverwrite, id string) *discordgo.Perm
 // channels hide from @everyone and open to the mod role and the bot.
 func TestChannelOverwrites(t *testing.T) {
 	const basic = discordgo.PermissionViewChannel | discordgo.PermissionSendMessages | discordgo.PermissionEmbedLinks | discordgo.PermissionReadMessageHistory
-	pub := ChannelOverwrites("links", false, "G", "BOT", "MOD", true, basic)
+	pub := ChannelOverwrites("start-here", false, "G", "BOT", "MOD", true, basic)
 	if len(pub) != 2 {
 		t.Fatal(pub)
 	}
@@ -101,11 +108,11 @@ func TestChannelOverwrites(t *testing.T) {
 	if overwriteOf(pub, "MOD") != nil {
 		t.Fatal("mod role in a public channel")
 	}
-	// Pins when the bot may; threads in #tournaments; the role ping in #looking-for-battle only where it pings.
-	if o := overwriteOf(ChannelOverwrites("links", false, "G", "BOT", "", false, basic|discordgo.PermissionManageMessages), "BOT"); o.Allow&discordgo.PermissionManageMessages == 0 {
+	// Pins when the bot may; threads and the role ping (only where it pings) in #battles.
+	if o := overwriteOf(ChannelOverwrites("start-here", false, "G", "BOT", "", false, basic|discordgo.PermissionManageMessages), "BOT"); o.Allow&discordgo.PermissionManageMessages == 0 {
 		t.Fatal(o)
 	}
-	trn := ChannelOverwrites("tournaments", false, "G", "BOT", "", false, basic)
+	trn := ChannelOverwrites("battles", false, "G", "BOT", "", false, basic)
 	if o := overwriteOf(trn, "BOT"); o.Allow&(discordgo.PermissionCreatePrivateThreads|discordgo.PermissionSendMessagesInThreads) !=
 		discordgo.PermissionCreatePrivateThreads|discordgo.PermissionSendMessagesInThreads {
 		t.Fatal(o)
@@ -113,13 +120,13 @@ func TestChannelOverwrites(t *testing.T) {
 	if o := overwriteOf(trn, "G"); o.Deny&discordgo.PermissionSendMessagesInThreads != 0 {
 		t.Fatal("players must be able to write in their set threads", o)
 	}
-	if o := overwriteOf(ChannelOverwrites("looking-for-battle", false, "G", "BOT", "", true, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone == 0 {
+	if o := overwriteOf(ChannelOverwrites("battles", false, "G", "BOT", "", true, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone == 0 {
 		t.Fatal(o)
 	}
-	if o := overwriteOf(ChannelOverwrites("looking-for-battle", false, "G", "BOT", "", false, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone != 0 {
+	if o := overwriteOf(ChannelOverwrites("battles", false, "G", "BOT", "", false, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone != 0 {
 		t.Fatal(o)
 	}
-	mod := ChannelOverwrites("mod-queue", true, "G", "BOT", "MOD", true, basic)
+	mod := ChannelOverwrites("mod", true, "G", "BOT", "MOD", true, basic)
 	if len(mod) != 3 {
 		t.Fatal(mod)
 	}
@@ -134,7 +141,7 @@ func TestChannelOverwrites(t *testing.T) {
 		t.Fatalf("bot %+v", o)
 	}
 	// No mod role: admins only (they see it through their own permissions), the bot still can.
-	if nm := ChannelOverwrites("mod-log", true, "G", "BOT", "", true, basic); len(nm) != 2 || overwriteOf(nm, "BOT") == nil {
+	if nm := ChannelOverwrites("mod", true, "G", "BOT", "", true, basic); len(nm) != 2 || overwriteOf(nm, "BOT") == nil {
 		t.Fatal(nm)
 	}
 }
@@ -170,31 +177,32 @@ func TestMissingCreatePerms(t *testing.T) {
 
 // The preview lists only what is missing, what stays, and says when no mod role is set.
 func TestCreatePreviewText(t *testing.T) {
-	p := PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG", "links_channel": "L"})
+	p := PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG"})
 	txt := CreatePreviewText(p, "", false, true)
-	for _, want := range []string{"a new category **FFC BOT**", "#leaderboard: weekly leaderboard, live leaderboard", "#status", "#mod-queue",
-		"#mod-dashboard", "Get started panel: uses the existing <#L>", "battle reports <#B>", "mod log <#LOG>", "No mod role is set",
-		"only admins", "15 minutes", "Battle pings"} {
+	for _, want := range []string{"a new category **FFC BOT**", "#start-here: Get-started panel with the live status", "#mod: mod queue (disputes), mod dashboard",
+		"link announcements: uses the existing <#B>", "looking-for-battle board: uses the existing <#B>", "battle reports <#B>", "mod log <#LOG>",
+		"No mod role is set", "only admins", "15 minutes"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("%q missing:\n%s", want, txt)
 		}
 	}
-	for _, not := range []string{"#battle-reports", "#mod-log", "#links"} {
-		if strings.Contains(txt, not) {
-			t.Fatalf("%q listed:\n%s", not, txt)
-		}
+	if strings.Contains(txt, "#battles:") {
+		t.Fatalf("#battles listed:\n%s", txt)
 	}
-	txt = CreatePreviewText(PlanChannels(nil), "MOD", true, false)
+	txt = CreatePreviewText(PlanChannels(nil), "MOD", true, true)
 	if !strings.Contains(txt, "the existing category") || !strings.Contains(txt, "<@&MOD>") || strings.Contains(txt, "No mod role") ||
-		!strings.Contains(txt, "#status") || strings.Contains(txt, "Battle pings") {
+		!strings.Contains(txt, "#battles: battle reports, link announcements") || !strings.Contains(txt, "Battle pings") {
 		t.Fatal(txt)
+	}
+	if strings.Contains(CreatePreviewText(PlanChannels(nil), "MOD", true, false), "Battle pings") {
+		t.Fatal("pings")
 	}
 }
 
 // /help For mods names the command and still fits a message.
 func TestHelpModsCreateChannels(t *testing.T) {
 	h := HelpTopic(nil, HelpMods)
-	if !strings.Contains(h, "/setup create_channels:True") || len([]rune(h)) > 1900 {
+	if !strings.Contains(h, "/mod setup create_channels") || len([]rune(h)) > 1900 {
 		t.Fatal(len([]rune(h)), h)
 	}
 }

@@ -167,7 +167,7 @@ func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
 
 func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	target := i.Member.User.ID
-	if id := optUserID(opts, "user"); id != "" {
+	if id := optUserID(opts, "player"); id != "" { // batch 29: was "user"
 		target = id
 	}
 	b.defer_(i, false)
@@ -200,12 +200,16 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		if more {
 			row = append(row, historyButton(target, 1)[0].(discordgo.ActionsRow).Components...)
 		}
-		if w := b.waitingLine(ctx, g.GuildID, target); w != "" {
-			hist += "\n" + w
-		}
 		content = truncRunes(hist, 1990)
 	}
 	b.editReplyCard(i, content, c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
+	if viewer == target { // batch 29 (was /reports): the matches waiting for your score, privately, with Report buttons
+		if mine, links := b.waitingMatches(ctx, g.GuildID, target); len(mine) > 0 {
+			b.followupComps(i, "(Only you can see this.) "+WaitingText(mine, links), ReportButtons(mine))
+		}
+	} else if line := b.h2hLine(ctx, g, viewer, target); line != "" { // batch 29 (was /h2h): your record against them
+		b.followupComps(i, "(Only you can see this.) "+line, nil)
+	}
 	if viewer != target && CanModerate(g, i.Member) {
 		hist, more := b.historyBlock(ctx, target)
 		comps := []discordgo.MessageComponent{}

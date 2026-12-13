@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS rating_tier_optin (
 	discord_id text PRIMARY KEY, on_ boolean NOT NULL, gone boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS tier_roles (guild_id text NOT NULL, name text NOT NULL, role_id text NOT NULL, PRIMARY KEY (guild_id, name));
--- The /error table, editable by mods (errorcodes_db.go); seeded from the Go table, never overwritten by the seed.
+-- The /help error table, editable by mods (errorcodes_db.go); seeded from the Go table, never overwritten by the seed.
 CREATE TABLE IF NOT EXISTS error_codes (
 	from_code int NOT NULL, to_code int NOT NULL,
 	title text NOT NULL, fix text NOT NULL, dns boolean NOT NULL DEFAULT false, src text NOT NULL DEFAULT '',

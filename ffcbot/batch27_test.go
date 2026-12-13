@@ -208,19 +208,18 @@ func TestBatch27Commands(t *testing.T) {
 	if out := sentText(fd.take()); !strings.Contains(out, "Pick two different players.") {
 		t.Fatal(out)
 	}
-	var h2h *discordgo.ApplicationCommand
+	// Batch 29: /h2h is /profile player:@x versus:@y.
+	var prof *discordgo.ApplicationCommand
 	for _, c := range commands {
-		if c.Name == "h2h" {
-			h2h = c
+		if c.Name == "profile" {
+			prof = c
 		}
 	}
-	if len(h2h.Options) != 2 || h2h.Options[0].Name != "player" || !h2h.Options[0].Required || h2h.Options[1].Name != "versus" ||
-		h2h.Options[0].Type != discordgo.ApplicationCommandOptionUser || h2h.Options[1].Type != discordgo.ApplicationCommandOptionUser ||
-		h2h.Options[0].Description != "Player to compare against you" ||
-		h2h.Options[1].Description != "Optional second player: compare player vs this player instead of you" {
-		t.Fatal(h2h.Options)
+	if len(prof.Options) != 2 || prof.Options[0].Name != "player" || prof.Options[1].Name != "versus" ||
+		prof.Options[0].Type != discordgo.ApplicationCommandOptionUser || prof.Options[1].Type != discordgo.ApplicationCommandOptionUser {
+		t.Fatal(prof.Options)
 	}
-	if s := HelpTopic(nil, HelpData); !strings.Contains(s, "`/h2h player:@x` for you vs x · add `versus:@y` for x vs y") {
+	if s := HelpTopic(nil, HelpData); !strings.Contains(s, "`/profile player:@x`: their profile and your record vs them · add `versus:@y` for x vs y") {
 		t.Fatal(s)
 	}
 }

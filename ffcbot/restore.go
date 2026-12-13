@@ -104,7 +104,7 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 			}
 		}
 	}
-	b.WriteString("• Resolve: `/restore resolve ref:R-n profile:<id>`\n• Dismiss: `/restore dismiss ref:R-n`\n• Check: `/restore check ref:R-n profile:<id> player:@user`")
+	b.WriteString("• Resolve: `/mod restore resolve ref:R-n profile:<id>`\n• Dismiss: `/mod restore dismiss ref:R-n`\n• Check: `/mod restore check ref:R-n profile:<id> player:@user`")
 	return truncRunes(b.String(), 1900)
 }
 
@@ -153,7 +153,7 @@ func restoreErrorText(err error, ref int64, pid uint32) string {
 	case "review_closed":
 		return r + " isn't pending any more (already resolved or dismissed)."
 	case "not_a_candidate":
-		return fmt.Sprintf("Profile `%d` isn't one of %s's candidates. `/restore list` lists them.", pid, r)
+		return fmt.Sprintf("Profile `%d` isn't one of %s's candidates. `/mod restore list` lists them.", pid, r)
 	case "candidate_gone":
 		return fmt.Sprintf("Profile `%d` no longer exists on its console (restored elsewhere or deleted). Pick another or dismiss %s.", pid, r)
 	case "candidate_has_played":
@@ -223,7 +223,7 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 	case "resolve":
 		pid := optInt(opts, "profile")
 		if pid <= 0 || pid > 0xFFFFFFFF {
-			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/restore list`.")
+			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/mod restore list`.")
 			return
 		}
 		b.defer_(i, true) // the ownership checks come from the game server
@@ -327,9 +327,9 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s resolved restore review %s onto profile %d (request %d)", mod, refText(ref), pid, res.RequestID)
-		b.modLogAll(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s` in %s: the old friend code was restored (undo: `/restore undo ref:%s`).",
+		b.modLogAll(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s` in %s: the old friend code was restored (undo: `/mod restore undo ref:%s`).",
 			mention(mod), refText(ref), b.serverLabel(g.GuildID), refText(ref)))
-		text = fmt.Sprintf("Resolved %s: profile `%d` now has the friend code %s. The player just connects again. Undo: `/restore undo ref:%s`.",
+		text = fmt.Sprintf("Resolved %s: profile `%d` now has the friend code %s. The player just connects again. Undo: `/mod restore undo ref:%s`.",
 			refText(ref), pid, fmtFC(res.FriendCode), refText(ref))
 	case "undo":
 		if msg := b.claimRestore(ctx, ref, RestoreKindUndo, "undo", mod, g.GuildID); msg != "" {

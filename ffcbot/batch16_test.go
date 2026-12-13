@@ -194,9 +194,9 @@ func TestCommandList(t *testing.T) {
 		}
 		byName[c.Name] = c
 	}
-	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "reports", "tournament",
-		"tierlist", "vivo"} // batch 22, batch 25
-	mods := []string{"match", "mod", "restore", "tournament-admin"}
+	// Batch 29 (owner: "I like all your suggestions, but keep code and tierlist"): 9 player commands, one mod command.
+	players := []string{"link", "code", "profile", "leaderboard", "vivo", "tierlist", "tournament", "help", "settings"}
+	mods := []string{"mod"}
 	for _, n := range players {
 		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {
 			t.Fatalf("player command %s missing or hidden", n)
@@ -207,44 +207,70 @@ func TestCommandList(t *testing.T) {
 			t.Fatalf("mod command %s missing or not hidden", n)
 		}
 	}
-	if c := byName["setup"]; c == nil || c.DefaultMemberPermissions == nil || *c.DefaultMemberPermissions != discordgo.PermissionManageGuild {
-		t.Fatal("setup")
-	}
-	for _, gone := range []string{"void", "history", "transfer", "export", "stats", "unlink-player", "restore-reviews", "restore-review"} {
+	for _, gone := range []string{"void", "history", "transfer", "export", "stats", "unlink-player", "restore-reviews", "restore-review",
+		"unlink", "error", "dns", "h2h", "forget-me", "reports", "match", "restore", "tournament-admin", "setup"} { // batch 29
 		if byName[gone] != nil {
 			t.Fatalf("/%s should be gone", gone)
 		}
 	}
-	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b) { // batch 17b: + the two context menus
+	if len(byName) != len(players)+len(mods)+len(contextMenus17b) { // batch 17b: + the two context menus
 		t.Fatalf("unexpected commands: %d", len(byName))
 	}
-	subs := func(c *discordgo.ApplicationCommand) string {
+	subs := func(os []*discordgo.ApplicationCommandOption) string {
 		var out []string
-		for _, o := range c.Options {
+		for _, o := range os {
 			out = append(out, o.Name)
 		}
 		return strings.Join(out, ",")
 	}
-	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats,error-edit,error-list,tier-set,tier-remove,tier-image",
-		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
-		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,home_server,rating_tier",
-		// batch 17: every /setup option of 17a (panel, leaderboard_live), 17b (lfb_channel, status_channel_name) and
-		// 17c (mod_dashboard), next to the earlier ones; batch 18: create_channels.
-		"setup": "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,mod_role,weekly_scope," +
-			"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,create_channels,lfb_channel,status_channel_name"} {
-		if got := subs(byName[n]); got != want {
+	group := func(name string) []*discordgo.ApplicationCommandOption {
+		for _, o := range byName["mod"].Options {
+			if o.Name == name {
+				if o.Type != discordgo.ApplicationCommandOptionSubCommandGroup {
+					t.Fatal(name, "is not a group")
+				}
+				return o.Options
+			}
+		}
+		t.Fatal("no group", name)
+		return nil
+	}
+	for n, want := range map[string]string{
+		"mod":        "unlink-player,transfer,export,stats,error-edit,error-list,tier-set,tier-remove,tier-image,match,restore,tournament,setup",
+		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
+		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rating_tier"} {
+		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
-	for _, c := range commands { // Discord: at most 25 options per command (and per subcommand)
-		if len(c.Options) > 25 {
-			t.Fatalf("/%s has %d options", c.Name, len(c.Options))
+	for g, want := range map[string]string{"match": "create,set-score,void", "restore": "list,resolve,dismiss,undo,check",
+		"tournament": "create,start,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate"} {
+		if got := subs(group(g)); got != want {
+			t.Fatalf("/mod %s: %s, want %s", g, got, want)
 		}
-		for _, o := range c.Options {
-			if len(o.Options) > 25 {
-				t.Fatalf("/%s %s has %d options", c.Name, o.Name, len(o.Options))
+	}
+	// /mod setup channels: every old /setup option except create_channels (its own subcommand now).
+	if got := subs(group("setup")[0].Options); got != "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,mod_role,weekly_scope,"+
+		"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name" {
+		t.Fatal(got)
+	}
+	var walk func(path string, os []*discordgo.ApplicationCommandOption, depth int)
+	walk = func(path string, os []*discordgo.ApplicationCommandOption, depth int) { // Discord: 25 per level, groups 1 deep
+		if len(os) > 25 {
+			t.Fatalf("%s has %d options", path, len(os))
+		}
+		for _, o := range os {
+			if len(o.Description) > 100 || len(o.Description) == 0 {
+				t.Fatalf("%s %s: description %q", path, o.Name, o.Description)
 			}
+			if o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && depth > 0 {
+				t.Fatalf("%s %s: nested group", path, o.Name)
+			}
+			walk(path+" "+o.Name, o.Options, depth+1)
 		}
+	}
+	for _, c := range commands {
+		walk("/"+c.Name, c.Options, 0)
 	}
 	for _, n := range []string{ViewProfileMenu, ExplainErrorMenu} {
 		if byName[n] == nil {

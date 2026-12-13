@@ -33,12 +33,12 @@ const (
 )
 
 var errorSubcommands17b = []*discordgo.ApplicationCommandOption{
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "error-edit", Description: "Edit the /error text of an error code",
+	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "error-edit", Description: "Edit the /help error text of an error code",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionInteger, Name: "code", Description: "The error code, e.g. 86420", Required: true,
 				MinValue: ptrF(1), MaxValue: 999999},
 		}},
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "error-list", Description: "The /error table and who edited it"},
+	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "error-list", Description: "The /help error table and who edited it"},
 }
 
 // ErrorRow is an error_codes row.
@@ -221,9 +221,9 @@ func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 	}
 	b.forgetErrorCache()
 	log.Printf("mod %s edited error %s", i.Member.User.ID, rangeText(from, to))
-	b.modLogAll(ctx, fmt.Sprintf("📝 %s edited the /error text of %s: **%s**", mention(i.Member.User.ID), rangeText(from, to), escapeName(title)))
+	b.modLogAll(ctx, fmt.Sprintf("📝 %s edited the /help error text of %s: **%s**", mention(i.Member.User.ID), rangeText(from, to), escapeName(title)))
 	cfg := b.cfg()
-	b.replyEphemeral(i, truncRunes("Saved. /error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
+	b.replyEphemeral(i, truncRunes("Saved. /help error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
 }
 
 // ErrorListText: /mod error-list.
@@ -239,5 +239,5 @@ func ErrorListText(rows []ErrorRow) string {
 	if len(lines) == 0 {
 		return "The error table is empty (the built-in one is in use)."
 	}
-	return truncRunes("**/error table** (`/mod error-edit code:<n>` to change one)\n"+strings.Join(lines, "\n"), 1990)
+	return truncRunes("**/help error table** (`/mod error-edit code:<n>` to change one)\n"+strings.Join(lines, "\n"), 1990)
 }

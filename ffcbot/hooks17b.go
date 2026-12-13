@@ -46,11 +46,9 @@ var setupOptions17b = []*discordgo.ApplicationCommandOption{
 }
 
 func init() {
+	setupCommand.Options = append(setupCommand.Options, setupOptions17b...) // batch 29: /mod setup channels
 	for _, c := range commands {
-		switch c.Name {
-		case "setup":
-			c.Options = append(c.Options, setupOptions17b...)
-		case "settings":
+		if c.Name == "settings" {
 			c.Options = append(c.Options, tierSettingOption) // tiers.go
 		}
 	}

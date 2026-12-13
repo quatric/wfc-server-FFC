@@ -1035,6 +1035,52 @@ errorcodes_db.go, features.go, help_card.go, data_policy.go, bot.go. No emoji an
   and turning, the help card; /h2h self and same-player replies, options; retention text), batch27_db_test.go (the
   error_codes update: idempotent, edited rows untouched, /error through the bot), updated batch 14/17c/20 tests.
 
+## Batch 29: three channels, nine player commands, one mod command (owner, 2026-12-13)
+Owner: "I like all your suggestions, but keep code and tierlist". Code: zmod_groups.go, consolidate.go,
+setup_channels.go, panel.go, status.go, sticky.go, bot.go, profile_card.go, features.go, help_card.go, guilds.go.
+Owner rules hold: no DMs, no IPs or locations, self-hosted, no privileged intents; pings only in the home server and
+opt-in roles; no emoji in the new or changed texts; "Select" for buttons.
+- **Channels: 9 → 3** (`/mod setup create_channels`, every server alike, in the "FFC BOT" category):
+  - **#start-here** (public, read-only): the Get-started panel, the channel's one sticky message. It now shows the
+    live line "N online · M battling" (edited when it changes; the separate status embed is optional and not
+    created) and a **Leaderboard** button (the leaderboard, privately). The live leaderboard is optional and not
+    created; the status channel-name rename stays an optional setting.
+  - **#battles** (public, read-only): battle_channel, links_channel (link announcements), leaderboard_channel (weekly
+    leaderboard, highlights, season recap), tournament_channel (brackets, private set threads), lfb_channel (the
+    board, the sticky message, and its ping line). The bot gets the thread bits here, and Mention All Roles where the
+    board pings.
+  - **#mod** (mods only): modqueue_channel (disputes), log_channel, mod_dashboard, now the sticky message of #mod
+    (sticky.go: a dispute or mod-log post moves it to the bottom like the board).
+  - Each setting may still point anywhere (`/mod setup channels`); several sticky messages in one channel all move.
+- **Migration**: `/mod setup consolidate` (Manage Server) previews "links, status, leaderboard → #start-here;
+  battle-reports, looking-for-battle, tournaments → #battles; mod-queue, mod-log, mod-dashboard → #mod" with Move /
+  Cancel (15 minutes, the asking admin only). Move reuses #start-here, #battles and #mod in the FFC BOT category or
+  creates them (same permissions as create_channels), points every setting at them, posts the panel, the board and
+  the dashboard there (old copies removed), turns off the status embed and the live leaderboard (their messages
+  removed), writes one mod-log line, and lists the old channels the admin can delete. The bot never deletes a channel.
+- **Player commands: 15 → 9**: /link, /code, /profile, /leaderboard, /vivo, /tierlist, /tournament, /help, /settings.
+  - /profile `player:@x`: their profile, plus your record against them privately; `versus:@y`: x vs y (the batch 27
+    wording; the same player twice: "Pick two different players."). Your own /profile adds, privately, the matches
+    waiting for your score with **Report #n** buttons (was /reports).
+  - /help `error:<code>`: the /error answer (public, no pings, its own cooldown). The "Connection help" topic is the
+    batch 27 /dns content with the system select (one home; old "DNS and Wi-Fi" buttons open it). The "Explain FFC
+    error" context menu stays.
+  - /settings `unlink:<friend code>` (autocomplete) and `forget_me:True`, each on its own, with their confirm steps.
+- **Mod commands: 5 → 1**: /mod with groups `match` (was /match), `restore` (was /restore), `tournament` (was
+  /tournament-admin), `setup` (was /setup: `channels`, `create_channels`, `consolidate`) next to the existing
+  subcommands (13 entries; at most 25 options at every level). Default permission Manage Messages; setup still
+  needs Manage Server (CanSetup). A group interaction is rewritten to the old command's shape first, so handlers,
+  cooldowns and autocomplete are unchanged.
+- Removed commands disappear through the bulk overwrite. Every text naming them now names the new place (panel,
+  help, rules post, error texts, data policy, tournament and restore texts, the mod log).
+- **Database**: no schema change; consolidate rewrites guild_settings and the meta keys it already used.
+- Tests: batch29_test.go (group unwrapping and routing with the mod and Manage Server gates, autocomplete through a
+  group; /help error and its cooldown, /help connection, /settings forget_me and unlink, /profile versus; the panel's
+  status line, Leaderboard button, refresh on change and no emoji; the layout mapping and one sticky per channel; the
+  consolidate preview), batch29_db_test.go (consolidate end to end: settings, metas, old copies removed, old channels
+  listed, none deleted, no pings, idempotent second run; the dashboard sticky in #mod), TestCommandList (9 + 1 and
+  every group), the batch 18 create_channels tests for the three channels.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

@@ -99,11 +99,10 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "ign", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
-	{Name: "unlink", Description: "Unlink one of your profiles", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)", Autocomplete: true}, // batch 17c: pickers.go
-	}},
-	{Name: "profile", Description: "Rating, record, playtime, level and your last matches", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Someone else (default: you)"},
+	// Batch 29: /profile absorbs /h2h (player, versus) and /reports (your waiting matches with Report buttons).
+	{Name: "profile", Description: "Rating, record, level and your last matches; head-to-head with player", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their profile and your record against them"},
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "versus", Description: "Optional second player: player vs this player instead of you"},
 	}},
 	{Name: "leaderboard", Description: "The rating leaderboard", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
@@ -111,43 +110,36 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
 	}},
 	helpCommand,
-	errorCommand, dnsCommand, // batch 14: errorcodes.go, dns.go
-	{Name: "h2h", Description: "Head-to-head record against another player", Options: []*discordgo.ApplicationCommandOption{
-		// Batch 27 (owner: "the 2nd it's not clear how to add"): player / versus, was user / vs.
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "Player to compare against you", Required: true},
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "versus", Description: "Optional second player: compare player vs this player instead of you"},
-	}},
-	{Name: "settings", Description: "Your FFC BOT settings", Options: []*discordgo.ApplicationCommandOption{
+	{Name: "settings", Description: "Your FFC BOT settings; unlink a game or delete your data", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Leave you off leaderboards (your rating is kept)"},
+		// Batch 29: /unlink and /forget-me folded in (their confirm steps unchanged).
+		{Type: discordgo.ApplicationCommandOptionString, Name: "unlink", Description: "Unlink one of your games (pick its friend code)", Autocomplete: true},
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "forget_me", Description: "Delete your FFC BOT data and unlink your games (asks first)"},
 	}},
-	{Name: "forget-me", Description: "Delete your FFC BOT data and unlink your profiles"},
-	reportsCommand, // batch 16: reports.go
 	tournamentCommand,
-	// Mods.
-	matchCommand,
+	// Mods: one command (batch 29): /mod with the groups match, restore, tournament and setup (commands29.go).
 	modCommand,
-	restoreCommand, // restore.go
-	tournamentAdminCommand,
-	{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
-		Options: []*discordgo.ApplicationCommandOption{
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where the public ✅ link messages go", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-			{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
-			{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
-				Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
-			{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log (every mod action)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-			{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
-			statusChannelOption, // batch 14: status.go
-			panelOption,         // batch 17a: panel.go
-			liveBoardOption,     // batch 17a: livelb.go
-			modDashboardOption,  // batch 17c: mod_dashboard.go
-			{Type: discordgo.ApplicationCommandOptionBoolean, Name: "create_channels", // batch 18: setup_channels.go
-				Description: "Create every missing FFC BOT channel with the right privacy (shows a preview first)"},
-		}},
 }
+
+// setupCommand: the old /setup's options; since batch 29 they are /mod setup channels (commands29.go builds the
+// group). Kept as a command value so the batches that add options (hooks17b.go) still append here.
+var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
+	Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where the public ✅ link messages go", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
+			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log (every mod action)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
+		statusChannelOption, // batch 14: status.go
+		panelOption,         // batch 17a: panel.go
+		liveBoardOption,     // batch 17a: livelb.go
+		modDashboardOption,  // batch 17c: mod_dashboard.go
+	}}
 
 // modCommand: mod tools that were separate commands before batch 16 (batch 21: mods of any approved server).
 var modCommand = &discordgo.ApplicationCommand{
@@ -301,6 +293,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			log.Printf("panic in interaction: %v", r)
 		}
 	}()
+	unwrapInteraction(i)  // batch 29: /mod <group> ... reads as the old command (zmod_groups.go)
 	if b.route17b(i, g) { // batch 17b: hooks17b.go
 		return
 	}
@@ -320,11 +313,23 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdCode(i, d.Options)
 		case "unlink":
 			b.cmdUnlink(i, d.Options)
-		case "profile":
-			b.cmdProfile(i, g, d.Options)
+		case "profile": // batch 29: with versus, the head-to-head (was /h2h)
+			if optUserID(d.Options, "versus") != "" {
+				b.cmdH2H(i, g, d.Options)
+			} else {
+				b.cmdProfile(i, g, d.Options)
+			}
 		case "leaderboard":
 			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")))
 		case "help":
+			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error (public, its own cooldown)
+				if wait := b.cool.Allow(i.Member.User.ID, "error", b.now()); wait > 0 {
+					b.replyEphemeral(i, CooldownText("help error", wait))
+					return
+				}
+				b.cmdError(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "code", Type: discordgo.ApplicationCommandOptionString, Value: code}})
+				return
+			}
 			b.cmdHelp(i, g, optString(d.Options, "topic"))
 		case "error":
 			b.cmdError(i, d.Options)
@@ -332,8 +337,21 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdDNS(i)
 		case "h2h":
 			b.cmdH2H(i, g, d.Options)
-		case "settings":
-			b.cmdSettings(i, d.Options)
+		case "settings": // batch 29: unlink (was /unlink) and forget_me (was /forget-me), each on its own
+			unlink, forget := optString(d.Options, "unlink"), false
+			if v, ok := optBool(d.Options, "forget_me"); ok {
+				forget = v
+			}
+			switch {
+			case (unlink != "" || forget) && len(d.Options) > 1:
+				b.replyEphemeral(i, "Use `unlink` or `forget_me` on its own.")
+			case unlink != "":
+				b.cmdUnlink(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "friend_code", Type: discordgo.ApplicationCommandOptionString, Value: unlink}})
+			case forget:
+				b.cmdForgetMe(i)
+			default:
+				b.cmdSettings(i, d.Options)
+			}
 		case "forget-me":
 			b.cmdForgetMe(i)
 		case "reports":
@@ -382,6 +400,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onRestoreConfirm(i, g, id)
 		case strings.HasPrefix(id, uxPrefix): // batch 17a: ux.go
 			b.onUXComponent(i, g, id)
+		case strings.HasPrefix(id, consolidatePrefix): // batch 29: consolidate.go
+			b.onConsolidateButton(i, g, id)
 		case strings.HasPrefix(id, createChannelsPrefix): // batch 18: setup_channels.go
 			b.onCreateChannelsButton(i, g, id)
 		case strings.HasPrefix(id, b17Prefix):

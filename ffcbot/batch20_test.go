@@ -39,7 +39,7 @@ func TestBatch20ShortHelp(t *testing.T) {
 	check("index", HelpIndex(false), 8, 600)
 	check("index (mods)", HelpIndex(true), 8, 600)
 	check("dns", DNSText("66.42.113.101"), 8, 600)
-	check("panel", PanelMessage().Embeds[0].Description, 5, 300)
+	check("panel", PanelMessage("12 online · 3 battling").Embeds[0].Description, 5, 300)
 	rb, _, _ := ReadBack("123456789012")
 	check("read-back", rb, 5, 300)
 	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
@@ -58,8 +58,8 @@ func TestBatch20OneHome(t *testing.T) {
 		"36 XP":                 HelpLevels,
 		"never** change":        HelpTournaments,
 		"I want to battle":      HelpFinding,
-		"/error code:<number>":  HelpConnection,
-		"Auto-obtain DNS":       HelpDNS, // batch 27: the steps themselves live in /dns (dns.go)
+		"/help error:<code>":    HelpConnection,
+		"Auto-obtain DNS":       HelpConnection, // batch 29: /dns folded into the connection topic
 		"never DMs":             HelpData,
 		"(it never sends any)":  HelpPolicy,
 		"/settings home_server": HelpBattles,  // batch 21
@@ -161,7 +161,7 @@ func TestBatch20Expiry(t *testing.T) {
 
 // Owner: "Maybe do tap or press? Or maybe a different neutral word": buttons and menus say "Select".
 func TestBatch20Select(t *testing.T) {
-	texts := []string{HelpIndex(true), PanelMessage().Embeds[0].Description}
+	texts := []string{HelpIndex(true), PanelMessage("12 online · 3 battling").Embeds[0].Description}
 	for _, tp := range helpTopics {
 		texts = append(texts, HelpTopic(&GuildConfig{Main: true}, tp.Value))
 	}

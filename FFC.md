@@ -407,6 +407,9 @@ real DS by this batch).
   Bot batch 25 (`/vivo`: one vivosaur's stat card with its tier, skills and more; /tierlist is the image only) is
   bot-only: no server or bot API change; bot database: meta key `vivo_emojis` only; see ffcbot/README.md "Batch 25".
   Stats from the game data (FFC decomp project).
+  Bot batch 29 (three channels #start-here, #battles, #mod with `/mod setup consolidate`; nine player commands and one
+  /mod command with groups) is bot-only: no server or bot API change, no bot database migration; see ffcbot/README.md
+  "Batch 29".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

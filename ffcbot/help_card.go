@@ -22,7 +22,7 @@ const (
 
 // helpTopics: the select's entries, in order (the mods one last, for mods only). /help's choices are the same list.
 var helpTopics = []struct{ Value, Label, Desc string }{
-	{HelpLinking, "Linking your game", "/link, /code, /unlink"},
+	{HelpLinking, "Linking your game", "/link, /code, /settings unlink"},
 	{HelpBattles, "Battles and reports", "Which battles count, Report score"},
 	{HelpDeadlines, "Report deadlines", "24 h, wrong scores"},
 	{HelpRating, "Rating", "Elo, daily limits, leaderboard"},
@@ -30,8 +30,7 @@ var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpFinding, "Finding a battle", "The board, battle pings, rematch"},
 	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"}, // batch 22; batch 25: /vivo
 	{HelpTournaments, "Tournaments", "Join, play your sets"},
-	{HelpConnection, "Connection help", "Error codes, restore"},
-	{HelpDNS, "DNS and Wi-Fi", "Steps for DS, DSi, 3DS, melonDS"},
+	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"}, // batch 29: with the DNS topic
 	{HelpData, "Your data", "Profile, settings, delete"},
 	{HelpPolicy, "What the bot keeps", "And for how long"},
 	{HelpMods, "For mods", "Mod tools"},
@@ -48,8 +47,7 @@ var helpRelated = map[string][]string{
 	HelpFinding:     {HelpBattles, HelpTierList},
 	HelpTierList:    {HelpFinding},
 	HelpTournaments: {HelpBattles},
-	HelpConnection:  {HelpDNS},
-	HelpDNS:         {HelpConnection},
+	HelpConnection:  {HelpLinking},
 	HelpData:        {HelpPolicy},
 	HelpPolicy:      {HelpData},
 }
@@ -104,8 +102,9 @@ func topicEmbed(text string) *discordgo.MessageEmbed {
 
 // helpText: a topic's text; HelpDNS needs the configured DNS value.
 func (b *Bot) helpText(g *GuildConfig, topic string) string {
-	if topic == HelpDNS {
-		return "**DNS and Wi-Fi**\n" + DNSText(b.cfg().DNSIP)
+	if topic == HelpConnection || topic == HelpDNS { // batch 29: one topic; the configured DNS
+		return "**Connection help**\n" + DNSText(b.cfg().DNSIP) + "\n" +
+			"Error code? `/help error:<code>` (or a message's Apps menu > **Explain FFC error**)."
 	}
 	return HelpTopic(g, topic)
 }
@@ -121,8 +120,11 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 			topic = ""
 		}
 	}
+	if topic == HelpDNS { // old "DNS and Wi-Fi" buttons: the connection topic (batch 29)
+		topic = HelpConnection
+	}
 	comps := HelpSelect(mods, topic)
-	if topic == HelpDNS { // batch 27: the same system select as /dns (one home)
+	if topic == HelpConnection { // batch 27/29: the system select (one home)
 		comps = append([]discordgo.MessageComponent{DNSSelect("")}, comps...)
 	}
 	return &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{topicEmbed(text)}, Content: "", Components: comps}

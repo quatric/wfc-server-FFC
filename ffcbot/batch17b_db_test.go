@@ -655,7 +655,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 		"steps": "Both of you restart the game. See {restore_url} if 60000."}))
 	calls := rd.take()
 	logs := modLogPosts(calls)
-	if len(logs) != 1 || !strings.Contains(logs[0], `\u003c@`+testMod+`\u003e edited the /error text of 86420`) {
+	if len(logs) != 1 || !strings.Contains(logs[0], `\u003c@`+testMod+`\u003e edited the /help error text of 86420`) {
 		t.Fatal(sentText(calls))
 	}
 	if !strings.Contains(sentText(calls), "Opponent unreachable") {

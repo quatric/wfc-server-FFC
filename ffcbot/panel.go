@@ -25,23 +25,60 @@ const (
 var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "panel",
 	Description: "Post the \"Get started\" panel here", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
-// PanelMessage: the panel post (an embed, buttons, no pings).
-func PanelMessage() *discordgo.MessageSend {
+// PanelMessage: the panel post (an embed, buttons, no pings). Batch 29 (owner: "I like all your suggestions"): the
+// panel lives in #start-here and carries the live status line ("N online · M battling", the separate status embed is
+// optional now) and a Leaderboard button; no emoji. statusLine "" = not known yet (left out).
+func PanelMessage(statusLine string) *discordgo.MessageSend {
+	desc := "1. Select **Link my game** and type your friend code\n" +
+		"2. Go online from the game's Wi-Fi menu\n" +
+		"3. Battle a linked friend, then report who won"
+	if statusLine != "" {
+		desc = "**" + statusLine + "**\n" + desc
+	}
 	return &discordgo.MessageSend{
 		Embeds: []*discordgo.MessageEmbed{{
-			Title: "👋 New here? Get started",
-			Description: "1. Select **Link my game** and type your friend code\n" +
-				"2. Go online from the game's Wi-Fi menu\n" +
-				"3. Battle a linked friend, then report who won",
-			Footer: &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
+			Title:       "New here? Get started",
+			Description: desc,
+			Footer:      &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
 		}},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link", Emoji: &discordgo.ComponentEmoji{Name: "🔗"}},
+			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link"},
 			discordgo.Button{Label: "My friend code", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:code"},
 			discordgo.Button{Label: "Connection help", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:conn"},
 			discordgo.Button{Label: "How it works", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:how"},
+			discordgo.Button{Label: "Leaderboard", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:lb"},
 		}}},
 		AllowedMentions: noMentions(),
+	}
+}
+
+// panelStatusLine: the status line the panel shows now ("" before the first status round).
+func (b *Bot) panelStatusLine() string {
+	b.status.mu.Lock()
+	defer b.status.mu.Unlock()
+	return b.status.panelLine
+}
+
+// refreshPanels: every server's panel edited in place to the new status line (batch 29; statusTick calls it only
+// when the line changed). A panel that is gone is re-posted by checkPanel.
+func (b *Bot) refreshPanels(ctx context.Context, line string) {
+	store := b.uxKV()
+	if store == nil {
+		return
+	}
+	b.ux.postMu.Lock()
+	defer b.ux.postMu.Unlock()
+	m := PanelMessage(line)
+	for _, g := range b.guildList() {
+		ch, _ := store.Meta(ctx, metaPanelChannel+g.GuildID)
+		id, _ := store.Meta(ctx, metaPanelMsg+g.GuildID)
+		if ch == "" || id == "" {
+			continue
+		}
+		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: id, Channel: ch, Embeds: &m.Embeds, Components: &m.Components,
+			AllowedMentions: noMentions()}); err != nil {
+			log.Printf("panel status in %s: %v", g.GuildID, err)
+		}
 	}
 }
 
@@ -72,6 +109,17 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 		if err := b.respondPrivate(i, b.helpCard(g, i.Member, "")); err != nil {
 			log.Printf("panel help: %v", err)
 		}
+	case "lb": // batch 29: the leaderboard, privately (the leaderboard channel is gone from the default layout)
+		b.deferPrivate(i)
+		ctx, cancel := b.ctx()
+		defer cancel()
+		text, comps, err := b.boardMessage(ctx, g.GuildID, BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: i.Member.User.ID},
+			i.Member.User.ID, false)
+		if err != nil {
+			b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
+			return
+		}
+		b.editReplyComps(i, text, comps)
 	}
 }
 
@@ -105,7 +153,7 @@ func (b *Bot) setupPanel(g *GuildConfig, ch string) string {
 
 // postPanel posts the panel in ch and stores its id. Returns a problem text, "" when it was posted.
 func (b *Bot) postPanel(ctx context.Context, guildID, ch string) string {
-	msg, err := b.s.ChannelMessageSendComplex(ch, PanelMessage())
+	msg, err := b.s.ChannelMessageSendComplex(ch, PanelMessage(b.panelStatusLine()))
 	if err != nil {
 		log.Printf("panel post in %s: %v", guildID, err)
 		return "Couldn't post the panel in <#" + ch + "> (can I send messages there?)."

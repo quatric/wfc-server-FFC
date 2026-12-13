@@ -73,7 +73,7 @@ func (b *Bot) onContextMenu(i *discordgo.InteractionCreate, g *GuildConfig) bool
 		b.defer_(i, true)
 		b.preDefer(i)
 		b.cmdProfile(i, g, []*discordgo.ApplicationCommandInteractionDataOption{
-			{Name: "user", Type: discordgo.ApplicationCommandOptionUser, Value: d.TargetID}})
+			{Name: "player", Type: discordgo.ApplicationCommandOptionUser, Value: d.TargetID}})
 		return true
 	case ExplainErrorMenu:
 		content := ""

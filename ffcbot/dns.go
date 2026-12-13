@@ -119,7 +119,7 @@ func DNSSection(section, dns, restoreURL, owner string) string {
 			"23502: Usually DNS too. Recheck it first.",
 			"Starts with 5: Wi-Fi/router problem.",
 			"Other codes starting with 23: Verify you have read the directions carefully, then message " + owner + " directly",
-			"Any code: `/error code:<number>`"}
+			"Any code: `/help error:<code>`"}
 	default:
 		return ""
 	}
@@ -147,7 +147,7 @@ func (b *Bot) onDNSSelect(i *discordgo.InteractionCreate) {
 	cfg := b.cfg()
 	text := DNSSection(section, DNSPadded(cfg.DNSIP), cfg.Restore(), cfg.OwnerContact())
 	if text == "" {
-		b.replyEphemeral(i, "Pick a system from the list under `/dns`.")
+		b.replyEphemeral(i, "Pick a system from the list under `/help` > **Connection help**.")
 		return
 	}
 	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Embeds: []*discordgo.MessageEmbed{},

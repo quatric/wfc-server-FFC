@@ -154,8 +154,8 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	for _, c := range commands {
 		found[c.Name] = true
 	}
-	if !found["error"] || !found["dns"] {
-		t.Fatal("commands not registered")
+	if found["error"] || found["dns"] || !found["help"] || helpCommand.Options[1].Name != "error" { // batch 29: /help error, /help connection
+		t.Fatal("commands")
 	}
 }
 
