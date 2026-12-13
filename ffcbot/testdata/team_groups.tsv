@@ -1,0 +1,211 @@
+row	name	teams_raw	groups	group_names	team_skill	team_skill_power
+1	T-Rex	33	1,6	Fire team; "Violent" team	Tyrant's Breath	65
+2	Daspleto	68	3,7	Earth team; Group 7	Terror Storm	62
+3	Gorgo	129	1,8	Fire team; Group 8	Terror Breath	0
+4	Tarbo	66	2,7	Air team; Group 7	Cyclonic Breath	60
+5	Alio	8388616	4,24	Water team; Poison team	Toxic Bazooka	0
+6	Siamo	33554593	1,6,8,26	Fire team; "Violent" team; Group 8; Group 26	Wild Scent	58
+7	Alectro	75497480	4,24,27	Water team; Poison team; Group 27	Aqua Cannon	62
+8	Guan	1	1	Fire team	Scorch Breath	58
+9	Shanshan	66	2,7	Air team; Group 7	Confusion Cyclone	60
+10	Allo	272	5,9	Neutral team; Group 9	Void Blast	65
+11	Metria	33554946	2,10,26	Air team; Group 10; Group 26	Cyclonic Breath	60
+12	Megalo	67109136	5,9,27	Neutral team; Group 9; Group 27	Null Storm	0
+13	Venator	167773188	3,11,26,28	Earth team; Group 11; Group 26; Group 28	Sand Storm	62
+14	S-Raptor	150995457	1,10,25,28	Fire team; Group 10; "Rotate" team; Group 28	Scorch Breath	58
+15	Giganto	16777729	1,10,25	Fire team; Group 10; "Rotate" team	Scorch Breath	58
+16	Cryo	276824584	4,10,24,29	Water team; Group 10; Poison team; Group 29	Frozen Pulse	0
+17	Carchar	16778244	3,11,25	Earth team; Group 11; "Rotate" team	Earthen Blast	62
+18	Acro	1028	3,11	Earth team; Group 11	Sand Storm	62
+19	F-Raptor	32768	16	Japanese team	Lantern Blight	100
+20	Spinax	268435970	2,10,29	Air team; Group 10; Group 29	Cyclonic Breath	60
+21	Neo	67109136	5,9,27	Neutral team; Group 9; Group 27	Raging Storm	0
+22	Compso	268730340	3,6,7,8,9,10,11,12,13,14,15,19,29	Earth team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 19; Group 29	Terra Pulse	30
+23	Sopteryx	134381537	1,6,7,8,9,10,11,12,13,14,15,18,28	Fire team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 18; Group 28	Heat Pulse	28
+24	Delta	67600360	4,6,7,8,9,10,11,12,13,14,15,17,18,19,27	Water team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Group 27	Delta Cannon	62
+25	Tro	33556496	5,12,26	Neutral team; Group 12; Group 26	Tro Storm	65
+26	Nychus	8390657	1,12,24	Fire team; Group 12; Poison team	Venom Breath	58
+27	M-Raptor	1115686914	2,12,24,26,31	Air team; Group 12; Poison team; Group 26; Feathered team	Halitosis	0
+28	U-Raptor	1082132481	1,12,24,31	Fire team; Group 12; Poison team; Feathered team	Poison Pant	58
+29	V-Raptor	8390658	2,12,24	Air team; Group 12; Poison team	Toxic Cyclone	60
+30	Breme	8390657	1,12,24	Fire team; Group 12; Poison team	Venom Breath	58
+31	Aopteryx	16	5	Neutral team	Elder Wrath	46
+32	Coelo	335642594	2,6,7,8,9,10,11,12,13,14,15,17,27,29	Air team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 27; Group 29	Typhoon	28
+33	Dilopho	336035816	4,6,7,8,9,10,11,12,13,14,15,17,18,19,27,29	Water team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Group 27; Group 29	Water Arrow	0
+34	Spino	8392712	4,13,24	Water team; Group 13; Poison team	Aqua Cannon	62
+35	Angato	8392712	4,13,24	Water team; Group 13; Poison team	Poison Cannon	62
+36	Sucho	8392712	4,13,24	Water team; Group 13; Poison team	Aqua Breath	0
+37	Onyx	8392712	4,13,24	Water team; Group 13; Poison team	Poison Cannon	62
+38	Cerato	0			None	None
+39	Carno	0			None	None
+40	Orno	1208451056	5,6,7,8,9,10,11,12,13,14,15,17,18,19,28,31	Neutral team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Group 28; Feathered team	Spinning Rampage	0
+41	Cheirus	1073840098	2,6,7,8,9,10,11,12,13,14,15,17,31	Air team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Feathered team	Unholy Rampage	0
+42	O-Raptor	1074233328	5,6,7,8,9,10,11,12,13,14,15,17,18,19,31	Neutral team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Feathered team	O-Sonic	1
+43	Zino	425953	1,6,7,8,9,10,11,12,13,14,15,18,19	Fire team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 18; Group 19	Frenzy of Destruction	35
+44	Brachio	16785424	5,14,25	Neutral team; Group 14; "Rotate" team	Voidquake	92
+45	Salto	33562628	3,14,26	Earth team; Group 14; Group 26	Aftershock	51
+46	Shuno	8193	1,14	Fire team; Group 14	Flamequake	51
+47	Perso	8196	3,14	Earth team; Group 14	Culture Shock	95
+48	Seismo	8196	3,14	Earth team; Group 14	Continental Drift	95
+49	Apato	419438608	5,14,25,28,29	Neutral team; Group 14; "Rotate" team; Group 28; Group 29	Voidquake	92
+50	Amargo	67117057	1,14,27	Fire team; Group 14; Group 27	Fire Cannon	53
+51	Stego	16386	2,15	Air team; Group 15	Wind Storm	40
+52	Yango	134234113	1,15,28	Fire team; Group 15; Group 28	Fire Storm	35
+53	Jiango	75513864	4,15,24,27	Water team; Group 15; Poison team; Group 27	Torrent Wave	40
+54	Kentro	33570818	2,15,26	Air team; Group 15; Group 26	Fog of War	0
+55	Lexo	142622724	3,15,24,28	Earth team; Group 15; Poison team; Group 28	Poison Storm	40
+56	Nodo	33579010	2,14,15,26	Air team; Group 14; Group 15; Group 26	Panic Typhoon	0
+57	Ankylo	75522056	4,14,15,24,27	Water team; Group 14; Group 15; Poison team; Group 27	Aqua Cannon	62
+58	Saichan	24577	1,14,15	Fire team; Group 14; Group 15	Fire Cannon	53
+59	Goyle	302014466	2,14,15,26,29	Air team; Group 14; Group 15; Group 26; Group 29	Wind Cannon	46
+60	Pelto	134242308	3,14,15,28	Earth team; Group 14; Group 15; Group 28	Earth Cannon	55
+61	Hypsi	33579010	2,14,15,26	Air team; Group 14; Group 15; Group 26	Nightmare Call	25
+62	Nasaur	75522056	4,14,15,24,27	Water team; Group 14; Group 15; Poison team; Group 27	Toxic Dream	25
+63	Igua	268460034	2,14,15,29	Air team; Group 14; Group 15; Group 29	Spirit Calling	58
+64	Ourano	33579012	3,14,15,26	Earth team; Group 14; Group 15; Group 26	Spirit Calling	58
+65	Lambeo	134242305	1,14,15,28	Fire team; Group 14; Group 15; Group 28	Healing Hand	0
+66	Maia	67133441	1,14,15,27	Fire team; Group 14; Group 15; Group 27	Song of Life	0
+67	Anato	134242308	3,14,15,28	Earth team; Group 14; Group 15; Group 28	Chaos Song	65
+68	Paraloph	268460034	2,14,15,29	Air team; Group 14; Group 15; Group 29	Spirit Calling	58
+69	Pachy	268460036	3,14,15,29	Earth team; Group 14; Group 15; Group 29	Iron Barrage	0
+70	Stygi	67133441	1,14,15,27	Fire team; Group 14; Group 15; Group 27	Fiendish Barrage	0
+71	Goyo	33579010	2,14,15,26	Air team; Group 14; Group 15; Group 26	Rock Bombing	0
+72	Proto	503332872	4,15,26,27,28,29	Water team; Group 15; Group 26; Group 27; Group 28; Group 29	Jagged Thunder	26
+73	Tricera	520110088	4,15,25,26,27,28,29	Water team; Group 15; "Rotate" team; Group 26; Group 27; Group 28; Group 29	Tri-Torpedo	40
+74	Styraco	268451842	2,15,29	Air team; Group 15; Group 29	Styraco Bomb	40
+75	Einio	16793601	1,15,25	Fire team; Group 15; "Rotate" team	Einio Tornado	40
+76	Centro	67125252	3,15,27	Earth team; Group 15; Group 27	Centro Bomb	0
+77	Penta	134234128	5,15,28	Neutral team; Group 15; Group 28	Penta Bomb	0
+78	Pachrino	50348036	3,15,25,26	Earth team; Group 15; "Rotate" team; Group 26	Pachrino Tornado	40
+79	Mihu	32768	16	Japanese team	Mountainbolt	100
+80	Ptera	285434082	2,6,7,8,14,15,17,18,25,29	Air team; "Violent" team; Group 7; Group 8; Group 14; Group 15; Group 17; Group 18; "Rotate" team; Group 29	Cyclone Wing	0
+81	Coatlus	16869122	2,9,10,11,14,15,17,25	Air team; Group 9; Group 10; Group 11; Group 14; Group 15; Group 17; "Rotate" team	Storm Wing	0
+82	Jara	360432	5,6,7,8,9,10,11,12,13,14,15,17,19	Neutral team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 19	Rubble Rain	0
+83	Dimorph	268859681	1,6,9,12,13,14,15,18,19,29	Fire team; "Violent" team; Group 9; Group 12; Group 13; Group 14; Group 15; Group 18; Group 19; Group 29	Flame Bazooka	53
+84	Guera	84114000	5,7,10,12,13,14,15,17,18,25,27	Neutral team; Group 7; Group 10; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; "Rotate" team; Group 27	Snooze Fest	0
+85	Krona	1053832	4,8,11,13,21	Water team; Group 8; Group 11; Group 13; Group 21	Waterspout	88
+86	Futabi	32768	16	Japanese team	Tidal Assault	100
+87	Elasmo	7304	4,8,11,12,13	Water team; Group 8; Group 11; Group 12; Group 13	Elasmo Wave	62
+88	Plesio	75505640	4,6,7,8,9,10,11,12,13,24,27	Water team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Poison team; Group 27	Glacial Rage	0
+89	Shoni	269484040	4,21,29	Water team; Group 21; Group 29	Ocean Pulse	62
+90	Arsith	50880516	3,14,15,20,25,26	Earth team; Group 14; Group 15; Cenozoic team; "Rotate" team; Group 26	Ruin Beam	0
+91	Brontoth	92823560	4,14,15,20,24,25,27	Water team; Group 14; Group 15; Cenozoic team; Poison team; "Rotate" team; Group 27	Ruin Beam	0
+92	Elasmoth	285761538	2,14,15,20,25,29	Air team; Group 14; Group 15; Cenozoic team; "Rotate" team; Group 29	Ruin Beam	0
+93	Hoplo	34103298	2,14,15,20,26	Air team; Group 14; Group 15; Cenozoic team; Group 26	Wild Crush	0
+94	Andrarch	134766593	1,14,15,20,28	Fire team; Group 14; Group 15; Cenozoic team; Group 28	Wild Fire	0
+95	Paki	268984328	4,14,15,20,29	Water team; Group 14; Group 15; Cenozoic team; Group 29	Icy Exhalation	0
+96	Smilo	134766593	1,14,15,20,28	Fire team; Group 14; Group 15; Cenozoic team; Group 28	Rattling Sabers	0
+97	Mammoth	548872	4,14,15,20	Water team; Group 14; Group 15; Cenozoic team	Glacial Barrage	0
+98	Tryma	1074290692	3,14,15,20,31	Earth team; Group 14; Group 15; Cenozoic team; Feathered team	Boulder Spray	30
+99	Megath	548866	2,14,15,20	Air team; Group 14; Group 15; Cenozoic team	Power Dive	30
+100	Chelon	1599496	4,12,14,15,20,21	Water team; Group 12; Group 14; Group 15; Cenozoic team; Group 21	Ancient Waters	30
+101	Mapo	131080	4,18	Water team; Group 18	Aqua Cannon	62
+102	Aeros	67108866	2,27	Air team; Group 27	Cyclonic Breath	60
+103	Berto	1	1	Fire team	Scorch Breath	58
+104	Raja	16777220	3,25	Earth team; "Rotate" team	Raja Vice	55
+105	Krypto	16	5	Neutral team	Horror Storm	65
+106	Archaeo	335609928	4,7,17,27,29	Water team; Group 7; Group 17; Group 27; Group 29	Torpor Arrows	46
+107	Epidex	1384186082	2,6,7,8,17,24,26,29,31	Air team; "Violent" team; Group 7; Group 8; Group 17; Poison team; Group 26; Group 29; Feathered team	Toxic Cannon	60
+108	Lagia	1283851009	1,9,10,18,19,24,27,28,31	Fire team; Group 9; Group 10; Group 18; Group 19; Poison team; Group 27; Group 28; Feathered team	Venom Shot	58
+109	Titanis	1493828336	5,6,7,8,10,18,20,25,28,29,31	Neutral team; "Violent" team; Group 7; Group 8; Group 10; Group 18; Cenozoic team; "Rotate" team; Group 28; Group 29; Feathered team	Frenzy Comet	0
+110	E-Raptor	335872752	5,6,7,8,10,17,19,27,29	Neutral team; "Violent" team; Group 7; Group 8; Group 10; Group 17; Group 19; Group 27; Group 29	E-Cutter	37
+111	Camara	301998306	2,6,7,8,14,26,29	Air team; "Violent" team; Group 7; Group 8; Group 14; Group 26; Group 29	Camara Crash	83
+112	Toba	134225928	4,14,28	Water team; Group 14; Group 28	Pearl Smash	85
+113	Argento	73732	3,14,17	Earth team; Group 14; Group 17	Meteor Attack	95
+114	Nigo	50340260	3,6,8,9,14,25,26	Earth team; "Violent" team; Group 8; Group 9; Group 14; "Rotate" team; Group 26	Nigo Burst	51
+115	Seidon	84156424	4,14,19,25,27	Water team; Group 14; Group 19; "Rotate" team; Group 27	Ocean Impact	95
+116	Menchi	67117825	1,9,10,14,27	Fire team; Group 9; Group 10; Group 14; Group 27	Menchi Crush	51
+117	Dacerus	75907841	1,9,10,15,18,19,24,27	Fire team; Group 9; Group 10; Group 15; Group 18; Group 19; Poison team; Group 27	Toxic Cutter	35
+118	Tsintao	268435460	3,29	Earth team; Group 29	Tsintao Song	65
+119	Pacro	302055650	2,6,7,8,17,26,29	Air team; "Violent" team; Group 7; Group 8; Group 17; Group 26; Group 29	Life Song	0
+120	Oloro	369164872	4,7,10,17,26,27,29	Water team; Group 7; Group 10; Group 17; Group 26; Group 27; Group 29	Spirit Calling	58
+121	Nippono	419824368	5,6,7,8,10,18,19,25,28,29	Neutral team; "Violent" team; Group 7; Group 8; Group 10; Group 18; Group 19; "Rotate" team; Group 28; Group 29	Mad Rush	93
+122	Chasmo	318849250	2,6,7,8,15,17,25,26,29	Air team; "Violent" team; Group 7; Group 8; Group 15; Group 17; "Rotate" team; Group 26; Group 29	Chasmo Whirlwind	0
+123	Berta	335626824	4,7,10,15,17,27,29	Water team; Group 7; Group 10; Group 15; Group 17; Group 27; Group 29	Berta Storm	40
+124	Sungari	84288257	1,9,10,14,18,19,25,27	Fire team; Group 9; Group 10; Group 14; Group 18; Group 19; "Rotate" team; Group 27	Sungari Fire	53
+125	Thalasso	360792648	4,7,10,15,17,24,25,27,29	Water team; Group 7; Group 10; Group 15; Group 17; Poison team; "Rotate" team; Group 27; Group 29	Venom Cyclone	35
+126	Nycto	352395490	2,6,7,8,14,17,25,27,29	Air team; "Violent" team; Group 7; Group 8; Group 14; Group 17; "Rotate" team; Group 27; Group 29	Cyclone Cutter	35
+127	Hopter	101056932	3,6,8,9,18,19,26,27	Earth team; "Violent" team; Group 8; Group 9; Group 18; Group 19; Group 26; Group 27	Rock Cannon	0
+128	Machai	202244865	1,9,10,18,19,20,27,28	Fire team; Group 9; Group 10; Group 18; Group 19; Cenozoic team; Group 27; Group 28	Wild Wheeze	30
+129	Peloro	219022081	1,9,10,18,19,20,25,27,28	Fire team; Group 9; Group 10; Group 18; Group 19; Cenozoic team; "Rotate" team; Group 27; Group 28	Red Blaster	28
+130	Metri	151912452	3,18,19,20,25,28	Earth team; Group 18; Group 19; Cenozoic team; "Rotate" team; Group 28	Dull Blaster	28
+131	Gomp	336134152	4,17,20,27,29	Water team; Group 17; Cenozoic team; Group 27; Group 29	Ice Crusher	30
+132	Anan	168689668	3,18,19,20,26,28	Earth team; Group 18; Group 19; Cenozoic team; Group 26; Group 28	Sand Maelstrom	30
+133	Tanstro	336659016	4,7,10,17,21,27,29	Water team; Group 7; Group 10; Group 17; Group 21; Group 27; Group 29	Watery Rage	88
+134	Pendem	50725284	3,6,8,9,18,19,25,26	Earth team; "Violent" team; Group 8; Group 9; Group 18; Group 19; "Rotate" team; Group 26	Ancient Boulder	30
+135	Edapho	444661986	2,6,7,8,17,24,26,28,29	Air team; "Violent" team; Group 7; Group 8; Group 17; Poison team; Group 26; Group 28; Group 29	Edapho Hurricane	0
+136	Dimetro	33554433	1,26	Fire team; Group 26	Fiery Tornado	40
+137	Parium	524290	2,20	Air team; Cenozoic team	Corkscrew	62
+138	Ceros	302514178	2,20,26,29	Air team; Cenozoic team; Group 26; Group 29	Ceros Mirage	0
+139	Synthos	168296452	3,20,26,28	Earth team; Cenozoic team; Group 26; Group 28	Boulder Barrage	28
+140	Coelanth	202375937	1,9,10,21,27,28	Fire team; Group 9; Group 10; Group 21; Group 27; Group 28	Fire Hurricane	53
+141	Dunkle	1180068	3,6,8,9,18,21	Earth team; "Violent" team; Group 8; Group 9; Group 18; Group 21	Dull Blaster	28
+142	Parapu	344982088	4,7,10,21,24,27,29	Water team; Group 7; Group 10; Group 21; Poison team; Group 27; Group 29	Toxic Deluge	62
+143	Tophis	33882864	5,6,7,8,10,17,19,26	Neutral team; "Violent" team; Group 7; Group 8; Group 10; Group 17; Group 19; Group 26	Tripod Bomb	40
+144	Anomalo	336593122	2,6,7,8,21,27,29	Air team; "Violent" team; Group 7; Group 8; Group 21; Group 27; Group 29	Chopper Cyclone	30
+145	Radox	336593122	2,6,7,8,21,27,29	Air team; "Violent" team; Group 7; Group 8; Group 21; Group 27; Group 29	Radox Batter	53
+146	Terata	135266724	3,6,8,9,21,28	Earth team; "Violent" team; Group 8; Group 9; Group 21; Group 28	Terata Special	35
+147	Desmo	202375937	1,9,10,21,27,28	Fire team; Group 9; Group 10; Group 21; Group 27; Group 28	Axel Turn	58
+148	Gaudry	504365808	5,6,7,8,10,21,26,27,28,29	Neutral team; "Violent" team; Group 7; Group 8; Group 10; Group 21; Group 26; Group 27; Group 28; Group 29	Panic Needles	62
+149	Dikelo	202375937	1,9,10,21,27,28	Fire team; Group 9; Group 10; Group 21; Group 27; Group 28	Eruption	35
+150	T-Rex Lord	33	1,6	Fire team; "Violent" team	Dark Lord	195
+151	Mapo King	131080	4,18	Water team; Group 18	Dark King	186
+152	O-Raptor Fiend	1074233328	5,6,7,8,9,10,11,12,13,14,15,17,18,19,31	Neutral team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Feathered team	Diabolic Burst	172
+153	Despino	8392712	4,13,24	Water team; Group 13; Poison team	Ruinous Hurricane	186
+154	V-Ripper	8390658	2,12,24	Air team; Group 12; Poison team	Morbid Mirage	169
+155	Barbaros	16386	2,15	Air team; Group 15	Barbaros Typhoon	150
+156	Dydomio	134234113	1,15,28	Fire team; Group 15; Group 28	Dydomio Flame	157
+157	Geneos	444661986	2,6,7,8,17,24,26,28,29	Air team; "Violent" team; Group 7; Group 8; Group 17; Poison team; Group 26; Group 28; Group 29	Geneos Spike	140
+158	Lugmos	33554433	1,26	Fire team; Group 26	Lugmos Lava	120
+159	Blitzigon	318849250	2,6,7,8,15,17,25,26,29	Air team; "Violent" team; Group 7; Group 8; Group 15; Group 17; "Rotate" team; Group 26; Group 29	Blitz Cleave	164
+160	Heracles	520110088	4,15,25,26,27,28,29	Water team; Group 15; "Rotate" team; Group 26; Group 27; Group 28; Group 29	Heracles Rush	170
+161	Nycto Ace	352395490	2,6,7,8,14,17,25,27,29	Air team; "Violent" team; Group 7; Group 8; Group 14; Group 17; "Rotate" team; Group 27; Group 29	Nycto Typhoon	140
+162	Dimorph Ace	268859681	1,6,9,12,13,14,15,18,19,29	Fire team; "Violent" team; Group 9; Group 12; Group 13; Group 14; Group 15; Group 18; Group 19; Group 29	Firebird	143
+163	Shenliu	73732	3,14,17	Earth team; Group 14; Group 17	Deep Impact	190
+164	Ryden	16785424	5,14,25	Neutral team; Group 14; "Rotate" team	Ryden Bolt	184
+165	Omias	67117057	1,14,27	Fire team; Group 14; Group 27	Omias Exodus	159
+166	Equinas	134225928	4,14,28	Water team; Group 14; Group 28	Equinas Exodus	160
+167	Galgaron	75522056	4,14,15,24,27	Water team; Group 14; Group 15; Poison team; Group 27	Galgaron Blade	158
+168	Hibigon	268460034	2,14,15,29	Air team; Group 14; Group 15; Group 29	Hibi Hustle	174
+169	Bulgon	268435460	3,29	Earth team; Group 29	Bulgon Breakdance	195
+170	Marple	75505640	4,6,7,8,9,10,11,12,13,24,27	Water team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Poison team; Group 27	Ice Bullets	170
+171	Momo	1053704	4,11,13,21	Water team; Group 11; Group 13; Group 21	Bubble Breath	200
+172	Giga Raja	16777220	3,25	Earth team; "Rotate" team	Raja Peta	182
+173	Giga Spinax	268435970	2,10,29	Air team; Group 10; Group 29	Spinax Peta	170
+174	Giga Allo	272	5,9	Neutral team; Group 9	Allo Peta	175
+175	Teffla	67108866	2,27	Air team; Group 27	Teffla Coil	172
+176	Papygon	134242308	3,14,15,28	Earth team; Group 14; Group 15; Group 28	Papygon Immolation	185
+177	Buldor	50348036	3,15,25,26	Earth team; Group 15; "Rotate" team; Group 26	Stone Crusher	160
+178	Zanth	134242308	3,14,15,28	Earth team; Group 14; Group 15; Group 28	Zanth Blade	165
+179	Kaishin	7304	4,8,11,12,13	Water team; Group 8; Group 11; Group 12; Group 13	Kaishin Strike	165
+180	Z-Rex	4194304	23	Zombie team	Zombie Breath	65
+181	Z-Tricera	4194304	23	Zombie team	Z-Tri Tornado	40
+182	Z-Ptera	4194304	23	Zombie team	Zombie Cyclone	53
+183	Z-Elasmo	4194304	23	Zombie team	Zombie Wave	100
+184	B-Rex	2097153	1,22	Fire team; Boneysaur team	Boney Breath	65
+185	B-Brachio	2097168	5,22	Neutral team; Boneysaur team	Boney Crash	92
+186	B-Lambeo	2097154	2,22	Air team; Boneysaur team	Boney Hand	0
+187	B-Tricera	2097152	22	Boneysaur team	Boney Terror	26
+188	B-Ptera	2097154	2,22	Air team; Boneysaur team	Boney Cyclone	35
+189	B-Jara	2097153	1,22	Fire team; Boneysaur team	Boney Horror	35
+190	B-Plesio	2097160	4,22	Water team; Boneysaur team	Boney Wave	30
+191	Zongazonga	4194304	23	Zombie team	Ghost King	90
+192	Tonzilla	184967172	3,14,15,18,19,25,26,28	Earth team; Group 14; Group 15; Group 18; Group 19; "Rotate" team; Group 26; Group 28	Jiggle Flash	100
+193	Pachrino	16388	3,15	Earth team; Group 15	Pachrino Tornado	40
+194	Dilopho	32744	4,6,7,8,9,10,11,12,13,14,15	Water team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15	Water Arrow	0
+195	Shoni	8	4	Water team	Ocean Pulse	62
+196	T-Rex	33	1,6	Fire team; "Violent" team	Tyrant's Breath	65
+197	Dimorph	31009	1,6,9,12,13,14,15	Fire team; "Violent" team; Group 9; Group 12; Group 13; Group 14; Group 15	Fire Cannon	53
+198	Zino	32737	1,6,7,8,9,10,11,12,13,14,15	Fire team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15	Frenzy of Destruction	35
+199	Dinomaton	536870928	5,30	Neutral team; Dinaurian team	Death Ray	46
+200	Duna	536870920	4,30	Water team; Dinaurian team	Sapphire Doom	72
+201	Raptin	536870914	2,30	Air team; Dinaurian team	Positron Beam	70
+202	Dynal	536870928	5,30	Neutral team; Dinaurian team	Antimatter Beam	60
+203	Frigi	0			None	None
+204	Igno	0			None	None
+205	Squik	1604288496	5,6,7,8,9,10,11,12,13,14,15,17,18,19,20,21,24,25,26,27,28,29,31	Neutral team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Cenozoic team; Group 21; Poison team; "Rotate" team; Group 26; Group 27; Group 28; Group 29; Feathered team	Void Storm	55
+206	Squirk	1604288481	1,6,7,8,9,10,11,12,13,14,15,17,18,19,20,21,24,25,26,27,28,29,31	Fire team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Cenozoic team; Group 21; Poison team; "Rotate" team; Group 26; Group 27; Group 28; Group 29; Feathered team	Blazing Ruin	55
+207	Squirth	1604288484	3,6,7,8,9,10,11,12,13,14,15,17,18,19,20,21,24,25,26,27,28,29,31	Earth team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Cenozoic team; Group 21; Poison team; "Rotate" team; Group 26; Group 27; Group 28; Group 29; Feathered team	Land Hammer	55
+208	Squilk	1604288488	4,6,7,8,9,10,11,12,13,14,15,17,18,19,20,21,24,25,26,27,28,29,31	Water team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Cenozoic team; Group 21; Poison team; "Rotate" team; Group 26; Group 27; Group 28; Group 29; Feathered team	Ocean's Fist	55
+209	Squiro	1604288482	2,6,7,8,9,10,11,12,13,14,15,17,18,19,20,21,24,25,26,27,28,29,31	Air team; "Violent" team; Group 7; Group 8; Group 9; Group 10; Group 11; Group 12; Group 13; Group 14; Group 15; Group 17; Group 18; Group 19; Cenozoic team; Group 21; Poison team; "Rotate" team; Group 26; Group 27; Group 28; Group 29; Feathered team	Aeros Annihilation	55
+210	Salada	2097154	2,22	Air team; Boneysaur team	Basilico Sour	64

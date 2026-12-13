@@ -8,7 +8,9 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -296,7 +298,7 @@ func TestBatch25Selects(t *testing.T) {
 		`"name":"Blitzigon Beam · R3","value":"200 FP · Power 146\n1 enemy · Rotate 80% · can't be countered"`,
 		`"name":"Blitzigon Bore · R5","value":"350 FP · Power 174\n1 enemy · Excite 100%"`,
 		`"name":"Harden · R7","value":"15 FP\n1 teammate · Harden: raises Defense"`,
-		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250\nAll enemies (AZ+SZ) · can't be countered"`,
+		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)\nAll enemies (AZ+SZ) · can't be countered\nTeam groups: 2, 6, 7, 8, 15, 17, 25, 26, 29"`,
 		"Rank 20 · Gold fossil · Stats from the game data", `"custom_id":"vivo:rank-skills:159:20:gold"`, `"flags":64`, `"disabled":true`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
@@ -686,14 +688,14 @@ func TestBatch26SkillPower(t *testing.T) {
 		rank int
 		want string
 	}{
-		{"T-Rex", 1, "Tyrant's Roar · R1 = 100 FP · Power 38|Team: Tyrant's Breath = 280 FP · Power 102"},
+		{"T-Rex", 1, "Tyrant's Roar · R1 = 100 FP · Power 38|Team: Tyrant's Breath = 280 FP · Power 102 / 61 / 30 (3 / 2 / 1 standing)"},
 		{"T-Rex", 5, "Tyrant's Roar · R1 = 100 FP · Power 55|Scare Tactics · R3 = 200 FP · Power 121|Frightful Assault · R5 = 300 FP · Power 144|" +
-			"Team: Tyrant's Breath = 280 FP · Power 119"},
+			"Team: Tyrant's Breath = 280 FP · Power 119 / 71 / 35 (3 / 2 / 1 standing)"},
 		{"T-Rex", 12, "Tyrant's Roar · R1 = 100 FP · Power 74|Scare Tactics · R3 = 200 FP · Power 140|Frightful Assault · R5 = 300 FP · Power 163|" +
-			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 138"},
+			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 138 / 82 / 41 (3 / 2 / 1 standing)"},
 		{"T-Rex", 20, "Tyrant's Roar · R1 = 100 FP · Power 110|Scare Tactics · R3 = 200 FP · Power 176|Frightful Assault · R5 = 300 FP · Power 199|" +
-			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 174"},
-		{"Blitzigon", 1, "Blitzigon Blade · R1 = 120 FP · Power 65|Team: Blitz Cleave = 810 FP · Power 191"},
+			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)"},
+		{"Blitzigon", 1, "Blitzigon Blade · R1 = 120 FP · Power 65|Team: Blitz Cleave = 810 FP · Power 191 / 114 / 57 (3 / 2 / 1 standing)"},
 	} {
 		if got := pages(c.name, c.rank); got != c.want {
 			t.Errorf("%s R%d:\n got %s\nwant %s", c.name, c.rank, got, c.want)
@@ -748,7 +750,11 @@ func TestBatch26SkillPower(t *testing.T) {
 				f := e.Fields[k]
 				k++
 				has := strings.Contains(f.Value, " · Power ")
-				if has != skillDamages(s) || (has && !strings.Contains(f.Value, fmt.Sprintf(" · Power %d\n", s.Power+tot.Atk))) {
+				want := fmt.Sprintf(" · Power %d\n", s.Power+tot.Atk)
+				if strings.HasPrefix(f.Name, "Team: ") { // batch 26: the team skill shows 3 / 2 / 1 standing
+					want = fmt.Sprintf(" · Power %d / ", TeamShownPower(s.Power, tot.Atk, 3))
+				}
+				if has != skillDamages(s) || (has && !strings.Contains(f.Value, want)) {
 					t.Fatalf("%s R%d %s: %q", v.Short, rank, s.Name, f.Value)
 				}
 			}
@@ -849,4 +855,79 @@ func TestBatch26SkillPower(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
+}
+
+// Batch 26 (the decomp's team-skill rules; owner: "The groups just have a number not a name"): the team skill's power
+// with 3 / 2 / 1 vivosaurs standing (the game's fixed point), and the team groups as numbers.
+func TestBatch26TeamSkills(t *testing.T) {
+	// The decomp's worked examples, at the rank and fossil that give that Attack.
+	for _, c := range []struct {
+		name, fossil string
+		atk          int
+		want         string
+	}{
+		{"T-Rex", "silver_body", 99, "280 FP · Power 164 / 98 / 49 (3 / 2 / 1 standing)"},
+		{"T-Rex", "silver_arms", 109, "280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)"},
+		{"Blitzigon", "gold", 86, "810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)"},
+	} {
+		d, v, _ := VivoByName(c.name)
+		if tot, _ := d.StatsAt(20, c.fossil, 100); tot.Atk != c.atk {
+			t.Fatal(c.name, tot.Atk)
+		}
+		e := VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: 20, Fossil: c.fossil})
+		team := e.Fields[len(e.Fields)-1]
+		if !strings.HasPrefix(team.Name, "Team: ") || strings.SplitN(team.Value, "\n", 2)[0] != c.want {
+			t.Fatalf("%s: %q", c.name, team.Value)
+		}
+	}
+	if TeamShownPower(9000, 5000, 3) != 9999 || TeamShownPower(100, 0, 2) != 60 || TeamShownPower(100, 0, 1) != 30 {
+		t.Fatal(TeamShownPower(100, 0, 2), TeamShownPower(100, 0, 1))
+	}
+	if d, v, _ := VivoByName("T-Rex"); !strings.HasSuffix(VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: 1, Rank: 20, Fossil: "silver_arms"}).Fields[4].Value,
+		"\nTeam groups: 1, 6") {
+		t.Fatal("T-Rex groups")
+	}
+	// The groups match the decomp's team_groups.tsv for every dex row; names never shown.
+	raw, err := os.ReadFile("testdata/team_groups.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n")[1:] {
+		f := strings.Split(line, "\t")
+		row, _ := strconv.Atoi(f[0])
+		want[row] = strings.ReplaceAll(f[3], ",", ", ")
+	}
+	longest := ""
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		var ns []string
+		for _, g := range d.TeamGroups() {
+			ns = append(ns, strconv.Itoa(g))
+		}
+		if got := strings.Join(ns, ", "); got != want[v.Row] {
+			t.Fatalf("row %d: %q, want %q", v.Row, got, want[v.Row])
+		}
+		if d.TeamSkill == nil {
+			continue
+		}
+		for _, rank := range vivoRanks {
+			for _, f := range d.Fossils() {
+				e := VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: rank, Fossil: f})
+				team := e.Fields[len(e.Fields)-1]
+				if !strings.HasPrefix(team.Name, "Team: ") || strings.Count(team.Value, "\n") > 2 || utf8.RuneCountInString(team.Value) > 200 {
+					t.Fatalf("%s R%d %s: %q", v.Short, rank, f, team.Value)
+				}
+				for _, bad := range []string{"Fire", "Violent", "team", "Poison"} {
+					if strings.Contains(strings.SplitN(team.Value, "Team groups:", 2)[len(strings.SplitN(team.Value, "Team groups:", 2))-1], bad) {
+						t.Fatal("a group name:", team.Value)
+					}
+				}
+				if len(team.Value) > len(longest) {
+					longest = team.Value
+				}
+			}
+		}
+	}
+	t.Logf("longest team field (%d characters):\n%s", utf8.RuneCountInString(longest), longest)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -356,6 +357,68 @@ func skillEffectText(s VivoSkill) string {
 	return d
 }
 
+// Team skills (batch 26, the decomp's team-skill rules; owner: "The groups just have a number not a name").
+//   - Shown power (src/ov002/StdDinoBattle_Run5.cpp:305-311, DinoBattle_GetTeamSkillDamageScale.c):
+//     min(9999, floor((power + Attack) x factor)), factor by how many of your vivosaurs still stand, the user
+//     counted: 3 -> 4096, 2 -> 2458, 1 -> 1229 (/4096). Fixed point as the game: ((x << 12) * f + 0x800) >> 12,
+//     then >> 12. Attack = the battle Attack at the card's rank and fossil (score 100), no supports, no element.
+//   - Team groups: group N is bit N-1 of creature_defs +0x5C (the pack's "teams" labels below); shown as numbers
+//     only, never names. A team skill works when all three vivosaurs share a group.
+
+// teamFactors: the fixed-point factor for 3, 2 and 1 vivosaurs standing.
+var teamFactors = [3]int64{4096, 2458, 1229}
+
+// TeamShownPower: the team skill's shown power with standing (1..3) vivosaurs left.
+func TeamShownPower(power, atk, standing int) int {
+	if standing < 1 || standing > 3 {
+		standing = 3
+	}
+	x := int64(power+atk) << 12
+	v := ((x*teamFactors[3-standing] + 0x800) >> 12) >> 12
+	if v > 9999 {
+		v = 9999
+	}
+	return int(v)
+}
+
+// teamGroupOf: the pack's team labels -> the group number (bit + 1) of creature_defs +0x5C.
+var teamGroupOf = map[string]int{"fire": 1, "air": 2, "earth": 3, "water": 4, "neutral": 5, "violent": 6, "group7": 7, "group8": 8,
+	"group9": 9, "group10": 10, "group11": 11, "group12": 12, "group13": 13, "group14": 14, "group15": 15, "japanese": 16, "group17": 17,
+	"group18": 18, "group19": 19, "cenozoic": 20, "group21": 21, "boney": 22, "zombie": 23, "poisonous": 24, "rotate": 25, "group26": 26,
+	"group27": 27, "group28": 28, "group29": 29, "dinaurians": 30, "feathered": 31, "group32": 32}
+
+// TeamGroups: the row's team groups as sorted numbers.
+func (d *VivoData) TeamGroups() []int {
+	var out []int
+	for _, t := range d.Teams {
+		if n := teamGroupOf[t]; n > 0 {
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// teamSkillField: "Team: Name"; "280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)", the target and effect line,
+// "Team groups: 1, 6".
+func teamSkillField(d *VivoData, s VivoSkill, atk int) *discordgo.MessageEmbedField {
+	f := skillField(s, "Team", atk)
+	if skillDamages(s) {
+		first, rest, _ := strings.Cut(f.Value, "\n")
+		first = fmt.Sprintf("%d FP · Power %d / %d / %d (3 / 2 / 1 standing)", s.FP, TeamShownPower(s.Power, atk, 3),
+			TeamShownPower(s.Power, atk, 2), TeamShownPower(s.Power, atk, 1))
+		f.Value = first + "\n" + rest
+	}
+	if gs := d.TeamGroups(); len(gs) > 0 {
+		var ns []string
+		for _, g := range gs {
+			ns = append(ns, strconv.Itoa(g))
+		}
+		f.Value = truncRunes(f.Value+"\nTeam groups: "+strings.Join(ns, ", "), 1024)
+	}
+	return f
+}
+
 // skillDamages: the skill deals damage: it targets enemies and its attack_defs damage value (power, read by the
 // game's ComputeDamage) is at least 1. Base power 1 counts (Tyrant's Roar: power 1 + Attack, all enemies); power 0
 // enemy skills only inflict a status or move FP/LP (Equalize FP, Infection, spite blast, team status), and skills on
@@ -401,7 +464,7 @@ func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEm
 		e.Fields = append(e.Fields, skillField(s, "", total.Atk))
 	}
 	if d.TeamSkill != nil && d.TeamSkill.Name != "" {
-		e.Fields = append(e.Fields, skillField(*d.TeamSkill, "Team", total.Atk))
+		e.Fields = append(e.Fields, teamSkillField(d, *d.TeamSkill, total.Atk))
 	}
 	if d.LinkSkill != nil && d.LinkSkill.Name != "" && (len(d.Skills) == 0 || d.LinkSkill.ID != d.Skills[0].ID) {
 		e.Fields = append(e.Fields, skillField(*d.LinkSkill, "Link", total.Atk))

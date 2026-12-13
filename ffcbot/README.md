@@ -1055,6 +1055,15 @@ text wall with a 3-line legend); "No emojis, they are cringe. Use only in game e
   when it targets enemies and its damage value is at least 1 (Tyrant's Roar: base 1, all enemies, shows Power 38 at
   rank 1 and 110 at rank 20), at every rank, team skill included; heals, buffs and power-0 status/FP/LP skills show
   none. This matches the data's shown_power_rank20 for every skill.
+- **Team skills** (the decomp's rules, StdDinoBattle_Run5.cpp:305-311, DinoBattle_GetTeamSkillDamageScale.c): the
+  field reads `Team: Tyrant's Breath`, `280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)`, the target/effect line,
+  and `Team groups: 1, 6`. Shown power = min(9999, floor((power + Attack) x factor)) with the game's fixed point
+  (4096 / 2458 / 1229 over 4096 for 3 / 2 / 1 vivosaurs standing, rounded to 1/4096 then the fraction dropped);
+  Attack = rank stat + fossil bonus at score 100, at the card's rank and fossil. Team groups are the bits of
+  creature_defs +0x5C (group N = bit N-1), numbers only (owner: "The groups just have a number not a name"); a team
+  skill works when all three vivosaurs share a group. Tests: the three worked examples, the groups against the
+  decomp's team_groups.tsv (testdata/) for all 204 rows, every team field within 3 lines and 200 characters at
+  every rank and fossil.
 - **Cross-check fixes** (paleo.gg on all 204 rows agrees with the data): Charge! (status param1 25 = the next attack
   does 250%) reads `Self · Charge: next attack 250%`; the ten abilities that start battles with a status have no
   description in the data, so More builds one from the status (`Sleepy: enters battle asleep.`, `Harden Plus:

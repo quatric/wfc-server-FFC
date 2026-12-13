@@ -122,6 +122,7 @@ type VivoData struct {
 			Name string `json:"name"`
 		} `json:"start_status"`
 	} `json:"ability"`
+	Teams     []string    `json:"teams"` // the team-group flags (+0x5C) as the pack's labels; TeamGroups gives the numbers
 	Skills    []VivoSkill `json:"skills"`
 	TeamSkill *VivoSkill  `json:"team_skill"`
 	LinkSkill *VivoSkill  `json:"link_skill"`
