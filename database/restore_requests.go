@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"wwfc/common"
@@ -50,11 +51,9 @@ CREATE INDEX IF NOT EXISTS ffc_restore_requests_new_pid_idx ON public.ffc_restor
 -- can have at most one successful, not-undone restore on record.
 CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_success_idx ON public.ffc_restore_requests (new_profile_id)
 	WHERE status = 'success' AND NOT undone;
--- One restore per console (NAS user_id), not just per profile: the same console can have several throwaway
--- profiles (one per failed-login save), and without this it could restore every one of them.
+-- The console (NAS user_id) the attempt's profile belongs to. Until batch 24 this also carried a unique index
+-- "one successful restore per console"; see new_gsbrcd below for what replaced it.
 ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS new_user_id bigint NOT NULL DEFAULT 0;
-CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_user_success_idx ON public.ffc_restore_requests (new_user_id)
-	WHERE status = 'success' AND NOT undone;
 -- Second review of 88fdb96: so the admin list (api/ffc_restore_fc.go) can show who an attempt was actually for,
 -- without a live join against users - which, after a successful restore, no longer has a row at new_profile_id
 -- to join against at all, and after an undo is back there, but may have moved again since. Recorded once, at
@@ -76,7 +75,26 @@ ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS forced boolean 
 ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS review_ref bigint NOT NULL DEFAULT 0;
 ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS reviewed_at timestamp without time zone;
 CREATE INDEX IF NOT EXISTS ffc_restore_requests_review_idx ON public.ffc_restore_requests (review_ref)
-	WHERE status = 'pending_review';`
+	WHERE status = 'pending_review';
+-- Batch 24 (owner: one restore per SAVE, not per console): a save is (user_id, gsbrcd), so the row now records the
+-- save's gsbrcd too. One console can hold several saves (mal0ware: two old saves on one melonDS, each with its own
+-- old friend code), and the per-console rule refused the second one for good. Rows from before this get the
+-- gsbrcd of the users row they name, on the same console: the throwaway profile (new_profile_id) for rejected,
+-- pending and undone rows, the restored profile (old_profile_id) for a success that still stands. A row neither
+-- finds keeps '' and counts as "that save" only while the restored profile still has the same gsbrcd (see
+-- queryFindAndLockRestorableProfile). Both UPDATEs touch only '' rows, so re-running this is a no-op.
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS new_gsbrcd character varying NOT NULL DEFAULT '';
+UPDATE public.ffc_restore_requests r SET new_gsbrcd = u.gsbrcd FROM public.users u
+	WHERE r.new_gsbrcd = '' AND r.new_user_id <> 0 AND u.profile_id = r.new_profile_id AND u.user_id = r.new_user_id;
+UPDATE public.ffc_restore_requests r SET new_gsbrcd = u.gsbrcd FROM public.users u
+	WHERE r.new_gsbrcd = '' AND r.new_user_id <> 0 AND r.status = 'success' AND NOT r.undone AND r.old_profile_id <> 0
+	AND u.profile_id = r.old_profile_id AND u.user_id = r.new_user_id;
+DROP INDEX IF EXISTS public.ffc_restore_requests_user_success_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_save_success_idx ON public.ffc_restore_requests (new_user_id, new_gsbrcd)
+	WHERE status = 'success' AND NOT undone AND new_gsbrcd <> '';
+-- The per-console speed limit (queryCountDeviceRestores) reads a console's recent successes.
+CREATE INDEX IF NOT EXISTS ffc_restore_requests_user_created_idx ON public.ffc_restore_requests (new_user_id, created_at)
+	WHERE status = 'success';`
 
 const (
 	// FOR UPDATE: the candidate row (if exactly one matches) is locked from this point until the transaction
@@ -90,27 +108,46 @@ const (
 	// under its new identity, with nothing keyed by that new identity to exclude it. old_profile_id is what a
 	// restore recorded as this row's profile_id becomes, so it's the key that survives the rename.
 	//
-	// The per-console exclusion is separate: the same console (NAS user_id) can have several throwaway profiles
-	// (one per failed login), each a candidate in its own right, so this excludes by user_id directly rather than
-	// relying on the per-profile exclusion above to ever apply to a different profile of the same console.
-	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at FROM users
+	// Batch 24 (owner: one restore per SAVE, not per console): a row whose save - (user_id, gsbrcd) - already has a
+	// successful, not-undone restore is no longer left out here; it comes back with restored = true, so the caller
+	// can tell "this save was already restored" (already_restored_save) from "nothing matches" (no_matching_profile)
+	// and never picks it. restored also covers the old_profile_id case above (a restored row is that save's own row).
+	// Another save on the same console is a candidate in its own right; the per-console limit is a speed limit now
+	// (SelfServiceRestore), not an exclusion. A row recorded before new_gsbrcd existed and not backfilled ('') is
+	// "that save" only while the profile it restored still has this gsbrcd on this console.
+	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at,
+	EXISTS (SELECT 1 FROM ffc_restore_requests r WHERE r.status = 'success' AND NOT r.undone AND (
+		r.old_profile_id = users.profile_id
+		OR (r.new_user_id = users.user_id AND (r.new_gsbrcd = users.gsbrcd OR (r.new_gsbrcd = '' AND EXISTS (
+			SELECT 1 FROM users u WHERE u.profile_id = r.old_profile_id AND u.user_id = r.new_user_id AND u.gsbrcd = users.gsbrcd))))))
+FROM users
 WHERE last_ingamesn = $1 AND created_at >= $2
 AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)
-AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = users.profile_id AND status = 'success' AND NOT undone)
-AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE new_user_id = users.user_id AND status = 'success' AND NOT undone)
-ORDER BY profile_id FOR UPDATE`
+ORDER BY profile_id FOR UPDATE OF users`
 
-	queryAlreadyRestored = `SELECT EXISTS(SELECT 1 FROM ffc_restore_requests WHERE status = 'success' AND NOT undone
-AND (old_profile_id = $1 OR new_user_id = $2))`
+	// The same "already restored" test for one row ($1 profile_id, $2 user_id, $3 gsbrcd), in a fresh snapshot.
+	queryAlreadyRestored = `SELECT EXISTS(SELECT 1 FROM ffc_restore_requests r WHERE r.status = 'success' AND NOT r.undone AND (
+	r.old_profile_id = $1
+	OR (r.new_user_id = $2 AND (r.new_gsbrcd = $3 OR (r.new_gsbrcd = '' AND EXISTS (
+		SELECT 1 FROM users u WHERE u.profile_id = r.old_profile_id AND u.user_id = r.new_user_id AND u.gsbrcd = $3))))))`
 
-	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`
+	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code, new_gsbrcd)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`
+
+	// Batch 24: the per-console speed limit. Self-service successes only (review_ref 0: a mod's pick is not counted),
+	// undone ones included (the restore did happen), by when they were made. $2 = the window in seconds.
+	queryCountDeviceRestores = `SELECT count(*) FROM ffc_restore_requests
+WHERE new_user_id = $1 AND status = 'success' AND review_ref = 0 AND created_at >= LOCALTIMESTAMP - make_interval(secs => $2)`
+
+	// Serialises one console's self-service restores between the count above and the success row, so two saves of
+	// one console restored at once can't both slip under the limit. Transaction-scoped: released at commit/rollback.
+	queryLockDevice = `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`
 
 	// UpdateUserProfileID (database/user.go) is keyed by (user_id, gsbrcd) only - fine for the admin restore path,
 	// where the caller already fetched a specific row by profile_id first, but not safe here: a console can have
-	// several throwaway profiles sharing one (user_id, gsbrcd) (R4's per-console cap exists because of exactly
-	// this), and an UPDATE with no profile_id in its WHERE would match every one of them, assigning the same new
-	// profile_id to each - which Postgres itself refuses as a uniqueness violation within that single statement,
+	// several throwaway profiles sharing one (user_id, gsbrcd) (on a database where UNIQUE (user_id, gsbrcd) could
+	// not be added, see schema.go), and an UPDATE with no profile_id in its WHERE would match every one of them,
+	// assigning the same new profile_id to each - which Postgres itself refuses as a uniqueness violation within that single statement,
 	// rather than quietly renaming the wrong row. Found while adding the 23505 handling below: without this, an
 	// UPDATE affecting more than one row surfaces as a unique violation at the UPDATE itself, not at the request
 	// row insert, for a console with more than one throwaway profile - a case this feature is specifically
@@ -193,8 +230,9 @@ type RestoreRequest struct {
 // lowest of those ids. The API shows it to the player as a reference code (R-<id>) on the rejections that need
 // an admin, so the admin can find the row - and its reason - in the admin list without asking the player more.
 //
-// PendingReview (batch 12, audit item A): the ambiguous attempt was kept as a pending mod review (restore_reviews.go)
-// and RequestID is that review's ref - the same ref for every retry with the same name and friend code.
+// PendingReview (batch 12, audit item A): the ambiguous attempt (batch 24: or a valid one over the per-console speed
+// limit, Reason device_limit) was kept as a pending mod review (restore_reviews.go) and RequestID is that review's
+// ref - the same ref for every retry with the same name and friend code.
 // NewReview is false when the attempt joined a review that was already open.
 type SelfServiceRestoreResult struct {
 	Success       bool
@@ -230,6 +268,54 @@ func truncateStoredText(s string) string {
 	return string(r[:storedTextMaxLen])
 }
 
+// Batch 24 (owner): the per-console speed limit. A console (NAS user_id) may complete at most Limit
+// self-service restores in any rolling Window; a further valid attempt is not refused but kept as a pending
+// mod review (restore_reviews.go), exactly like an ambiguous one. config.xml <selfRestoreDeviceLimit> and
+// <selfRestoreDeviceDays>; absent or 0 or less = these defaults. The admin restore_fc and a mod's review pick are not
+// limited (and a mod's pick is not counted).
+const (
+	DefaultRestoreDeviceLimit  = common.DefaultSelfRestoreDeviceLimit
+	DefaultRestoreDeviceWindow = common.DefaultSelfRestoreDeviceDays * 24 * time.Hour
+)
+
+// RestoreDeviceLimit is a Connection's per-console speed limit (zero fields = the defaults above).
+type RestoreDeviceLimit struct {
+	Limit  int
+	Window time.Duration
+}
+
+func (l RestoreDeviceLimit) withDefaults() RestoreDeviceLimit {
+	if l.Limit <= 0 {
+		l.Limit = DefaultRestoreDeviceLimit
+	}
+	if l.Window <= 0 {
+		l.Window = DefaultRestoreDeviceWindow
+	}
+	return l
+}
+
+// restoreDeviceLimitFromConfig reads <selfRestoreDeviceLimit> and <selfRestoreDeviceDays> (nil or <= 0 = default).
+func restoreDeviceLimitFromConfig(config common.Config) RestoreDeviceLimit {
+	var l RestoreDeviceLimit
+	if config.SelfRestoreDeviceLimit != nil {
+		l.Limit = *config.SelfRestoreDeviceLimit
+	}
+	if config.SelfRestoreDeviceDays != nil && *config.SelfRestoreDeviceDays > 0 {
+		l.Window = time.Duration(*config.SelfRestoreDeviceDays) * 24 * time.Hour
+	}
+	return l.withDefaults()
+}
+
+// Internal reasons added in batch 24 (SelfServiceRestoreResult.Reason).
+const (
+	// ReasonAlreadyRestoredSave: the only fresh profile(s) under the name are saves that already had a successful,
+	// not-undone restore. Rejected with a request row (the player's R-code); api answers category
+	// already_restored_save.
+	ReasonAlreadyRestoredSave = "already_restored_save"
+	// ReasonDeviceLimit: a valid attempt over the per-console speed limit, kept as a pending mod review.
+	ReasonDeviceLimit = "device_limit"
+)
+
 // SelfServiceRestore performs one self-service restore attempt atomically: see the package comment above.
 // friendCode is checked against the candidate profile's own game code, exactly like the admin path
 // (ffcRestoreUpdatePID / UpdateProfileID) - this just does it inside the same transaction as everything else.
@@ -246,21 +332,44 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
-	var candidates []User
+	var candidates, restored []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ProfileId, &u.UserId, &u.GsbrCode, &u.CreatedAt); err != nil {
+		var alreadyRestored bool
+		if err := rows.Scan(&u.ProfileId, &u.UserId, &u.GsbrCode, &u.CreatedAt, &alreadyRestored); err != nil {
 			rows.Close()
 			return SelfServiceRestoreResult{}, err
 		}
-		candidates = append(candidates, u)
+		if alreadyRestored {
+			restored = append(restored, u)
+		} else {
+			candidates = append(candidates, u)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 
+	// alreadyRestoredSave records the batch 24 answer for a save that already has its old friend code. Only ever
+	// for a fresh profile that matched the typed name (never for an arbitrary friend code), keyed on that profile
+	// (as it is now: the restored id), with the player's R-code.
+	alreadyRestoredSave := func(u User) (SelfServiceRestoreResult, error) {
+		var id int64
+		if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, u.ProfileId, u.UserId, "rejected", ReasonAlreadyRestoredSave, ip,
+			truncateStoredText(name), truncateStoredText(friendCode), u.GsbrCode).Scan(&id); err != nil {
+			return SelfServiceRestoreResult{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return SelfServiceRestoreResult{}, err
+		}
+		return SelfServiceRestoreResult{NewProfileID: u.ProfileId, GsbrCode: u.GsbrCode, Reason: ReasonAlreadyRestoredSave, RequestID: id}, nil
+	}
+
 	if len(candidates) == 0 {
+		if len(restored) > 0 {
+			return alreadyRestoredSave(restored[0])
+		}
 		return SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 	}
 	if len(candidates) > 1 {
@@ -269,24 +378,24 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		// distinctly rather than just vanishing: one row per candidate, all still locked from the SELECT above.
 		// old_profile_id is 0 (as every other row before a single candidate is picked) since there isn't one target
 		// yet; new_profile_id is each candidate in turn. Batch 12 (audit item A): those rows are now a pending mod
-		// review rather than a plain rejection - see recordAmbiguous.
-		return c.recordAmbiguous(ctx, tx, candidates, name, friendCode, ip)
+		// review rather than a plain rejection - see recordReview.
+		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, "ambiguous_profile", "ambiguous_review_limit")
 	}
 
 	candidate := candidates[0]
 	newPID := candidate.ProfileId
 
 	// A concurrent attempt that blocked on the row lock above got the row back from Postgres' READ COMMITTED
-	// recheck, which re-tests the locked row's new version but evaluates the NOT EXISTS sub-selects with the
-	// statement's OLD snapshot - so a row a concurrent winner has just restored can come back as a "candidate"
+	// recheck, which re-tests the locked row's new version but evaluates the sub-selects with the statement's OLD
+	// snapshot - so a row a concurrent winner has just restored can come back as a not-yet-restored candidate
 	// under its restored id. This statement takes a fresh snapshot (the winner has committed by the time the lock
-	// was granted) and turns that case into the same answer as arriving a moment later: no_matching_profile.
+	// was granted) and turns that case into the same answer as arriving a moment later: already_restored_save.
 	var alreadyRestored bool
-	if err := tx.QueryRow(ctx, queryAlreadyRestored, newPID, candidate.UserId).Scan(&alreadyRestored); err != nil {
+	if err := tx.QueryRow(ctx, queryAlreadyRestored, newPID, candidate.UserId, candidate.GsbrCode).Scan(&alreadyRestored); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	if alreadyRestored {
-		return SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
+		return alreadyRestoredSave(candidate)
 	}
 
 	// reject records a rejection (now that a candidate profile is identified, there's something to key the audit
@@ -294,7 +403,7 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	// holding it until the deferred Rollback runs.
 	reject := func(reason string) (SelfServiceRestoreResult, error) {
 		var id int64
-		if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode, candidate.GsbrCode).Scan(&id); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -303,18 +412,34 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason, RequestID: id}, nil
 	}
 
-	pid, reason, err := applyRestore(ctx, tx, candidate, friendCode)
+	pid, reason, err := checkRestore(ctx, tx, candidate, friendCode)
+	if err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+	if reason != "" {
+		return reject(reason)
+	}
+
+	// Batch 24: the per-console speed limit, checked only now that the attempt is otherwise valid (a typo or an
+	// in-use code still gets its own answer). Over it, the attempt becomes a pending mod review of this one
+	// candidate - the batch 12 flow: same name + friend code = same R-code on a retry, a mod resolves it.
+	over, err := c.deviceOverLimit(ctx, tx, candidate.UserId)
+	if err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+	if over {
+		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, ReasonDeviceLimit, "device_limit_review_limit")
+	}
+
+	reason, err = moveRestoredProfile(ctx, tx, candidate, pid)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	if reason == reasonRestoreConflict {
 		return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 	}
-	if reason != "" {
-		return reject(reason)
-	}
 
-	if _, err := tx.Exec(ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode); err != nil {
+	if _, err := tx.Exec(ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode, candidate.GsbrCode); err != nil {
 		if isUniqueViolation(err) {
 			return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 		}
@@ -328,19 +453,44 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	return SelfServiceRestoreResult{Success: true, OldProfileID: pid, NewProfileID: newPID, GsbrCode: candidate.GsbrCode}, nil
 }
 
+// deviceOverLimit takes the console's advisory lock (held to the end of tx) and reports whether it already has
+// its limit of self-service restores inside the window.
+func (c *Connection) deviceOverLimit(ctx context.Context, tx pgx.Tx, userID uint64) (bool, error) {
+	l := c.restoreLimit.withDefaults()
+	if _, err := tx.Exec(ctx, queryLockDevice, "ffc_restore_device:"+strconv.FormatUint(userID, 10)); err != nil {
+		return false, err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, queryCountDeviceRestores, int64(userID), l.Window.Seconds()).Scan(&n); err != nil {
+		return false, err
+	}
+	return n >= l.Limit, nil
+}
+
 // reasonRestoreConflict: applyRestore hit a unique violation on the profile UPDATE, which leaves tx aborted.
 const reasonRestoreConflict = "restore_conflict"
 
-// applyRestore runs the per-candidate checks (friend-code checksum, reserved range, in use, leftover data) and, if
-// they all pass, moves candidate (a users row the caller has locked) to the friend code's profile ID and its Discord
-// link with it, inside tx. Shared by SelfServiceRestore (one candidate) and ResolveRestoreReview (the candidate a
-// mod picked), so both paths apply exactly the same rules. A non-empty reason is a routine rejection: nothing was
-// written, and tx is still usable - except reasonRestoreConflict, after which tx is aborted.
+// applyRestore runs the per-candidate checks (checkRestore) and, if they all pass, moves the profile
+// (moveRestoredProfile), inside tx. Shared by SelfServiceRestore (one candidate; it runs the two halves itself, with
+// the per-console speed limit in between) and ResolveRestoreReview (the candidate a mod picked), so both paths apply
+// exactly the same rules. A non-empty reason is a routine rejection: nothing was written, and tx is still usable -
+// except reasonRestoreConflict, after which tx is aborted.
 //
-// A profile that already had a successful restore never reaches here at all - both callers exclude it by
-// old_profile_id first (the candidate query, or queryAlreadyRestored), which is this row's own profile_id once that
-// restore happened. See queryFindAndLockRestorableProfile for why new_profile_id can't be used for that exclusion.
+// A profile that already had a successful restore never reaches here at all - both callers exclude it first (the
+// candidate query's restored flag, or queryAlreadyRestored), by its save and by old_profile_id, which is this row's
+// own profile_id once that restore happened. See queryFindAndLockRestorableProfile for why new_profile_id can't be
+// used for that exclusion.
 func applyRestore(ctx context.Context, tx pgx.Tx, candidate User, friendCode string) (pid uint32, reason string, err error) {
+	pid, reason, err = checkRestore(ctx, tx, candidate, friendCode)
+	if err != nil || reason != "" {
+		return pid, reason, err
+	}
+	reason, err = moveRestoredProfile(ctx, tx, candidate, pid)
+	return pid, reason, err
+}
+
+// checkRestore: the friend-code checksum, reserved range, in use and leftover-data checks. Writes nothing.
+func checkRestore(ctx context.Context, tx pgx.Tx, candidate User, friendCode string) (pid uint32, reason string, err error) {
 	if len(candidate.GsbrCode) < 4 {
 		return 0, "invalid_profile", nil
 	}
@@ -366,23 +516,28 @@ func applyRestore(ctx context.Context, tx pgx.Tx, candidate User, friendCode str
 	} else if hasOrphanData {
 		return pid, "friend_code_has_leftover_data", nil
 	}
-
-	if _, err := tx.Exec(ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, candidate.ProfileId); err != nil {
-		if isUniqueViolation(err) {
-			return pid, reasonRestoreConflict, nil
-		}
-		return pid, "", err
-	}
-	if _, err := tx.Exec(ctx, queryMoveDiscordLink, pid, candidate.ProfileId); err != nil {
-		return pid, "", err
-	}
 	return pid, "", nil
 }
 
+// moveRestoredProfile moves candidate (a users row the caller has locked) to pid and its Discord link with it.
+// reasonRestoreConflict = a unique violation on the UPDATE (tx is aborted).
+func moveRestoredProfile(ctx context.Context, tx pgx.Tx, candidate User, pid uint32) (reason string, err error) {
+	if _, err := tx.Exec(ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, candidate.ProfileId); err != nil {
+		if isUniqueViolation(err) {
+			return reasonRestoreConflict, nil
+		}
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, queryMoveDiscordLink, pid, candidate.ProfileId); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
 // isUniqueViolation reports whether err is a Postgres unique-key violation (SQLSTATE 23505) - a race that
-// slipped past FOR UPDATE and the earlier checks, e.g. two throwaway profiles of the same console restored
-// concurrently: each locks a different users row, so neither blocks the other, and both can pass the
-// per-console "not already restored" check in the candidate query before either has committed.
+// slipped past FOR UPDATE and the earlier checks, e.g. two saves on different consoles restoring the same old
+// friend code at once: each locks a different users row, so neither blocks the other, and both can pass the
+// "not in use" check before either has committed.
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation
@@ -398,7 +553,7 @@ func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate U
 	_ = tx.Rollback(ctx)
 	const reason = reasonRestoreConflict
 	var id int64
-	if err := c.pool.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode).Scan(&id); err != nil {
+	if err := c.pool.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode, candidate.GsbrCode).Scan(&id); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason, RequestID: id}, nil

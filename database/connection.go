@@ -14,6 +14,8 @@ type Connection struct {
 	pool *pgxpool.Pool
 	ctx  context.Context
 	call time.Duration // per-call budget (callCtx); 0 = DefaultCallTimeout
+	// restoreLimit: the self-service restore per-console speed limit (batch 24, restore_requests.go).
+	restoreLimit RestoreDeviceLimit
 }
 
 // Per-call limits (SEC-144 server side, ops audit 2026-12-02). The database role has statement_timeout 8 s,
@@ -70,7 +72,8 @@ type Bounds struct {
 
 func StartBounded(config common.Config, b Bounds) Connection {
 	conn := Connection{
-		ctx: context.Background(),
+		ctx:          context.Background(),
+		restoreLimit: restoreDeviceLimitFromConfig(config),
 	}
 
 	dbString := fmt.Sprintf("postgres://%s:%s@%s/%s", config.Username, config.Password, config.DatabaseAddress, config.DatabaseName)

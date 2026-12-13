@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -29,8 +30,8 @@ func TestSelfServiceRestoreConcurrentPostgres(t *testing.T) {
 
 	const newPID = 900000401
 	clean := func() {
-		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $2`, newPID, 123456789) //nolint:errcheck
-		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id IN ($1, $2)`, newPID, 123456789)                                    //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2) OR old_profile_id = $2`, newPID, 123456789) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id IN ($1, $2)`, newPID, 123456789)                                           //nolint:errcheck
 	}
 	clean()
 	defer clean()
@@ -69,16 +70,17 @@ func TestSelfServiceRestoreConcurrentPostgres(t *testing.T) {
 			if r.OldProfileID != 123456789 || r.NewProfileID != newPID {
 				t.Fatalf("unexpected success result: %+v", r)
 			}
-		} else if r.Reason == "no_matching_profile" {
+		} else if r.Reason == ReasonAlreadyRestoredSave && r.RequestID > 0 {
 			// The loser blocks on the row lock until the winner commits, then re-reads the row under its new
-			// (now real, already-restored) identity: old_profile_id excludes it, so there's no candidate left.
+			// (now real, already-restored) identity: that save has had its restore, so (batch 24) it is told so,
+			// with an R-code, rather than "no profile" as before.
 			rejections++
 		} else {
 			t.Fatalf("unexpected rejection reason: %+v", r)
 		}
 	}
 	if successes != 1 || rejections != 1 {
-		t.Fatalf("expected exactly one success and one no_matching_profile rejection, got %d successes, %d rejections (%+v)",
+		t.Fatalf("expected exactly one success and one already_restored_save rejection, got %d successes, %d rejections (%+v)",
 			successes, rejections, results)
 	}
 
@@ -283,23 +285,17 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		t.Fatalf("success: %+v %v", r, err)
 	}
 
-	// A second throwaway profile on the very same console (user_id 7700417): one restore per console, not just
-	// per profile, so this is rejected even though it's a different profile with a different name. A different
-	// gsbrcd ('VDEP', not insertUser's 'VDEE') - not because the restriction being tested cares which game, but
-	// because the new UNIQUE(user_id, gsbrcd) constraint (code audit of release 2dcfbc3, tier 2 item 7) now
-	// rules out two rows sharing both; the per-console cap this exercises is about one console exploiting
-	// several different games' throwaway profiles, each with its own gsbrcd, not two rows for the very same one
-	// (which login.go's own exists-check already prevented duplicating - the race that could defeat it is
-	// exactly what that same audit item closes).
-	const pidSameConsole = 900000419
-	ids = append(ids, pidSameConsole)
+	// A second save on the very same console (user_id 7700417, its own gsbrcd): batch 24 (owner), one restore per
+	// SAVE, not per console, so it restores too (it was no_matching_profile under the old per-console rule).
+	const pidSameConsole, sameConsoleOldPID = 900000419, 123459777
+	ids = append(ids, pidSameConsole, sameConsoleOldPID)
 	if _, err := db.pool.Exec(db.ctx,
 		`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEP', '', '', '', $3, now())`,
 		pidSameConsole, 7700417, "TargetAgain"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := db.SelfServiceRestore("TargetAgain", since, common.CalcFriendCodeString(1, "VDEE"), ""); err != nil || r.Reason != "no_matching_profile" {
-		t.Fatalf("same console, second profile: %+v %v", r, err)
+	if r, err := db.SelfServiceRestore("TargetAgain", since, common.CalcFriendCodeString(sameConsoleOldPID, "VDEP"), ""); err != nil || !r.Success || r.OldProfileID != sameConsoleOldPID {
+		t.Fatalf("same console, second save: %+v %v", r, err)
 	}
 }
 
@@ -563,11 +559,12 @@ func TestUndoRestoreForcePostgres(t *testing.T) {
 	}
 }
 
-// Live Postgres check of the SQLSTATE 23505 -> generic-rejection mapping (second review of 88fdb96): two
-// different throwaway profiles under the *same console* (user_id), restored concurrently, lock different users
-// rows so FOR UPDATE doesn't serialize them - both can pass the per-console "no success yet" check in the
-// candidate query before either commits. The second one to reach the request-row INSERT must get a routine
-// "restore_conflict" rejection, not a raw Postgres error bubbling up as a 500.
+// Live Postgres check of the SQLSTATE 23505 -> generic-rejection mapping (second review of 88fdb96): two saves
+// whose rows FOR UPDATE doesn't serialize can both pass the earlier checks before either commits. Since batch 24
+// (one restore per save; one console's restores serialized by its advisory lock) the case left is two saves on
+// different consoles restoring the same old friend code at once: both see it free, the second one's profile UPDATE
+// then hits the unique profile_id. It must get a routine "restore_conflict" rejection, not a raw Postgres error
+// bubbling up as a 500.
 func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
@@ -583,22 +580,19 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 
 	since := time.Now().Add(-time.Hour)
 
-	// Unlike the same-profile race (TestSelfServiceRestoreConcurrentPostgres), two different profiles aren't
-	// serialized against each other by FOR UPDATE - exactly what makes this race possible in the first place
-	// (the whole point of the fix) - but also means exact interleaving at the INSERT step can't be forced
-	// deterministically from the outside. Retry with a fresh pair of IDs each time until the race is observed at
-	// least once; every single iteration must still see no raw errors and never two successes, regardless of
-	// whether that particular iteration happened to race.
+	// The exact interleaving can't be forced from the outside, so retry with fresh IDs until the race is observed
+	// at least once; every iteration must still see no raw errors and never two successes.
 	const maxAttempts = 40
 	sawConflict := false
 	for attempt := 0; attempt < maxAttempts && !sawConflict; attempt++ {
-		userID := uint64(7700600 + attempt)
+		userID1, userID2 := uint64(7700600+attempt*2), uint64(7700601+attempt*2)
 		newPID1 := uint32(900000600 + attempt*4)
 		newPID2 := newPID1 + 1
-		oldTarget1 := uint32(123461000 + attempt*4)
-		oldTarget2 := oldTarget1 + 1
+		oldTarget := uint32(123461000 + attempt*4)
+		// Names unique per attempt: an earlier attempt's (restored) rows still match theirs for 24 hours.
+		nameA, nameB := fmt.Sprintf("ConsoleA%d", attempt), fmt.Sprintf("ConsoleB%d", attempt)
 
-		ids := []uint32{newPID1, newPID2, oldTarget1, oldTarget2}
+		ids := []uint32{newPID1, newPID2, oldTarget}
 		clean := func() {
 			for _, id := range ids {
 				db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $1`, id) //nolint:errcheck
@@ -610,18 +604,16 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 		clean()
 		defer clean()
 
-		// Second row uses a different gsbrcd ('VDEP', not 'VDEE') - not because this race cares which game, but
-		// because the new UNIQUE(user_id, gsbrcd) constraint (code audit of release 2dcfbc3, tier 2 item 7) now
-		// rules out two rows sharing both. Two throwaway profiles on one console, each for a different game, is
-		// the real scenario this exercises; two rows for the very same (user_id, gsbrcd) is exactly what that
-		// same audit item's ON CONFLICT fix in login.go now prevents a login from ever creating again.
-		for pid, row := range map[uint32]struct{ name, gsbrcd string }{
-			newPID1: {"ConsoleA1", "VDEE"},
-			newPID2: {"ConsoleA2", "VDEP"},
+		for pid, row := range map[uint32]struct {
+			name string
+			uid  uint64
+		}{
+			newPID1: {nameA, userID1},
+			newPID2: {nameB, userID2},
 		} {
 			if _, err := db.pool.Exec(db.ctx,
-				`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, $3, '', '', '', $4, now())`,
-				pid, userID, row.gsbrcd, row.name); err != nil {
+				`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEE', '', '', '', $3, now())`,
+				pid, row.uid, row.name); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -629,13 +621,13 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 		results := make([]SelfServiceRestoreResult, 2)
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
-		run := func(i int, name string, target uint32, gsbrcd string) {
+		run := func(i int, name string) {
 			defer wg.Done()
-			results[i], errs[i] = db.SelfServiceRestore(name, since, common.CalcFriendCodeString(target, gsbrcd), "203.0.113.9")
+			results[i], errs[i] = db.SelfServiceRestore(name, since, common.CalcFriendCodeString(oldTarget, "VDEE"), "203.0.113.9")
 		}
 		wg.Add(2)
-		go run(0, "ConsoleA1", oldTarget1, "VDEE")
-		go run(1, "ConsoleA2", oldTarget2, "VDEP")
+		go run(0, nameA)
+		go run(1, nameB)
 		wg.Wait()
 
 		for i, err := range errs {
@@ -644,31 +636,25 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 			}
 		}
 
-		successes, conflicts := 0, 0
+		successes := 0
 		for _, r := range results {
 			switch {
 			case r.Success:
 				successes++
-			case r.Reason == "restore_conflict" || r.Reason == "no_matching_profile":
-				// restore_conflict: this iteration raced, and it was handled gracefully - the property under
-				// test. no_matching_profile: the per-console check in the candidate query itself already caught
-				// it (one call fully committed before the other's candidate query even ran) - not a failure of
-				// anything, just this iteration's timing not producing the race; try again.
-				if r.Reason == "restore_conflict" && r.RequestID <= 0 {
+			case r.Reason == "restore_conflict":
+				// This iteration raced, and it was handled gracefully - the property under test.
+				if r.RequestID <= 0 {
 					t.Fatalf("restore_conflict without the id of its request row: %+v", r)
 				}
-				conflicts++
+				sawConflict = true
+			case r.Reason == "friend_code_in_use":
+				// One call committed before the other's in-use check ran: no race this time; try again.
 			default:
 				t.Fatalf("attempt %d: unexpected result: %+v", attempt, r)
 			}
 		}
 		if successes != 1 {
 			t.Fatalf("attempt %d: expected exactly one success, got %d (%+v)", attempt, successes, results)
-		}
-		for _, r := range results {
-			if !r.Success && r.Reason == "restore_conflict" {
-				sawConflict = true
-			}
 		}
 	}
 	if !sawConflict {
@@ -695,24 +681,28 @@ func TestRestoreRequestsSuccessIndexPostgres(t *testing.T) {
 	clean()
 	defer clean()
 
-	insert := func(oldPID, newPID uint32, userID uint64, status, reason string) error {
+	insert := func(oldPID, newPID uint32, userID uint64, gsbrcd, status, reason string) error {
 		var id int64
-		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "", "Nate", "2243-3829-9392").Scan(&id)
+		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "", "Nate", "2243-3829-9392", gsbrcd).Scan(&id)
 	}
 
-	if err := insert(123456789, newPID, userID, "success", ""); err != nil {
+	if err := insert(123456789, newPID, userID, "VDEE0001", "success", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := insert(987654321, newPID, userID, "success", ""); err == nil {
+	if err := insert(987654321, newPID, userID, "VDEE0001", "success", ""); err == nil {
 		t.Fatal("expected the second successful row for the same profile to be refused by the unique index")
 	}
 	// A rejected row for the same profile is unaffected - only "success" rows are constrained.
-	if err := insert(0, newPID, userID, "rejected", "already_restored"); err != nil {
+	if err := insert(0, newPID, userID, "VDEE0001", "rejected", "already_restored"); err != nil {
 		t.Fatalf("a rejected row should still be allowed: %v", err)
 	}
-	// Same console (user_id), a different profile: refused by the per-console unique index even though
-	// new_profile_id differs.
-	if err := insert(555555555, newPID2, userID, "success", ""); err == nil {
-		t.Fatal("expected a second successful row for the same console (user_id) to be refused")
+	// Batch 24: the same save (user_id + gsbrcd), a different profile: refused by the per-save unique index even
+	// though new_profile_id differs.
+	if err := insert(555555555, newPID2, userID, "VDEE0001", "success", ""); err == nil {
+		t.Fatal("expected a second successful row for the same save (user_id, gsbrcd) to be refused")
+	}
+	// Another save on the same console is allowed (was refused by the old per-console index).
+	if err := insert(555555555, newPID2, userID, "VDEE0002", "success", ""); err != nil {
+		t.Fatalf("a second save on the same console should be allowed: %v", err)
 	}
 }

@@ -32,7 +32,11 @@ import (
 //
 // No 24-hour window at resolve time: the review was filed inside it, and mods may take longer. The rules that matter
 // are re-checked at resolve time instead: the candidate still exists on the same console, has no match_results, and
-// neither it nor its console has been restored since.
+// neither it nor its save (user_id, gsbrcd; batch 24, was: its console) has been restored since.
+//
+// Batch 24: a single candidate whose attempt is valid but over the per-console speed limit (SelfServiceRestore) becomes
+// a review the same way, with reason device_limit instead of ambiguous_profile (recordReview). A mod's pick is not
+// limited by, and not counted toward, that limit.
 
 const maxOpenReviewsPerName = 3
 
@@ -45,8 +49,8 @@ ORDER BY review_ref, id`
 	queryCountOpenReviewsForName = `SELECT count(DISTINCT review_ref) FROM ffc_restore_requests
 WHERE status = 'pending_review' AND ingame_name = $1`
 
-	queryInsertReviewRow = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code, review_ref)
-VALUES (0, $1, $2, 'pending_review', 'ambiguous_profile', $3, $4, $5, $6) RETURNING id`
+	queryInsertReviewRow = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code, review_ref, new_gsbrcd)
+VALUES (0, $1, $2, 'pending_review', $7, $3, $4, $5, $6, $8) RETURNING id`
 
 	querySetReviewRef = `UPDATE ffc_restore_requests SET review_ref = $1 WHERE id = $1`
 
@@ -57,7 +61,8 @@ WHERE review_ref = $1 ORDER BY id FOR UPDATE`
 
 	queryProfileHasPlayed = `SELECT EXISTS(SELECT 1 FROM match_results WHERE pid_a = $1 OR pid_b = $1)`
 
-	queryReviewChosen = `UPDATE ffc_restore_requests SET status = 'success', reason = '', old_profile_id = $2, reviewed_at = CURRENT_TIMESTAMP
+	// new_gsbrcd too (batch 24): a row filed before that column existed may still have ''.
+	queryReviewChosen = `UPDATE ffc_restore_requests SET status = 'success', reason = '', old_profile_id = $2, new_gsbrcd = $3, reviewed_at = CURRENT_TIMESTAMP
 WHERE id = $1`
 
 	queryCloseReview = `UPDATE ffc_restore_requests SET status = 'review_closed', reason = $2, reviewed_at = CURRENT_TIMESTAMP
@@ -73,7 +78,7 @@ WHERE review_ref = $1 AND status = 'pending_review'`
 	// server day it has playtime on (ffc_playtime_daily, so only while the ffcplay tracker runs; NULL = none recorded),
 	// whether it has match_results (a candidate that has can't be picked: ResolveRestoreReview refuses it as
 	// candidate_has_played) and how many connected battle sessions ffc_battles holds for it.
-	queryListRestoreReviews = `SELECT r.review_ref, r.id, r.new_profile_id, r.ingame_name, r.friend_code, r.created_at, u.created_at,
+	queryListRestoreReviews = `SELECT r.review_ref, r.id, r.new_profile_id, r.ingame_name, r.friend_code, r.created_at, r.reason, u.created_at,
 	u.last_ingamesn,
 	(SELECT min(p.day) FROM ffc_playtime_daily p WHERE p.profile_id = r.new_profile_id),
 	(SELECT max(p.day) FROM ffc_playtime_daily p WHERE p.profile_id = r.new_profile_id),
@@ -107,19 +112,21 @@ func friendCodeDigits(s string) string {
 	return string(b)
 }
 
-// recordAmbiguous handles SelfServiceRestore's "more than one candidate" case (see the file comment) and commits tx.
-// candidates are still locked by the caller's SELECT ... FOR UPDATE, so two identical attempts at once queue up there
-// and the second one finds the review the first one opened.
-func (c *Connection) recordAmbiguous(ctx context.Context, tx pgx.Tx, candidates []User, name, friendCode, ip string) (SelfServiceRestoreResult, error) {
+// recordReview handles SelfServiceRestore's "more than one candidate" case (see the file comment) and, since batch 24,
+// its "valid, but over the per-console speed limit" case (one candidate), and commits tx. reason goes on the review
+// rows (ambiguous_profile / device_limit), limitReason on the rejected rows written instead when the name already has
+// maxOpenReviewsPerName open reviews. candidates are still locked by the caller's SELECT ... FOR UPDATE, so two
+// identical attempts at once queue up there and the second one finds the review the first one opened.
+func (c *Connection) recordReview(ctx context.Context, tx pgx.Tx, candidates []User, name, friendCode, ip, reason, limitReason string) (SelfServiceRestoreResult, error) {
 	storedName, storedFC := truncateStoredText(name), truncateStoredText(friendCode)
 
 	// rows writes one row per candidate the pre-review way (rejected, old_profile_id 0) and commits.
-	rows := func(reason string) (SelfServiceRestoreResult, error) {
+	rows := func(rowReason string) (SelfServiceRestoreResult, error) {
 		var firstID int64
 		for _, cand := range candidates {
 			var id int64
-			if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", reason, ip,
-				storedName, storedFC).Scan(&id); err != nil {
+			if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", rowReason, ip,
+				storedName, storedFC, cand.GsbrCode).Scan(&id); err != nil {
 				return SelfServiceRestoreResult{}, err
 			}
 			if firstID == 0 || id < firstID {
@@ -129,7 +136,7 @@ func (c *Connection) recordAmbiguous(ctx context.Context, tx pgx.Tx, candidates 
 		if err := tx.Commit(ctx); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
-		return SelfServiceRestoreResult{Reason: reason, RequestID: firstID, Candidates: len(candidates)}, nil
+		return SelfServiceRestoreResult{Reason: rowReason, RequestID: firstID, Candidates: len(candidates)}, nil
 	}
 
 	validForOne := false
@@ -177,7 +184,7 @@ func (c *Connection) recordAmbiguous(ctx context.Context, tx pgx.Tx, candidates 
 			return SelfServiceRestoreResult{}, err
 		}
 		if open >= maxOpenReviewsPerName {
-			return rows("ambiguous_review_limit")
+			return rows(limitReason)
 		}
 	}
 
@@ -186,7 +193,7 @@ func (c *Connection) recordAmbiguous(ctx context.Context, tx pgx.Tx, candidates 
 			continue
 		}
 		var id int64
-		if err := tx.QueryRow(ctx, queryInsertReviewRow, cand.ProfileId, cand.UserId, ip, storedName, storedFC, ref).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, queryInsertReviewRow, cand.ProfileId, cand.UserId, ip, storedName, storedFC, ref, reason, cand.GsbrCode).Scan(&id); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		if ref == 0 {
@@ -201,7 +208,7 @@ func (c *Connection) recordAmbiguous(ctx context.Context, tx pgx.Tx, candidates 
 	if err := tx.Commit(ctx); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
-	return SelfServiceRestoreResult{Reason: "ambiguous_profile", RequestID: ref, Candidates: len(inReview), PendingReview: true, NewReview: newReview}, nil
+	return SelfServiceRestoreResult{Reason: reason, RequestID: ref, Candidates: len(inReview), PendingReview: true, NewReview: newReview}, nil
 }
 
 // ResolveRestoreReview restores the review's friend code onto throwawayPID, one of its candidates, as picked by a mod.
@@ -276,7 +283,7 @@ func (c *Connection) ResolveRestoreReview(ref int64, throwawayPID uint32) (SelfS
 	if played {
 		return refuse("candidate_has_played")
 	}
-	if err := tx.QueryRow(ctx, queryAlreadyRestored, throwawayPID, cand.UserId).Scan(&alreadyRestored); err != nil {
+	if err := tx.QueryRow(ctx, queryAlreadyRestored, throwawayPID, cand.UserId, cand.GsbrCode).Scan(&alreadyRestored); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	if alreadyRestored {
@@ -291,7 +298,7 @@ func (c *Connection) ResolveRestoreReview(ref int64, throwawayPID uint32) (SelfS
 		return refuse(reason) // incl. restore_conflict: tx is aborted, the deferred Rollback undoes everything
 	}
 
-	if _, err := tx.Exec(ctx, queryReviewChosen, chosenID, pid); err != nil {
+	if _, err := tx.Exec(ctx, queryReviewChosen, chosenID, pid, cand.GsbrCode); err != nil {
 		if isUniqueViolation(err) {
 			return refuse(reasonRestoreConflict)
 		}
@@ -332,6 +339,7 @@ func (c *Connection) DismissRestoreReview(ref int64) (int64, error) {
 // player only ever sees the R-code).
 type RestoreReview struct {
 	Ref        int64
+	Reason     string // batch 24: why it is a review - ambiguous_profile (several candidates) or device_limit
 	InGameName string
 	FriendCode string
 	CreatedAt  time.Time
@@ -363,17 +371,17 @@ func (c *Connection) ListRestoreReviews(limit int) ([]RestoreReview, error) {
 	var out []RestoreReview
 	for rows.Next() {
 		var ref, id, pid int64
-		var name, fc string
+		var name, fc, reason string
 		var createdAt time.Time
 		var profileCreatedAt *time.Time
 		var c RestoreReviewCandidate
-		if err := rows.Scan(&ref, &id, &pid, &name, &fc, &createdAt, &profileCreatedAt,
+		if err := rows.Scan(&ref, &id, &pid, &name, &fc, &createdAt, &reason, &profileCreatedAt,
 			&c.InGameName, &c.FirstSeenDay, &c.LastSeenDay, &c.HasPlayed, &c.BattleSessions); err != nil {
 			return nil, err
 		}
 		c.RequestID, c.ThrowawayProfileID, c.ProfileCreatedAt = id, uint32(pid), profileCreatedAt
 		if len(out) == 0 || out[len(out)-1].Ref != ref {
-			out = append(out, RestoreReview{Ref: ref, InGameName: name, FriendCode: fc, CreatedAt: createdAt})
+			out = append(out, RestoreReview{Ref: ref, Reason: reason, InGameName: name, FriendCode: fc, CreatedAt: createdAt})
 		}
 		r := &out[len(out)-1]
 		r.Candidates = append(r.Candidates, c)

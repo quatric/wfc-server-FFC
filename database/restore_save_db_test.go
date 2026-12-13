@@ -1,0 +1,427 @@
+package database
+
+import (
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"wwfc/common"
+)
+
+// Batch 24 (owner): one self-service restore per SAVE (user_id, gsbrcd), not per console; a per-console speed limit
+// (default 3 per rolling 7 days) whose overflow becomes a pending mod review; already_restored_save for a save that
+// already has its old friend code; new_gsbrcd backfilled idempotently. Live Postgres, skipped unless FFC_TEST_PG=1
+// (address from FFC_TEST_PG_ADDR, default 127.0.0.1).
+
+func startRestoreTestDB(t *testing.T) Connection {
+	t.Helper()
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	addr := os.Getenv("FFC_TEST_PG_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1"
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
+	db.UpdateTables()
+	if err := db.CreateMatchResultsTable(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRestoreRequestsTable(); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// restoreTestFixture inserts fresh throwaway profiles and cleans up every users / ffc_restore_requests row of the
+// consoles it touched.
+type restoreTestFixture struct {
+	t     *testing.T
+	db    *Connection
+	users []uint64
+}
+
+func (f *restoreTestFixture) clean() {
+	for _, uid := range f.users {
+		f.db.pool.Exec(f.db.ctx, `DELETE FROM ffc_restore_requests WHERE new_user_id = $1`, int64(uid)) //nolint:errcheck
+		f.db.pool.Exec(f.db.ctx, `DELETE FROM users WHERE user_id = $1`, int64(uid))                    //nolint:errcheck
+	}
+}
+
+func (f *restoreTestFixture) user(pid uint32, uid uint64, gsbrcd, name string) {
+	f.t.Helper()
+	f.users = append(f.users, uid)
+	if _, err := f.db.pool.Exec(f.db.ctx, `INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at)
+		VALUES ($1, $2, $3, '', '', '', $4, now())`, pid, uid, gsbrcd, name); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *restoreTestFixture) pidOf(uid uint64, gsbrcd string) uint32 {
+	f.t.Helper()
+	var pid uint32
+	if err := f.db.pool.QueryRow(f.db.ctx, `SELECT profile_id FROM users WHERE user_id = $1 AND gsbrcd = $2`, int64(uid), gsbrcd).Scan(&pid); err != nil {
+		f.t.Fatal(err)
+	}
+	return pid
+}
+
+func (f *restoreTestFixture) rowReason(id int64) (status, reason string) {
+	f.t.Helper()
+	if err := f.db.pool.QueryRow(f.db.ctx, `SELECT status, reason FROM ffc_restore_requests WHERE id = $1`, id).Scan(&status, &reason); err != nil {
+		f.t.Fatal(err)
+	}
+	return status, reason
+}
+
+// One restore per save: mal0ware's case (two old saves on one console, each with its own old friend code) restores
+// both; the same save can't restore twice and gets already_restored_save with an R-code; the old_profile_id check
+// still refuses on its own; an undone restore frees the save again.
+func TestSelfServiceRestorePerSavePostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+
+	const (
+		console            = 7702401
+		saveA, saveB       = "VDEE2401", "VDEE2402"
+		pidA, pidB, pidA2  = 900002401, 900002402, 900002403
+		oldA, oldB, oldA2  = 123462401, 123462402, 123462403
+		legacyUID          = 7702409
+		legacyPID          = 123462409 // a restored profile whose success row predates new_user_id (0) and new_gsbrcd ('')
+		legacyThrowawayPID = 900002409
+	)
+	f.users = append(f.users, console, legacyUID)
+	f.clean()
+	defer f.clean()
+	defer db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE old_profile_id = $1 OR new_profile_id = $1`, legacyPID) //nolint:errcheck
+	since := time.Now().Add(-time.Hour)
+
+	f.user(pidA, console, saveA, "SaveOne")
+	f.user(pidB, console, saveB, "SaveTwo")
+
+	// The first save restores.
+	r, err := db.SelfServiceRestore("SaveOne", since, common.CalcFriendCodeString(oldA, "VDEE"), "")
+	if err != nil || !r.Success || r.OldProfileID != oldA || r.NewProfileID != pidA {
+		t.Fatalf("first save: %+v %v", r, err)
+	}
+	// A second save on the same console restores too (no_matching_profile under the old per-console rule).
+	r, err = db.SelfServiceRestore("SaveTwo", since, common.CalcFriendCodeString(oldB, "VDEE"), "")
+	if err != nil || !r.Success || r.OldProfileID != oldB || r.NewProfileID != pidB {
+		t.Fatalf("second save on the same console: %+v %v", r, err)
+	}
+	var gsbrcd string
+	if err := db.pool.QueryRow(db.ctx, `SELECT new_gsbrcd FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'success'`, pidB).Scan(&gsbrcd); err != nil || gsbrcd != saveB {
+		t.Fatalf("success row's new_gsbrcd: %q %v", gsbrcd, err)
+	}
+
+	// The same save again (the restored row still matches the name for 24 h): already_restored_save, with the R-code
+	// of the row this attempt wrote, whatever friend code is typed - and nothing moved.
+	for _, fc := range []string{common.CalcFriendCodeString(oldA, "VDEE"), common.CalcFriendCodeString(oldA2, "VDEE"), "not a code"} {
+		r, err = db.SelfServiceRestore("SaveOne", since, fc, "")
+		if err != nil || r.Success || r.Reason != ReasonAlreadyRestoredSave || r.RequestID <= 0 || r.PendingReview {
+			t.Fatalf("same save again (%q): %+v %v", fc, r, err)
+		}
+		if st, reason := f.rowReason(r.RequestID); st != "rejected" || reason != ReasonAlreadyRestoredSave {
+			t.Fatalf("row %d: %s %s", r.RequestID, st, reason)
+		}
+	}
+	if got := f.pidOf(console, saveA); got != oldA {
+		t.Fatalf("save A moved to %d", got)
+	}
+
+	// The same save with a new throwaway profile (its restored profile deleted, the save logged in again): still
+	// that save, so already_restored_save - the per-save check on its own, not the old_profile_id one.
+	if _, err := db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, oldA); err != nil {
+		t.Fatal(err)
+	}
+	f.user(pidA2, console, saveA, "SaveOneAgain")
+	r, err = db.SelfServiceRestore("SaveOneAgain", since, common.CalcFriendCodeString(oldA2, "VDEE"), "")
+	if err != nil || r.Reason != ReasonAlreadyRestoredSave || r.RequestID <= 0 || r.NewProfileID != pidA2 {
+		t.Fatalf("same save, new throwaway: %+v %v", r, err)
+	}
+	if got := f.pidOf(console, saveA); got != pidA2 {
+		t.Fatalf("save A's new throwaway moved to %d", got)
+	}
+
+	// The old_profile_id check still refuses: a success row from before new_user_id/new_gsbrcd (0 / '') whose old
+	// profile id is this fresh profile's own id.
+	f.user(legacyPID, legacyUID, "VDEE2409", "LegacySave")
+	if _, err := db.pool.Exec(db.ctx, `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, status) VALUES ($1, $2, 'success')`,
+		legacyPID, legacyThrowawayPID); err != nil {
+		t.Fatal(err)
+	}
+	r, err = db.SelfServiceRestore("LegacySave", since, common.CalcFriendCodeString(oldA2+1, "VDEE"), "")
+	if err != nil || r.Success || r.Reason != ReasonAlreadyRestoredSave {
+		t.Fatalf("old_profile_id already restored: %+v %v", r, err)
+	}
+	if got := f.pidOf(legacyUID, "VDEE2409"); got != legacyPID {
+		t.Fatalf("legacy profile moved to %d", got)
+	}
+
+	// A name nobody has: still no_matching_profile with no row and no R-code (nothing about any friend code).
+	if r, err := db.SelfServiceRestore("NobodyHere2401", since, common.CalcFriendCodeString(oldA, "VDEE"), ""); err != nil || r.Reason != "no_matching_profile" || r.RequestID != 0 {
+		t.Fatalf("unknown name: %+v %v", r, err)
+	}
+
+	// Undo save B's restore: that save is restorable again.
+	var idB int64
+	if err := db.pool.QueryRow(db.ctx, `SELECT id FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'success'`, pidB).Scan(&idB); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.UndoRestore(idB, false); err != nil {
+		t.Fatal(err)
+	}
+	r, err = db.SelfServiceRestore("SaveTwo", since, common.CalcFriendCodeString(oldB, "VDEE"), "")
+	if err != nil || !r.Success {
+		t.Fatalf("save B after undo: %+v %v", r, err)
+	}
+}
+
+// The per-console speed limit: 3 self-service restores per rolling 7 days; a 4th valid attempt becomes a pending mod
+// review (same R-code on a retry) that a mod can resolve; a typo past the limit is still check_code; the window rolls.
+func TestSelfServiceRestoreDeviceLimitPostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+
+	const console = 7702411
+	f.users = append(f.users, console)
+	f.clean()
+	defer f.clean()
+	since := time.Now().Add(-time.Hour)
+
+	type save struct {
+		gsbrcd, name string
+		pid, old     uint32
+	}
+	saves := []save{
+		{"VDEE2411", "Dev1", 900002411, 123462411},
+		{"VDEE2412", "Dev2", 900002412, 123462412},
+		{"VDEE2413", "Dev3", 900002413, 123462413},
+		{"VDEE2414", "Dev4", 900002414, 123462414},
+		{"VDEE2415", "Dev5", 900002415, 123462415},
+	}
+	for _, s := range saves {
+		f.user(s.pid, console, s.gsbrcd, s.name)
+	}
+	fc := func(s save) string { return common.CalcFriendCodeString(s.old, "VDEE") }
+
+	for _, s := range saves[:3] {
+		if r, err := db.SelfServiceRestore(s.name, since, fc(s), ""); err != nil || !r.Success {
+			t.Fatalf("%s: %+v %v", s.name, r, err)
+		}
+	}
+
+	// The 4th: valid, so not refused - a pending review of this one candidate, nothing moved.
+	fourth := saves[3]
+	r, err := db.SelfServiceRestore(fourth.name, since, fc(fourth), "")
+	if err != nil || r.Success || !r.PendingReview || !r.NewReview || r.Reason != ReasonDeviceLimit || r.RequestID <= 0 || r.Candidates != 1 {
+		t.Fatalf("4th in 7 days: %+v %v", r, err)
+	}
+	ref := r.RequestID
+	if st, reason := f.rowReason(ref); st != "pending_review" || reason != ReasonDeviceLimit {
+		t.Fatalf("review row: %s %s", st, reason)
+	}
+	if got := f.pidOf(console, fourth.gsbrcd); got != fourth.pid {
+		t.Fatalf("4th save moved to %d before review", got)
+	}
+	// A retry: the same review and R-code.
+	if r, err := db.SelfServiceRestore(fourth.name, since, fc(fourth), ""); err != nil || !r.PendingReview || r.NewReview || r.RequestID != ref {
+		t.Fatalf("4th retry: %+v %v", r, err)
+	}
+	// The mods' queue shows it, with its reason.
+	reviews, err := db.ListRestoreReviews(200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for _, rv := range reviews {
+		if rv.Ref == ref {
+			listed = rv.Reason == ReasonDeviceLimit && len(rv.Candidates) == 1 && rv.Candidates[0].ThrowawayProfileID == fourth.pid
+		}
+	}
+	if !listed {
+		t.Fatalf("review %d not listed as a device_limit review: %+v", ref, reviews)
+	}
+	// A typo past the limit is still the player's to fix.
+	fifth := saves[4]
+	if r, err := db.SelfServiceRestore(fifth.name, since, "0000-0000-0001", ""); err != nil || r.Reason != "invalid_friend_code" || r.PendingReview {
+		t.Fatalf("typo past the limit: %+v %v", r, err)
+	}
+
+	// A mod resolves it: not limited, and not counted.
+	res, err := db.ResolveRestoreReview(ref, fourth.pid)
+	if err != nil || !res.Success || res.OldProfileID != fourth.old {
+		t.Fatalf("resolve: %+v %v", res, err)
+	}
+	// Still 3 self-service restores in the window: the 5th is a review too.
+	if r, err := db.SelfServiceRestore(fifth.name, since, fc(fifth), ""); err != nil || !r.PendingReview || r.Reason != ReasonDeviceLimit {
+		t.Fatalf("5th: %+v %v", r, err)
+	}
+	// The window rolls: the oldest restore is now 8 days old, so only 2 count and the 5th restores.
+	if _, err := db.pool.Exec(db.ctx, `UPDATE ffc_restore_requests SET created_at = LOCALTIMESTAMP - interval '8 days'
+		WHERE new_profile_id = $1 AND status = 'success'`, saves[0].pid); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := db.SelfServiceRestore(fifth.name, since, fc(fifth), ""); err != nil || !r.Success || r.OldProfileID != fifth.old {
+		t.Fatalf("5th after the window rolled: %+v %v", r, err)
+	}
+	// ... and the next one in the window is over the limit again (restores 2, 3 and 5 count).
+	var n int
+	if err := db.pool.QueryRow(db.ctx, queryCountDeviceRestores, int64(console), DefaultRestoreDeviceWindow.Seconds()).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("restores in the window: %d %v", n, err)
+	}
+	// A pending review still open for the 5th (from before the window rolled) is left for the mods: its pick now
+	// finds the save already restored.
+	if r, err := db.ResolveRestoreReview(func() int64 {
+		var id int64
+		db.pool.QueryRow(db.ctx, `SELECT review_ref FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'pending_review'`, fifth.pid).Scan(&id) //nolint:errcheck
+		return id
+	}(), fifth.pid); err != nil || r.Success || r.Reason != "candidate_gone" && r.Reason != "candidate_already_restored" {
+		t.Fatalf("stale review pick: %+v %v", r, err)
+	}
+
+	// A configured limit is honored: raised to 10, this console (3 in the window) restores again.
+	db.restoreLimit = RestoreDeviceLimit{Limit: 10}
+	f.user(900002416, console, "VDEE2416", "Dev6")
+	if r, err := db.SelfServiceRestore("Dev6", since, common.CalcFriendCodeString(123462416, "VDEE"), ""); err != nil || !r.Success {
+		t.Fatalf("limit 10: %+v %v", r, err)
+	}
+}
+
+// Two saves of one console restored at once, right below the limit: the console's advisory lock makes exactly one
+// of them the 3rd restore and the other a review - never 4 restores.
+func TestSelfServiceRestoreDeviceLimitConcurrentPostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+
+	const console = 7702421
+	f.users = append(f.users, console)
+	f.clean()
+	defer f.clean()
+	since := time.Now().Add(-time.Hour)
+
+	for i := uint32(0); i < 4; i++ {
+		f.user(900002421+i, console, "VDEE242"+string(rune('1'+i)), "Con"+string(rune('1'+i)))
+	}
+	for i := uint32(0); i < 2; i++ {
+		if r, err := db.SelfServiceRestore("Con"+string(rune('1'+i)), since, common.CalcFriendCodeString(123462421+i, "VDEE"), ""); err != nil || !r.Success {
+			t.Fatalf("setup %d: %+v %v", i, r, err)
+		}
+	}
+
+	results := make([]SelfServiceRestoreResult, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := uint32(0); i < 2; i++ {
+		wg.Add(1)
+		go func(i uint32) {
+			defer wg.Done()
+			results[i], errs[i] = db.SelfServiceRestore("Con"+string(rune('3'+i)), since, common.CalcFriendCodeString(123462423+i, "VDEE"), "")
+		}(i)
+	}
+	wg.Wait()
+	successes, reviews := 0, 0
+	for i, r := range results {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		switch {
+		case r.Success:
+			successes++
+		case r.PendingReview && r.Reason == ReasonDeviceLimit:
+			reviews++
+		default:
+			t.Fatalf("unexpected: %+v", r)
+		}
+	}
+	if successes != 1 || reviews != 1 {
+		t.Fatalf("want one restore and one review, got %+v", results)
+	}
+}
+
+// The new_gsbrcd migration: old rows are backfilled from the users row on the same console (throwaway for
+// rejected/undone rows, restored profile for a standing success), others keep it empty; re-running changes nothing; the
+// per-console unique index is gone and the per-save one is there. A legacy success row with an empty one doesn't block another save
+// of its console.
+func TestRestoreRequestsGsbrcdBackfillPostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+
+	const (
+		uidA, uidB, uidC = 7702431, 7702432, 7702433
+		throwawayA       = 900002431 // rejected row's profile, still a throwaway
+		restoredB        = 123462432 // success row's restored profile
+		throwawayB       = 900002432
+		otherConsolePID  = 900002433 // new_profile_id names a profile on another console: no backfill
+		goneThrowaway    = 900002434 // no users row at all: no backfill
+		freshB2          = 900002435 // another save of console B
+	)
+	f.users = append(f.users, uidA, uidB, uidC)
+	f.clean()
+	defer f.clean()
+
+	f.user(throwawayA, uidA, "VDEE2431", "BackA")
+	f.user(restoredB, uidB, "VDEE2432", "BackB")
+	f.user(otherConsolePID, uidC, "VDEE2433", "BackC")
+
+	insert := func(old, newPID uint32, uid uint64, status string) int64 {
+		t.Helper()
+		var id int64
+		if err := db.pool.QueryRow(db.ctx, `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status)
+			VALUES ($1, $2, $3, $4) RETURNING id`, old, newPID, int64(uid), status).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	idRejected := insert(0, throwawayA, uidA, "rejected")
+	idSuccess := insert(restoredB, throwawayB, uidB, "success")
+	idOther := insert(0, otherConsolePID, uidA, "rejected") // uidA's row naming uidC's profile
+	idGone := insert(0, goneThrowaway, uidA, "rejected")
+
+	gsbrcdOf := func(id int64) string {
+		t.Helper()
+		var g string
+		if err := db.pool.QueryRow(db.ctx, `SELECT new_gsbrcd FROM ffc_restore_requests WHERE id = $1`, id).Scan(&g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	want := map[int64]string{idRejected: "VDEE2431", idSuccess: "VDEE2432", idOther: "", idGone: ""}
+	for run := 1; run <= 2; run++ {
+		if err := db.CreateRestoreRequestsTable(); err != nil {
+			t.Fatalf("migration run %d: %v", run, err)
+		}
+		for id, g := range want {
+			if got := gsbrcdOf(id); got != g {
+				t.Fatalf("run %d: row %d new_gsbrcd %q, want %q", run, id, got, g)
+			}
+		}
+	}
+
+	var oldIdx, newIdx bool
+	if err := db.pool.QueryRow(db.ctx, `SELECT to_regclass('public.ffc_restore_requests_user_success_idx') IS NOT NULL,
+		to_regclass('public.ffc_restore_requests_save_success_idx') IS NOT NULL`).Scan(&oldIdx, &newIdx); err != nil {
+		t.Fatal(err)
+	}
+	if oldIdx || !newIdx {
+		t.Fatalf("indexes: per-console %v (want gone), per-save %v (want there)", oldIdx, newIdx)
+	}
+
+	// A legacy success row left at '' (here forced back) counts only for its own save: console B's other save restores.
+	if _, err := db.pool.Exec(db.ctx, `UPDATE ffc_restore_requests SET new_gsbrcd = '' WHERE id = $1`, idSuccess); err != nil {
+		t.Fatal(err)
+	}
+	f.user(freshB2, uidB, "VDEE2435", "BackB2")
+	since := time.Now().Add(-time.Hour)
+	if r, err := db.SelfServiceRestore("BackB2", since, common.CalcFriendCodeString(123462435, "VDEE"), ""); err != nil || !r.Success {
+		t.Fatalf("other save of a console with a legacy row: %+v %v", r, err)
+	}
+	if r, err := db.SelfServiceRestore("BackB", since, common.CalcFriendCodeString(123462436, "VDEE"), ""); err != nil || r.Reason != ReasonAlreadyRestoredSave {
+		t.Fatalf("the legacy row's own save: %+v %v", r, err)
+	}
+}

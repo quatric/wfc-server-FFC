@@ -124,6 +124,11 @@
           named. Off by default - both the page and its API endpoint 404 - until you turn it on. The admin-only
           /api/ffc/admin/restore_fc (and its undo/requests endpoints) work either way. -->
      <selfRestoreEnabled>false</selfRestoreEnabled>
+     <!-- Batch 24: one console may complete at most selfRestoreDeviceLimit self-service restores in any rolling
+          selfRestoreDeviceDays days (one restore per save still applies); a further valid attempt becomes a pending
+          mod review (the player gets an R-code), never a refusal. Absent or 0 = 3 per 7 days. -->
+     <selfRestoreDeviceLimit>3</selfRestoreDeviceLimit>
+     <selfRestoreDeviceDays>7</selfRestoreDeviceDays>
 
      <!-- Code audit of release 2dcfbc3. QR2 sessions can claim a dwc_pid (friend-code identity) over UDP; this
           checks that claim's UDP source IP against the same profile's own GP/TCP login address. Off (log-only)

@@ -74,6 +74,12 @@ type Config struct {
 	// (/ffc/restore_fc, /api/ffc/restore_fc). Absent or false = both return 404; the owner turns it on explicitly.
 	// The admin-only /api/ffc/admin/restore_fc (and its undo/requests endpoints) are unaffected either way.
 	SelfRestoreEnabled *bool `xml:"selfRestoreEnabled"`
+	// SelfRestoreDeviceLimit / SelfRestoreDeviceDays (batch 24, owner): one console may complete at most this many
+	// self-service restores in any rolling this-many days; a further valid attempt becomes a pending mod review
+	// (needs_admin + R-code), never a refusal. Absent or 0 or less = 3 per 7 days. The admin restore_fc and a mod's
+	// review pick are not limited.
+	SelfRestoreDeviceLimit *int `xml:"selfRestoreDeviceLimit"`
+	SelfRestoreDeviceDays  *int `xml:"selfRestoreDeviceDays"`
 
 	// FFCPatchDir (rollout 2026-11-30): data folder (not in git) for the player patch page /ffc/patch. It holds
 	// exactly one patch file (*.xdelta, *.bps or *.ips) and an optional notes.txt shown on the page. Absent = "ffc_patch"
@@ -199,6 +205,12 @@ func (b *BalanceEditorConfig) SetDefaults() {
 // ffc-decomp docs/sessions/fix03/NET-22.md; human decision 2026-11-10: 1 year).
 const DefaultRetentionDays = 365
 
+// Self-service restore per-console speed limit defaults (batch 24, owner): 3 restores per rolling 7 days.
+const (
+	DefaultSelfRestoreDeviceLimit = 3
+	DefaultSelfRestoreDeviceDays  = 7
+)
+
 type EventReportingConfig struct {
 	LogToDatabase bool                    `xml:"logToDatabase"`
 	Webhooks      []logging.WebhookConfig `xml:"discord>webhook"`
@@ -276,6 +288,14 @@ func GetConfig() Config {
 	if config.SelfRestoreEnabled == nil {
 		disabled := false
 		config.SelfRestoreEnabled = &disabled
+	}
+	if config.SelfRestoreDeviceLimit == nil || *config.SelfRestoreDeviceLimit <= 0 {
+		limit := DefaultSelfRestoreDeviceLimit
+		config.SelfRestoreDeviceLimit = &limit
+	}
+	if config.SelfRestoreDeviceDays == nil || *config.SelfRestoreDeviceDays <= 0 {
+		days := DefaultSelfRestoreDeviceDays
+		config.SelfRestoreDeviceDays = &days
 	}
 
 	if config.FFCPatchDir == "" {

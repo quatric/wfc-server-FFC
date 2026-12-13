@@ -73,3 +73,33 @@ func withLoadedConfig(t *testing.T, xmlText string, check func(Config)) {
 	}()
 	check(GetConfig())
 }
+
+// Batch 24: the self-service restore per-console speed limit defaults to 3 per 7 days when config.xml doesn't set
+// it (or sets 0 or less), and an explicit value is honored.
+func TestSelfRestoreDeviceLimitDefault(t *testing.T) {
+	example, err := os.ReadFile("../config_example.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := strings.NewReplacer("CHANGE_ME_DB_PASSWORD", "s3cret-db", "CHANGE_ME_API_SECRET", "a-real-admin-secret",
+		"<selfRestoreDeviceLimit>3</selfRestoreDeviceLimit>", "", "<selfRestoreDeviceDays>7</selfRestoreDeviceDays>", "").Replace(string(example))
+	if strings.Contains(base, "<selfRestoreDevice") {
+		t.Fatal("config_example.xml no longer has the exact elements this test strips")
+	}
+	want := func(c Config, limit, days int) {
+		t.Helper()
+		if c.SelfRestoreDeviceLimit == nil || *c.SelfRestoreDeviceLimit != limit || c.SelfRestoreDeviceDays == nil || *c.SelfRestoreDeviceDays != days {
+			t.Fatalf("got limit %v days %v, want %d/%d", c.SelfRestoreDeviceLimit, c.SelfRestoreDeviceDays, limit, days)
+		}
+	}
+	withLoadedConfig(t, base, func(c Config) { want(c, DefaultSelfRestoreDeviceLimit, DefaultSelfRestoreDeviceDays) })
+	if DefaultSelfRestoreDeviceLimit != 3 || DefaultSelfRestoreDeviceDays != 7 {
+		t.Fatal("the owner's default is 3 restores per 7 days")
+	}
+
+	set := strings.Replace(base, "</Config>", "<selfRestoreDeviceLimit>5</selfRestoreDeviceLimit><selfRestoreDeviceDays>2</selfRestoreDeviceDays></Config>", 1)
+	withLoadedConfig(t, set, func(c Config) { want(c, 5, 2) })
+
+	zero := strings.Replace(base, "</Config>", "<selfRestoreDeviceLimit>0</selfRestoreDeviceLimit><selfRestoreDeviceDays>-1</selfRestoreDeviceDays></Config>", 1)
+	withLoadedConfig(t, zero, func(c Config) { want(c, 3, 7) })
+}
