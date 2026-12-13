@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -35,9 +36,9 @@ func TestBatch25Blitzigon(t *testing.T) {
 	}
 	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, &VivoTier{Name: "Blitzigon", Tier: "B"}, nil)
 	want := "**B** tier · Air · Mid-Range / Large\n" +
-		"⭐ **Rank 20** · Gold fossil · score 100\n" +
-		"❤️ LP **540** +100\n⚔️ Atk **86** +5\n🛡️ Def **41** +5\n🎯 Acc **38** +5\n👟 Spd **12** +5\n" +
-		"**Support effects: Own AZ**\n⚔️ Atk ↑20% · 🛡️ Def ↓10%\n🎯 Acc ↑80% · 👟 Spd ↓40%\n" +
+		"**Rank 20** · Gold fossil · score 100\n" +
+		"LP **540** +100\nAtk **86** +5\nDef **41** +5\nAcc **38** +5\nSpd **12** +5\n" +
+		"**Support effects: Own AZ**\nAtk ↑20% · Def ↓10%\nAcc ↑80% · Spd ↓40%\n" +
 		"**Crit chance:** 20%"
 	if e.Title != "#121 Blitzigon" || e.Description != want || e.Thumbnail.URL != "attachment://medal.png" || e.Footer.Text != vivoCredit {
 		t.Fatalf("%q\n%s", e.Title, e.Description)
@@ -49,7 +50,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	}
 	// The bonus is flat at every rank (game code: stats of the rank first, then DinoMain_AddFields), shown the same way.
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 1, Fossil: "gold"}, nil, nil)
-	if !strings.Contains(e.Description, "⭐ **Rank 1** · Gold fossil · score 100\n❤️ LP **157** +100\n⚔️ Atk **27** +5\n🛡️ Def **13** +5\n🎯 Acc **33** +5\n👟 Spd **10** +5\n") ||
+	if !strings.Contains(e.Description, "**Rank 1** · Gold fossil · score 100\nLP **157** +100\nAtk **27** +5\nDef **13** +5\nAcc **33** +5\nSpd **10** +5\n") ||
 		strings.Contains(e.Description, "≈") {
 		t.Fatal(e.Description)
 	}
@@ -74,7 +75,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	// T-Rex: four silver fossils, silver arms by default; the long name in the title.
 	d, v, _ = VivoByName("Tyrannosaurus")
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: d.DefaultFossil}, nil, nil)
-	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n⭐ **Rank 20** · Silver fossil (arms≈) · score 100\n❤️ LP **620** +20\n⚔️ Atk **109** +10\n🛡️ Def **50**\n") {
+	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n**Rank 20** · Silver fossil (arms≈) · score 100\nLP **620** +20\nAtk **109** +10\nDef **50**\n") {
 		t.Fatal(e.Description)
 	}
 }
@@ -130,19 +131,19 @@ func TestBatch25AllCards(t *testing.T) {
 	}
 	// The More page names a super evolution both ways; Skills shows the team skill; inferred immunities are marked.
 	d, v, _ := VivoByName("Chasmo")
-	if m := VivoMoreEmbed(d, v, VivoState{}).Description; !strings.Contains(m, "**Super evolution:** into **Blitzigon** with a Miraculous Fossil Rock") {
+	if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); !strings.Contains(m, "[Super evolution]\n→ Blitzigon (gold fossil)\n") {
 		t.Fatal(m)
 	}
 	d, v, _ = VivoByName("Zombie Tyrannosaurus")
-	if m := VivoMoreEmbed(d, v, VivoState{}).Description; !strings.Contains(m, "**Immune to:** Sleep≈, Scare≈, Infection") ||
-		!strings.Contains(m, "-# ≈ = read from the game data") || !strings.Contains(m, "**Ability:** **Resurrect**") {
+	if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); !strings.Contains(m, "[Immune to]\nSleep≈, Scare≈, Infection\n") ||
+		!strings.Contains(m, "≈ = read from the game data") || !strings.Contains(m, "[Ability]\nResurrect: ") {
 		t.Fatal(m)
 	}
 	starts := 0 // abilities that start with a status have no description in the data
 	for _, v := range roster.List {
 		if d := vivoByRow(v.Row); d.Ability.Key == "startWithAStatus" {
 			starts++
-			if m := VivoMoreEmbed(d, v, VivoState{}).Description; !strings.Contains(m, "starts each battle with "+d.Ability.StartStatus.Name) {
+			if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); !strings.Contains(m, "starts each battle with "+d.Ability.StartStatus.Name) {
 				t.Fatal(m)
 			}
 		}
@@ -164,7 +165,7 @@ func vivoEmbedLimits(t *testing.T, name string, e *discordgo.MessageEmbed) {
 			t.Fatalf("%s: field over 1024", name)
 		}
 	}
-	if utf8.RuneCountInString(e.Title) > 256 || utf8.RuneCountInString(e.Description) > 4096 || n > 6000 || e.Description == "" {
+	if utf8.RuneCountInString(e.Title) > 256 || utf8.RuneCountInString(e.Description) > 4096 || n > 6000 || (e.Description == "" && len(e.Fields) == 0) || len(e.Fields) > 25 {
 		t.Fatalf("%s: %d characters", name, n)
 	}
 }
@@ -214,7 +215,7 @@ func TestBatch25Command(t *testing.T) {
 	calls := fd.take()
 	out := sentText(calls)
 	for _, w := range []string{`"title":"#121 Blitzigon"`, `"url":"attachment://medal.png"`, `filename="medal.png"`, `"parse":[]`,
-		`"custom_id":"vivo:skills:159:20:gold"`, `"custom_id":"vivo:more:159:20:gold"`, `"custom_id":"vivo:rank:159:20:gold"`, `❤️ LP **540** +100`} {
+		`"custom_id":"vivo:skills:159:20:gold"`, `"custom_id":"vivo:more:159:20:gold"`, `"custom_id":"vivo:rank:159:20:gold"`, `LP **540** +100`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}
@@ -227,7 +228,7 @@ func TestBatch25Command(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "vivo", strOpt("name", "T-Rex")))
-	if out := sentText(fd.take()); !strings.Contains(out, `"custom_id":"vivo:fossil:1:20:silver_arms"`) || !strings.Contains(out, `"label":"Silver fossil (legs≈)"`) ||
+	if out := sentText(fd.take()); !strings.Contains(out, `"custom_id":"vivo:fossil:1:20:silver_arms"`) || !strings.Contains(out, `"label":"Silver (legs)"`) ||
 		!strings.Contains(out, `"description":"+20 LP, +5 Def, +5 Spd"`) {
 		t.Fatal(out)
 	}
@@ -290,9 +291,13 @@ func TestBatch25Selects(t *testing.T) {
 	// Skills and More from the public card.
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:159:20:gold"))
 	out = sentText(fd.take())
-	for _, w := range []string{"**Blitzigon Blade** · R1 · 120 FP · Pow 38 (124)", "1 enemy · counterable", "**Blitzigon Bore** · R5 · 350 FP · Pow 88 (174)\n1 enemy · Excite 100% · counterable",
-		"Rotate: 80%", "Team skill: **Blitz Cleave** · 810 FP · Pow 164 (250)", `"flags":64`, `"disabled":true`} {
-		if !strings.Contains(out, strings.ReplaceAll(w, "\n", `\n`)) {
+	for _, w := range []string{`"name":"Blitzigon Blade · R1","value":"120 FP · Power 38 → 124 at R20\n1 enemy"`,
+		`"name":"Blitzigon Beam · R3","value":"200 FP · Power 60 → 146 at R20\n1 enemy · Rotate 80% · can't be countered"`,
+		`"name":"Blitzigon Bore · R5","value":"350 FP · Power 88 → 174 at R20\n1 enemy · Excite 100%"`,
+		`"name":"Harden · R7","value":"15 FP\n1 teammate · Harden: raises Defense"`,
+		`"name":"Team: Blitz Cleave","value":"810 FP · Power 164 → 250 at R20\nAll enemies (AZ+SZ) · can't be countered"`,
+		"Power → value at R20 with fossil", `"flags":64`, `"disabled":true`} {
+		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}
 	}
@@ -301,8 +306,9 @@ func TestBatch25Selects(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:more:159:20:gold"))
 	out = sentText(fd.take())
-	for _, w := range []string{"**Ability:** None", "**Super evolution:** from **Chasmo** with a Miraculous Fossil Rock (gold fossil); a silver fossil turns it back",
-		"**Growth:** Atk steady · Def early · Acc steady · Spd early", "**Dex:** Blitzigon is a super evolver", "**To obtain:** Super revive"} {
+	for _, w := range []string{`"name":"Ability","value":"None"`, `"name":"Super evolution","value":"from Chasmo (gold fossil)"`,
+		`"name":"Growth","value":"Atk steady · Def early · Acc steady · Spd early"`, `"name":"Era · Diet · Length","value":"No time period · Herbivore · 46 ft."`,
+		`"name":"Found at","value":"Super revive"`, `"name":"Dex","value":"Blitzigon is a super evolver`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}
@@ -411,7 +417,7 @@ func TestBatch25Emojis(t *testing.T) {
 	}
 	d, v, _ := VivoByName("Blitzigon")
 	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, nil, ic)
-	if !strings.Contains(e.Description, "<:ffc_air:502> Air") || !strings.Contains(e.Description, "<:ffc_lp:501> LP **540** +100") || strings.Contains(e.Description, "❤️") {
+	if !strings.Contains(e.Description, "<:ffc_air:502> Air") || !strings.Contains(e.Description, "<:ffc_lp:501> LP **540** +100") || strings.Contains(e.Description, "❤") {
 		t.Fatal(e.Description)
 	}
 	// All 12 exist: nothing created.
@@ -433,11 +439,11 @@ func TestBatch25Emojis(t *testing.T) {
 		t.Fatal(b.vivoIcons())
 	}
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, nil, b.vivoIcons())
-	if !strings.Contains(e.Description, "· Air ·") || !strings.Contains(e.Description, "❤️ LP **540**") || strings.Contains(e.Description, "<:") {
+	if !strings.Contains(e.Description, "· Air ·") || !strings.Contains(e.Description, "\nLP **540**") || strings.Contains(e.Description, "<:") {
 		t.Fatal(e.Description)
 	}
 	// An incomplete set is never used half.
-	if (VivoIcons{"lp": "<:ffc_lp:1>"}).Icon("lp") != "❤️" {
+	if (VivoIcons{"lp": "<:ffc_lp:1>"}).Icon("lp") != "" {
 		t.Fatal("partial set used")
 	}
 }
@@ -523,5 +529,94 @@ func TestBatch25Model(t *testing.T) {
 	if !strings.Contains(out, `"type":7`) || !strings.Contains(out, `"attachments":[]`) || !strings.Contains(out, `filename="medal.png"`) ||
 		!strings.Contains(out, `filename="model.png"`) || !strings.Contains(out, string(model)) || !strings.Contains(out, "attachment://model.png") {
 		t.Fatal(out)
+	}
+}
+
+// embedText: an embed as text: title, description, "[field name]\nvalue" per field, footer.
+func embedText(e *discordgo.MessageEmbed) string {
+	var b strings.Builder
+	b.WriteString(e.Title + "\n" + e.Description + "\n")
+	for _, f := range e.Fields {
+		b.WriteString("[" + f.Name + "]\n" + f.Value + "\n")
+	}
+	if e.Footer != nil {
+		b.WriteString(e.Footer.Text)
+	}
+	return b.String()
+}
+
+// isEmoji: a rune in the Unicode emoji ranges (pictographs, symbols and dingbats, flags, the emoji variation
+// selector and joiner). Arrows (↑ ↓ →), "·" and "≈" are punctuation, not emoji.
+func isEmoji(r rune) bool {
+	switch {
+	case r >= 0x1F000 && r <= 0x1FAFF, r >= 0x2600 && r <= 0x27BF, r >= 0x2B00 && r <= 0x2BFF, r >= 0x2300 && r <= 0x23FF,
+		r == 0xFE0F, r == 0x200D, r == 0x20E3, r == 0x00A9, r == 0x00AE, r == 0x2122, r >= 0x1F1E6 && r <= 0x1F1FF:
+		return true
+	}
+	return false
+}
+
+// Batch 26 (owner: "Can you reformat the skills and other pages to be much cleaner?"; "No emojis, they are cringe. Use
+// only in game elements"): Skills and More as short top-down fields within the limits; no Unicode emoji on any page,
+// only the game's icons as application emojis (or plain words).
+func TestBatch26Pages(t *testing.T) {
+	icons := VivoIcons{}
+	for k := range vivoIconKeys {
+		icons[k] = "<:" + vivoEmojiName(k) + ":123456789012345678>"
+	}
+	custom := regexp.MustCompile(`<:ffc_[a-z]+:\d+>`)
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		for _, ic := range []VivoIcons{nil, icons} {
+			for _, page := range []string{"stats", "skills", "more"} {
+				st := VivoState{Page: page, Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
+				e, comps, _, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "A", Note: "note"}, ic)
+				if err != nil {
+					t.Fatal(err)
+				}
+				vivoEmbedLimits(t, v.Short+" "+page, e)
+				if page != "stats" {
+					if e.Description != "" || e.Image != nil || len(e.Fields) == 0 || e.Thumbnail.URL != "attachment://medal.png" {
+						t.Fatal(v.Short, page, e.Description, e.Image)
+					}
+					for _, f := range e.Fields {
+						if f.Inline || f.Name == "" || f.Value == "" || utf8.RuneCountInString(f.Name) > 256 ||
+							utf8.RuneCountInString(custom.ReplaceAllString(f.Value, "I")) > 200 || strings.Count(f.Value, "\n") > 2 {
+							t.Fatalf("%s %s: field %q = %q", v.Short, page, f.Name, f.Value)
+						}
+					}
+				}
+				all := custom.ReplaceAllString(embedText(e), "")
+				b, _ := json.Marshal(comps)
+				all += string(b)
+				for _, r := range all {
+					if isEmoji(r) {
+						t.Fatalf("%s %s: emoji %q in %s", v.Short, page, r, all)
+					}
+				}
+			}
+		}
+	}
+	if !isEmoji('😱') || !isEmoji('⭐') || !isEmoji('❤') || !isEmoji('⚔') || isEmoji('→') || isEmoji('↑') || isEmoji('·') || isEmoji('≈') {
+		t.Fatal("isEmoji")
+	}
+	// The ≈ footnote only when something marked is shown; the silver part names carry ≈ only on the Stats fossil line.
+	d, v, _ := VivoByName("T-Rex")
+	if m := embedText(VivoMoreEmbed(d, v, VivoState{}, nil)); strings.Contains(m, "≈") {
+		t.Fatal(m)
+	}
+	if fossilShort("silver_arms") != "Silver (arms)" || fossilShort("gold") != "Gold" {
+		t.Fatal(fossilShort("silver_arms"))
+	}
+	// Plain words for the game's skill text.
+	for in, want := range map[string]string{"Recover using ally LP": "heals from ally LP", "Scare: 40% (team)": "Scare 40%",
+		"Poison: 30% Rotate: 80%": "Poison 30% · Rotate 80%", "Steal 100 FP: 50%": "steals 100 FP (50%)", "Evasion rate: 30%": "Quicken: evasion 30%",
+		"Counter: 50%": "Counter: 50%", "Attack AZ and SZ simultaneously": ""} {
+		if got := skillEffectText(VivoSkill{DescriptionPlain: in}); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+	if s := firstSentences("One. Two! Three? Four.", 2); s != "One. Two!" {
+		t.Fatal(s)
 	}
 }

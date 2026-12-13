@@ -15,8 +15,8 @@ import (
 // element icons are uploaded once as emojis of the bot's application ("ffc_lp", "ffc_fire", ...), so /vivo shows the
 // game's own pictures. At start (in the background): list the application's emojis, create only the missing ones
 // (idempotent), keep their ids in memory and in meta (vivo_emojis, "name=id,..."), log the result. If listing or a
-// creation fails (no permission, Discord down), /vivo uses plain labels instead (❤️ LP, ⚔️ Atk, 🛡️ Def, 🎯 Acc,
-// 👟 Spd, the element in words): the card always works. All or nothing: the emojis are used only when all 12 exist.
+// creation fails (no permission, Discord down), /vivo uses the plain words instead (LP, Atk, Def, Acc, Spd, Rank,
+// the element; batch 26: no Unicode emoji): the card always works. All or nothing: the emojis are used only when all 12 exist.
 
 const metaVivoEmojis = "vivo_emojis"
 
@@ -27,8 +27,9 @@ var vivoIconKeys = map[string]string{
 	"neutral": "element_neutral", "legendary": "element_legendary",
 }
 
-// vivoIconFallback: the plain label used without emojis ("" = the word alone).
-var vivoIconFallback = map[string]string{"rank": "⭐", "lp": "❤️", "atk": "⚔️", "def": "🛡️", "acc": "🎯", "spd": "👟"}
+// vivoIconFallback: the label used without the emojis: none (batch 26, owner: "No emojis, they are cringe. Use only
+// in game elements"): every icon already sits next to its word (LP, Atk, Rank, the element), so the word stands alone.
+var vivoIconFallback = map[string]string{}
 
 // VivoIcons: icon key -> "<:ffc_lp:id>"; nil or incomplete = the plain labels.
 type VivoIcons map[string]string

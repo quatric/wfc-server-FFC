@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -139,6 +140,17 @@ func fossilLabel(f string) string {
 	return f
 }
 
+// fossilShort: "Gold", "Silver (arms)" (the select; the ≈ on the part name is on the Stats page's fossil line).
+func fossilShort(f string) string {
+	if f == "gold" {
+		return "Gold"
+	}
+	if part, ok := strings.CutPrefix(f, "silver_"); ok {
+		return "Silver (" + part + ")"
+	}
+	return f
+}
+
 // bonusText: "+100 LP, +5 Atk, ..." (the non-zero gains).
 func bonusText(b VivoStats) string {
 	var out []string
@@ -248,86 +260,125 @@ func vivoEmbed(d *VivoData, v Vivosaur, st VivoState, text string) *discordgo.Me
 		Footer:    &discordgo.MessageEmbedFooter{Text: vivoCredit}}
 }
 
-// targetText: a skill's target in a few words.
+// vivoField: one top-down field (inline=false, phone-friendly), the value capped at Discord's 1024.
+func vivoField(name, value string) *discordgo.MessageEmbedField {
+	return &discordgo.MessageEmbedField{Name: truncRunes(name, 256), Value: truncRunes(value, 1024)}
+}
+
+// targetText: a skill's target in plain words (capitalised: it starts the line).
 func targetText(s VivoSkill) string {
 	switch s.Target.Side + "|" + s.Target.Count {
 	case "enemy|one":
 		return "1 enemy"
 	case "own team|one":
-		return "1 of own team"
+		return "1 teammate"
 	case "allies (not self)|allies":
-		return "allies"
+		return "Allies"
 	case "self|self":
-		return "self"
+		return "Self"
 	case "enemy|both teams":
-		return "both teams"
+		return "Both teams"
 	case "enemy|all (AZ+SZ)":
-		return "all enemies (AZ+SZ)"
+		return "All enemies (AZ+SZ)"
 	case "own team|whole team":
-		return "whole team"
+		return "Whole team"
 	case "enemy|random":
-		return "random enemies"
+		return "Random enemies"
 	}
-	return strings.TrimSpace(s.Target.Count + " " + s.Target.Side)
+	return titleCase(strings.TrimSpace(s.Target.Count + " " + s.Target.Side))
 }
 
-// counterText: the counter flags in words.
-func counterText(s VivoSkill) string {
-	switch {
-	case s.Counterable && s.AutoCounterable:
-		return "counterable"
-	case s.Counterable:
-		return "counterable (not by Auto Counter)"
-	case s.AutoCounterable:
-		return "only Auto Counter"
-	}
-	return "not counterable"
+// skillEffectWords: the game's skill text in plainer words (exact matches; anything else is reformatted by
+// skillEffectText).
+var skillEffectWords = map[string]string{
+	"Attack AZ and SZ simultaneously":        "", // the target already says it
+	"Recover using ally LP":                  "heals from ally LP",
+	"Give LP to allies":                      "gives own LP to allies",
+	"Eliminate all effects on a chosen ally": "clears its effects",
+	"Eliminate all effects (team)":           "clears all effects",
+	"Recover LP":                             "heals LP",
+	"Recover LP (team)":                      "heals LP",
+	"Recover LP & eliminate effects (team)":  "heals LP, clears effects",
+	"Recover LP and eliminate effects":       "heals LP, clears effects",
+	"Equalize FP":                            "evens out FP",
+	"Randomly attack team several times":     "several random hits",
+	"Use LP to inflict heavy damage":         "pays LP for heavy damage",
+	"Steal LP equal to amount of damage":     "steals LP equal to the damage",
+	"Inflict effects randomly":               "random effects",
+	"Chance of Instant KO":                   "chance of instant KO",
+	"Boost a stat randomly":                  "boosts a random stat",
+	"Raise Defense":                          "Harden: raises Defense",
+	"Greatly raise Defense":                  "Harden: greatly raises Defense",
+	"Raise Attack":                           "Enflame: raises Attack",
+	"Greatly raise Attack":                   "Enflame: greatly raises Attack",
+	"Sharply boost next attack's damage":     "Charge: next attack much stronger",
 }
 
-// skillLines: "**Name** · R3 · 200 FP · Pow 67 (176)" and "1 enemy · Scare 40% · counterable · <description>".
-func skillLines(s VivoSkill, label string) string {
-	first := "**" + gameText(s.Name) + "**"
+var (
+	skillPercentRe = regexp.MustCompile(`:\s*(\d+%)`)       // "Scare: 40%" -> "Scare 40%"
+	skillJoinRe    = regexp.MustCompile(`(\d+%)\s+([A-Z])`) // "Poison 30% Rotate 80%" -> "Poison 30% · Rotate 80%"
+)
+
+// skillEffectText: what the skill does, in plain words ("" when the target says it all).
+func skillEffectText(s VivoSkill) string {
+	d := strings.Join(strings.Fields(s.DescriptionPlain), " ")
+	if w, ok := skillEffectWords[d]; ok {
+		return w
+	}
+	d = strings.TrimSuffix(d, " (team)")
+	d = skillPercentRe.ReplaceAllString(d, " $1")
+	d = skillJoinRe.ReplaceAllString(d, "$1 · $2")
+	d = strings.Replace(d, "Evasion rate", "Quicken: evasion", 1)
+	d = strings.Replace(d, "Counter ", "Counter: ", 1)
+	if strings.HasPrefix(d, "Steal ") && strings.Contains(d, "FP") { // "Steal 100 FP 50%" -> "steals 100 FP (50%)"
+		if i := strings.LastIndex(d, " "); i > 0 && strings.HasSuffix(d, "%") {
+			d = "steals " + strings.TrimPrefix(d[:i], "Steal ") + " (" + d[i+1:] + ")"
+		}
+	}
+	return d
+}
+
+// skillField: one skill as a field: "Name · R3" and two short lines: "200 FP · Power 67 → 176 at R20", then
+// "1 enemy · Scare 40%" (target, effect, "can't be countered" for damaging hits on enemies that can't be).
+func skillField(s VivoSkill, label string) *discordgo.MessageEmbedField {
+	name := gameText(s.Name)
 	if label != "" {
-		first = label + ": " + first
+		name = label + ": " + name
+	} else if s.LearnRank > 0 {
+		name += fmt.Sprintf(" · R%d", s.LearnRank)
 	}
-	if s.LearnRank > 0 {
-		first += fmt.Sprintf(" · R%d", s.LearnRank)
-	}
-	first += fmt.Sprintf(" · %d FP", s.FP)
-	if s.Power > 0 {
-		first += fmt.Sprintf(" · Pow %d", s.Power)
+	first := fmt.Sprintf("%d FP", s.FP)
+	if s.Power > 1 {
+		first += fmt.Sprintf(" · Power %d", s.Power)
 		if s.ShownPowerRank20 > 0 {
-			first += fmt.Sprintf(" (%d)", s.ShownPowerRank20)
+			first += fmt.Sprintf(" → %d at R20", s.ShownPowerRank20)
 		}
 	}
 	second := []string{targetText(s)}
-	statusDesc := ""
-	if s.Status != nil && s.Status.Name != "" {
-		second = append(second, fmt.Sprintf("%s %d%%", s.Status.Name, s.Status.Chance))
-		statusDesc = fmt.Sprintf("%s: %d%%", s.Status.Name, s.Status.Chance)
+	if e := skillEffectText(s); e != "" {
+		second = append(second, gameText(e))
 	}
-	second = append(second, counterText(s))
-	if d := strings.TrimSpace(s.DescriptionPlain); d != "" && d != statusDesc {
-		second = append(second, gameText(d))
+	if s.Power > 1 && s.Target.Side == "enemy" && !s.Counterable {
+		second = append(second, "can't be countered")
 	}
-	return first + "\n" + strings.Join(second, " · ")
+	return vivoField(name, first+"\n"+strings.Join(second, " · "))
 }
 
-// VivoSkillsEmbed: the Skills page: every skill (learn rank, FP, power and the power the game shows at rank 20 with
-// the default fossil, target, status and chance, counter flags, description), the team skill and the link skill
-// when it isn't the first skill.
+// VivoSkillsEmbed: the Skills page, one field per skill (unlock rank in the name; FP and power, then target and
+// effect), the team skill, and the link skill when it isn't the first skill (it never is in this data).
 func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbed {
-	parts := []string{fmt.Sprintf("**Skills**\n-# R = rank learned · Pow (x) = shown at rank 20 with the %s", strings.ToLower(fossilLabel(d.DefaultFossil)))}
+	e := vivoEmbed(d, v, st, "")
 	for _, s := range d.Skills {
-		parts = append(parts, skillLines(s, ""))
+		e.Fields = append(e.Fields, skillField(s, ""))
 	}
 	if d.TeamSkill != nil && d.TeamSkill.Name != "" {
-		parts = append(parts, skillLines(*d.TeamSkill, "Team skill"))
+		e.Fields = append(e.Fields, skillField(*d.TeamSkill, "Team"))
 	}
 	if d.LinkSkill != nil && d.LinkSkill.Name != "" && (len(d.Skills) == 0 || d.LinkSkill.ID != d.Skills[0].ID) {
-		parts = append(parts, skillLines(*d.LinkSkill, "Link skill"))
+		e.Fields = append(e.Fields, skillField(*d.LinkSkill, "Link"))
 	}
-	return vivoEmbed(d, v, st, strings.Join(parts, "\n"))
+	e.Footer.Text = "Power → value at R20 with fossil · " + vivoCredit
+	return e
 }
 
 // growthWords: the growth rate of a stat in words (0 acts as 1).
@@ -336,33 +387,56 @@ var growthWords = map[int]string{0: "steady", 1: "steady", 2: "early", 3: "late"
 // vivoConfirmedImmune: the immunity flags the decomp confirmed (the others are inferred).
 var vivoConfirmedImmune = map[string]bool{"infection": true, "instant_ko": true}
 
-// VivoMoreEmbed: the More page: ability, super evolution, immunities, growth, dex text, era, diet, length, dig site
-// or how to obtain it.
-func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbed {
-	var lines []string
-	marked := false
+// firstSentences: at most n sentences of s.
+func firstSentences(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	count := 0
+	for i := 0; i < len(s); i++ {
+		if (s[i] == '.' || s[i] == '!' || s[i] == '?') && (i+1 == len(s) || s[i+1] == ' ') {
+			if count++; count == n {
+				return s[:i+1]
+			}
+		}
+	}
+	return s
+}
+
+// VivoMoreEmbed: the More page as short fields: Ability, Super evolution, Growth, Immune to (if any), Era · Diet ·
+// Length, Found at, Dex (at most 2 sentences).
+func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *discordgo.MessageEmbed {
+	e := vivoEmbed(d, v, st, "")
+	add := func(name, value string) {
+		if value != "" {
+			e.Fields = append(e.Fields, vivoField(name, value))
+		}
+	}
 	ability := "None"
 	switch {
 	case d.Ability.Key == "nothing" || d.Ability.Name == "":
 	case d.Ability.Description != "":
-		ability = "**" + gameText(d.Ability.Name) + "**: " + gameText(d.Ability.Description)
+		ability = gameText(d.Ability.Name) + ": " + gameText(d.Ability.Description)
 	case d.Ability.StartStatus != nil:
-		ability = "**" + gameText(d.Ability.Name) + "**: starts each battle with " + gameText(d.Ability.StartStatus.Name) + "."
+		ability = gameText(d.Ability.Name) + ": starts each battle with " + gameText(d.Ability.StartStatus.Name) + "."
 	default:
-		ability = "**" + gameText(d.Ability.Name) + "**"
+		ability = gameText(d.Ability.Name)
 	}
-	lines = append(lines, "**Ability:** "+ability)
+	add("Ability", ability)
 	evo := "None"
 	if se := d.SuperEvolution; se != nil {
-		item := "a Miraculous Fossil Rock (gold fossil)"
 		switch {
 		case se.IntoRow > 0 && rosterShortByRow(se.IntoRow) != "":
-			evo = "into **" + gameText(rosterShortByRow(se.IntoRow)) + "** with " + item
+			evo = "→ " + gameText(rosterShortByRow(se.IntoRow)) + " (gold fossil)"
 		case se.FromRow > 0 && rosterShortByRow(se.FromRow) != "":
-			evo = "from **" + gameText(rosterShortByRow(se.FromRow)) + "** with " + item + "; a silver fossil turns it back"
+			evo = "from " + gameText(rosterShortByRow(se.FromRow)) + " (gold fossil)"
 		}
 	}
-	lines = append(lines, "**Super evolution:** "+evo)
+	add("Super evolution", evo)
+	var gr []string
+	for _, s := range []struct{ k, n string }{{"atk", "Atk"}, {"def", "Def"}, {"acc", "Acc"}, {"spd", "Spd"}} {
+		gr = append(gr, withIcon(icons.Icon(s.k), s.n+" "+growthWords[d.GrowthRate[s.k]]))
+	}
+	add("Growth", strings.Join(gr, " · "))
+	marked := false
 	if len(d.Immune) > 0 {
 		var im []string
 		for _, s := range d.Immune {
@@ -376,43 +450,27 @@ func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbe
 			}
 			im = append(im, w)
 		}
-		lines = append(lines, "**Immune to:** "+strings.Join(im, ", "))
+		add("Immune to", strings.Join(im, ", "))
 	}
-	var gr []string
-	for _, s := range []struct{ k, n string }{{"atk", "Atk"}, {"def", "Def"}, {"acc", "Acc"}, {"spd", "Spd"}} {
-		gr = append(gr, s.n+" "+growthWords[d.GrowthRate[s.k]])
-	}
-	lines = append(lines, "**Growth:** "+strings.Join(gr, " · "))
-	if t := strings.TrimSpace(d.Dex.Description); t != "" {
-		lines = append(lines, "**Dex:** "+gameText(t))
-	}
-	if t := strings.TrimSpace(d.Dex.Museum.Description); t != "" {
-		lines = append(lines, "-# "+gameText(t))
-	}
-	var facts []string
+	var names, vals []string
 	if d.Dex.Era != "" {
-		facts = append(facts, "**Era:** "+gameText(d.Dex.Era))
+		names, vals = append(names, "Era"), append(vals, gameText(d.Dex.Era))
 	}
 	if d.Dex.Diet != "" && d.Dex.Diet != "unknown" {
-		facts = append(facts, "**Diet:** "+titleCase(d.Dex.Diet))
+		names, vals = append(names, "Diet"), append(vals, titleCase(d.Dex.Diet))
 	}
 	if l := strings.TrimSpace(d.Dex.Museum.Fields["Length"]); l != "" {
-		facts = append(facts, "**Length:** "+gameText(l))
+		names, vals = append(names, "Length"), append(vals, gameText(l))
 	}
-	if len(facts) > 0 {
-		lines = append(lines, strings.Join(facts, " · "))
+	if len(names) > 0 {
+		add(strings.Join(names, " · "), strings.Join(vals, " · "))
 	}
-	if o := strings.Join(strings.Fields(d.Dex.Obtain), " "); o != "" {
-		label := "To obtain"
-		if _, ok := d.Dex.Museum.Fields["Dig Site"]; ok {
-			label = "Dig site"
-		}
-		lines = append(lines, "**"+label+":** "+gameText(o))
-	}
+	add("Found at", gameText(strings.Join(strings.Fields(d.Dex.Obtain), " ")))
+	add("Dex", gameText(firstSentences(d.Dex.Description, 2)))
 	if marked {
-		lines = append(lines, "-# "+vivoInferred+" = read from the game data, not yet confirmed")
+		e.Footer.Text = vivoInferred + " = read from the game data, not yet confirmed · " + vivoCredit
 	}
-	return vivoEmbed(d, v, st, strings.Join(lines, "\n"))
+	return e
 }
 
 // VivoComponents: the buttons (the current page greyed out) and, on the stats page, the Rank and Fossil (more than
@@ -436,7 +494,7 @@ func VivoComponents(d *VivoData, st VivoState) []discordgo.MessageComponent {
 		var opts []discordgo.SelectMenuOption
 		for _, f := range fs {
 			_, bonus := d.StatsAt(20, f, vivoFossilScore)
-			opts = append(opts, discordgo.SelectMenuOption{Label: fossilLabel(f), Value: f, Description: bonusText(bonus), Default: f == st.Fossil})
+			opts = append(opts, discordgo.SelectMenuOption{Label: fossilShort(f), Value: f, Description: bonusText(bonus), Default: f == st.Fossil})
 		}
 		out = append(out, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
 			CustomID: st.ID("fossil"), Placeholder: "Fossil ▾", Options: opts}}})
@@ -452,7 +510,7 @@ func VivoCard(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoI
 	case "skills":
 		e = VivoSkillsEmbed(d, v, st)
 	case "more":
-		e = VivoMoreEmbed(d, v, st)
+		e = VivoMoreEmbed(d, v, st, icons)
 	default:
 		st.Page = "stats"
 		e = VivoStatsEmbed(d, v, st, tier, icons)

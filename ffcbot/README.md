@@ -1034,6 +1034,29 @@ errorcodes_db.go, features.go, help_card.go, data_policy.go, bot.go. No emoji an
   the owner contact and no "mod" in restore/60000/23xxx player texts; /dns public with no pings, the select private
   and turning, the help card; /h2h self and same-player replies, options; retention text), batch27_db_test.go (the
   error_codes update: idempotent, edited rows untouched, /error through the bot), updated batch 14/17c/20 tests.
+## Batch 26: cleaner /vivo Skills and More pages, no emoji (owner, 2026-12-13)
+Owner: "Can you reformat the skills and other pages to be much cleaner?" (a phone screenshot of T-Rex's Skills page: a
+text wall with a 3-line legend); "No emojis, they are cringe. Use only in game elements". Code: vivo.go, vivo_emoji.go.
+- **Skills page**: one field per skill (inline=false, top-down on phones), no legend. Name `Tyrant's Roar · R1`
+  (unlock rank); value two short lines: `200 FP · Power 67 → 176 at R20` (power left out for 0/1-power and utility
+  skills), then the target and the effect in plain words (`1 enemy · Scare 40%`, `All enemies (AZ+SZ)`, `Allies ·
+  heals from ally LP`, `1 teammate · Harden: raises Defense`), and `can't be countered` only on damaging hits on
+  enemies that can't be. The team skill is its own field, `Team: Tyrant's Breath`. Footer: `Power → value at R20
+  with fossil` + the credit.
+- **More page**: short fields: Ability; Super evolution (`→ T-Rex Lord (gold fossil)` / `from Chasmo (gold
+  fossil)` / None); Growth (one line, with the game's stat icons when the emojis exist); Immune to (only if any);
+  Era · Diet · Length (one line, the parts known); Found at (dig site or how to obtain it); Dex (at most 2
+  sentences). The ≈ footnote moves to the footer and appears only when an ≈-marked immunity is shown.
+- **No Unicode emoji** on any /vivo page: only the game's 12 icons as application emojis; without them, the plain
+  words (LP, Atk, Def, Acc, Spd, Rank, the element). Arrows (↑ ↓ →) and "·" stay (punctuation).
+- **Fossil select**: `Gold`, `Silver (arms)`; the ≈ on the silver part names stays only on the Stats page's fossil
+  line. The Stats page is otherwise unchanged (its ❤️/⚔️… fallback labels are gone with the emoji rule).
+- **Dropped**: the Skills legend; the "counterable (not by Auto Counter)" nuances (only "can't be countered" for
+  damaging hits); the More page's museum line and the item name "Miraculous Fossil Rock" / "a silver fossil turns it
+  back" (the field says "gold fossil"); dex text past 2 sentences.
+- Tests: batch25_test.go TestBatch26Pages (every dex row x 3 pages x emojis on/off: limits, Skills/More as fields of at
+  most 3 lines and 200 characters, names at most 256, no description or model image there, no character in the Unicode
+  emoji ranges anywhere incl. the components; the plain-word rewrites), the updated render and command tests.
 
 ## Batch 29: three channels, nine player commands, one mod command (owner, 2026-12-13)
 Owner: "I like all your suggestions, but keep code and tierlist". Code: zmod_groups.go, consolidate.go,
