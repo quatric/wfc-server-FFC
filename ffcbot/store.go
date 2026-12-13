@@ -98,7 +98,8 @@ UPDATE matches SET disputed_at = COALESCE(first_at, created_at) WHERE state = 'd
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_a boolean NOT NULL DEFAULT false;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_b boolean NOT NULL DEFAULT false;
 -- long_window: the one-sided window is 48 h (the silent player wasn't in the main server at the first answer); batch
--- 20: also set when the session is recorded if either player isn't in the main server (the unreported expiry).
+-- 20: also set when the session is recorded if either player isn't in the main server (the unreported expiry). Batch
+-- 21: no longer set for new sessions (everyone is pinged in their home server: 24 h); rows that have it keep 48 h.
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS long_window boolean NOT NULL DEFAULT false;
 -- cap_kind: which daily cap kept a final session unrated ('pair' / 'player'; set by the replay, shown on the post).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS cap_kind text NOT NULL DEFAULT '';
@@ -120,7 +121,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -167,11 +168,12 @@ type Match struct {
 	ReminderNamed      bool   // the reminder line names the silent player (their /settings)
 	ModqReminded       bool   // the 48 h dispute reminder was posted
 	AutoWindowDone     bool   // the 24 h dispute window of a modded result is over (button removed)
+	DecidedIn          string // batch 21: the server whose mod settled, voided or corrected it ("" = none)
 }
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
-	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind`
+	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind, decided_in`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -181,7 +183,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
 		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
-		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind)
+		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind, &m.DecidedIn)
 	if err != nil {
 		return nil, err
 	}
