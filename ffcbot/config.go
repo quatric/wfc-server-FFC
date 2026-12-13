@@ -34,6 +34,7 @@ type Config struct {
 	Batch17b             // batch 17b social features: lfb, rating_tiers (config_batch17b.go)
 	Batch17C             // tournament_role, tournament_threads, ... (config_batch17c.go)
 	Batch22              // tier_labels, vivosaur_names (config_batch22.go)
+	Batch27              // owner_contact_name (config_batch27.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
 	seasons SeasonRule // from RatingDay + Seasons, set by Validate
@@ -274,6 +275,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateBatch17b()...)
 	errs = append(errs, c.validateBatch17C()...)
 	errs = append(errs, c.validateBatch22()...)
+	errs = append(errs, c.validateBatch27()...)
 	return errors.Join(errs...)
 }
 

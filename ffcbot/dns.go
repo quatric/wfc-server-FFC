@@ -1,32 +1,157 @@
 package main
 
 import (
+	"fmt"
+	"log"
+	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// /dns (batch 14): our DNS value (config dns_ip) and connection tips, as a public help reply. With no dns_ip in the
-// config the value line says to ask a mod.
+// /dns (batch 14; batch 27 rewritten to the owner's join instructions, owner: "The /dns command is slightly wrong.
+// Here are the join instructions for you to reference"). The owner's text is the source; the wording is theirs.
+//   - The public reply (DNSText): what every system needs, the DNS in the form the DS takes (066.042.113.101, from
+//     the config's dns_ip, zero-padded), and "Bonus Data: The original gifts are back." Under it a select "Which
+//     system?": DS / DS Lite, DSi, 3DS / 2DS, melonDS, "Played on Wiimmfi or Nintendo WFC before?" and "Other errors".
+//   - A choice answers privately with that section's numbered steps (DNSSection); the private answer keeps the select,
+//     so picking another system turns the same private message.
+//   - One home: /help "DNS and Wi-Fi" shows the same DNSText with the same select (help_card.go); "Connection help"
+//     and the panel point to /dns. The restore steps (Wiimmfi section) use the config's restore_url; the owner's
+//     contact is the plain name owner_contact_name ("@totomam"; every reply still has empty allowed_mentions).
+//   - No emoji (owner: "No emojis, they are cringe"). "Plaza: TBA" and "Modded play: TBA" are left out.
 
-var dnsCommand = &discordgo.ApplicationCommand{Name: "dns", Description: "The DNS to enter in the game, and connection tips"}
+var dnsCommand = &discordgo.ApplicationCommand{Name: "dns", Description: "How to connect: the DNS and the steps for your system"}
 
-// DNSText: the /dns reply and the /help topic "DNS and Wi-Fi" (batch 20: one short line per kind of console).
-func DNSText(dnsIP string) string {
-	value := "• Our DNS: **ask a mod** (it isn't set in the bot yet)."
-	if dnsIP != "" {
-		value = "• Our DNS: `" + dnsIP + "` in **Primary DNS and Secondary DNS both**."
+const (
+	dnsSelectID = "dns:sys"
+	// DefaultDNSPadded: the owner's DNS as the DS takes it, when the config has no dns_ip.
+	DefaultDNSPadded = "066.042.113.101"
+	// dnsNeeds: the owner's first line.
+	dnsNeeds = "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS)."
+	// dnsBonus: the owner's news line.
+	dnsBonus = "Bonus Data: The original gifts are back."
+)
+
+// DNSPadded: an IPv4 address as the DS settings take it, each part three digits ("66.42.113.101" ->
+// "066.042.113.101"); empty or not an address -> DefaultDNSPadded.
+func DNSPadded(ip string) string {
+	parts := strings.Split(strings.TrimSpace(ip), ".")
+	if len(parts) != 4 {
+		return DefaultDNSPadded
 	}
+	for k, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || n > 255 {
+			return DefaultDNSPadded
+		}
+		parts[k] = fmt.Sprintf("%03d", n)
+	}
+	return strings.Join(parts, ".")
+}
+
+// DNSText: the /dns reply and the body of the /help topic "DNS and Wi-Fi" (one home). dnsIP = the config's dns_ip.
+func DNSText(dnsIP string) string {
 	return strings.Join([]string{
-		"**DNS and Wi-Fi**",
-		value,
-		"• Where: Wi-Fi menu > Nintendo WFC Settings > your connection. Auto-obtain DNS: **No**. Save and test.",
-		"• DS, DS Lite, DSi: only **Open** or **WEP** Wi-Fi (no WPA/WPA2, also on a 3DS).",
-		"• 3DS / 2DS: System Settings > Internet Settings > **Nintendo DS Connections**. Your normal one stays on Auto.",
-		"• Hotspot: Open or WEP, power saving off, phone awake.",
-		"• melonDS / Delta: set it in the game, not your PC (or in Delta's DNS setting). melonDS: no Wi-Fi password.",
-		"• Error code? `/error code:<number>`",
+		dnsNeeds,
+		"DNS: `" + DNSPadded(dnsIP) + "` for Primary and Secondary DNS, with Auto-obtain DNS: No.",
+		"Select your system below for the steps.",
+		dnsBonus,
 	}, "\n")
 }
 
-func (b *Bot) cmdDNS(i *discordgo.InteractionCreate) { b.replyPublic(i, DNSText(b.cfg().DNSIP)) }
+// dnsSections: the select's options, in the owner's order.
+var dnsSections = []struct{ Value, Label string }{
+	{"ds", "DS / DS Lite"},
+	{"dsi", "DSi"},
+	{"3ds", "3DS / 2DS"},
+	{"melonds", "melonDS"},
+	{"restore", "Played on Wiimmfi or Nintendo WFC before?"},
+	{"errors", "Other errors"},
+}
+
+// DNSSelect: the "Which system?" select (current = the section shown, marked as default).
+func DNSSelect(current string) discordgo.MessageComponent {
+	var opts []discordgo.SelectMenuOption
+	for _, s := range dnsSections {
+		opts = append(opts, discordgo.SelectMenuOption{Label: s.Label, Value: s.Value, Default: s.Value == current})
+	}
+	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
+		CustomID: dnsSelectID, Placeholder: "Which system?", Options: opts}}}
+}
+
+// DNSSection: one section of the owner's join instructions ("" for an unknown one). dns = DNSPadded, restoreURL =
+// the restore page, owner = the owner's mention.
+func DNSSection(section, dns, restoreURL, owner string) string {
+	dnsSteps := []string{"3. Auto-obtain DNS: No", "   Primary and Secondary DNS: `" + dns + "`", "4. Save > Test Connection"}
+	var lines []string
+	switch section {
+	case "ds":
+		lines = append([]string{"**DS / DS Lite**",
+			"1. In game: Multiplayer > Settings > Yes",
+			"2. In the game's Settings: Nintendo Wi-Fi Connection Settings > Connection 1 > Search for an Access Point (do NOT hit manual) > your network"},
+			dnsSteps...)
+	case "dsi":
+		lines = append([]string{"**DSi**",
+			"Use the console's System Settings, not the game's:",
+			"1. System Settings > Internet > Connection Settings > Connection 1, 2 or 3 (not 4-6)",
+			"2. Set up your network"}, dnsSteps...)
+	case "3ds":
+		lines = append([]string{"**3DS / 2DS**",
+			"Use the console's System Settings, not the game's:",
+			"1. System Settings > Internet Settings > Nintendo DS Connections > Connection 1",
+			"2. Set up your network"}, dnsSteps...)
+	case "melonds":
+		lines = append([]string{"**Emulator: melonDS**",
+			"1. In game: Multiplayer > Settings > Yes",
+			"2. In the game's Settings: Nintendo Wi-Fi Connection Settings > Connection 1 > Search for an Access Point > melonAP"},
+			dnsSteps...)
+	case "restore":
+		lines = []string{"**Played on Wiimmfi or Nintendo WFC before?**",
+			"Don't erase anything. You keep your old friend code.",
+			"1. Connect once. You'll get error 60000, that's expected.",
+			"2. Within 24 hours, and before battling anyone, put your friend code and in-game name here: " + restoreURL,
+			"3. Connect again",
+			"If the page says it didn't work, message " + owner}
+	case "errors":
+		lines = []string{"**Other errors**",
+			"20100 / 20110: DNS wrong or still on auto. Recheck the DNS.",
+			"23502: Usually DNS too. Recheck it first.",
+			"Starts with 5: Wi-Fi/router problem.",
+			"Other codes starting with 23: Verify you have read the directions carefully, then message " + owner + " directly",
+			"Any code: `/error code:<number>`"}
+	default:
+		return ""
+	}
+	return strings.Join(lines, "\n")
+}
+
+// cmdDNS: the public /dns reply with the system select (no pings).
+func (b *Bot) cmdDNS(i *discordgo.InteractionCreate) {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: DNSText(b.cfg().DNSIP), Components: []discordgo.MessageComponent{DNSSelect("")},
+			AllowedMentions: noMentions()}}); err != nil {
+		log.Printf("dns reply: %v", err)
+		return
+	}
+	b.stickyPosted(i.ChannelID)
+}
+
+// onDNSSelect: a system picked (under /dns or on the help card): that section privately, with the select to pick
+// another (a new private message from a public post, the same message turned on a private one).
+func (b *Bot) onDNSSelect(i *discordgo.InteractionCreate) {
+	section := ""
+	if v := i.MessageComponentData().Values; len(v) > 0 {
+		section = v[0]
+	}
+	cfg := b.cfg()
+	text := DNSSection(section, DNSPadded(cfg.DNSIP), cfg.Restore(), cfg.OwnerContact())
+	if text == "" {
+		b.replyEphemeral(i, "Pick a system from the list under `/dns`.")
+		return
+	}
+	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Embeds: []*discordgo.MessageEmbed{},
+		Components: []discordgo.MessageComponent{DNSSelect(section)}}); err != nil {
+		log.Printf("dns section: %v", err)
+	}
+}

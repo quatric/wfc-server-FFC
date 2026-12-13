@@ -90,6 +90,11 @@ func (b *Bot) loadErrorRows() ([]ErrorRow, error) {
 		if err := b.store.SeedErrorCodes(ctx, ErrorTable); err != nil {
 			return nil, err
 		}
+		if n, err := b.store.UpdateErrorDefaults27(ctx); err != nil { // batch 27: the owner's texts, unedited rows only
+			return nil, err
+		} else if n > 0 {
+			log.Printf("error table: %d unedited row(s) moved to the batch 27 text", n)
+		}
 		st.mu.Lock()
 		st.errSeeded = true
 		st.mu.Unlock()
@@ -218,7 +223,7 @@ func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 	log.Printf("mod %s edited error %s", i.Member.User.ID, rangeText(from, to))
 	b.modLogAll(ctx, fmt.Sprintf("📝 %s edited the /error text of %s: **%s**", mention(i.Member.User.ID), rangeText(from, to), escapeName(title)))
 	cfg := b.cfg()
-	b.replyEphemeral(i, truncRunes("Saved. /error now says:\n\n"+ErrorTextIn(b.errorTable(), strconv.Itoa(from), cfg.DNSIP, cfg.Restore()), 1990))
+	b.replyEphemeral(i, truncRunes("Saved. /error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
 }
 
 // ErrorListText: /mod error-list.

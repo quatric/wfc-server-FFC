@@ -24,18 +24,18 @@ func TestErrorLookup(t *testing.T) {
 		typed, code, want string
 	}{
 		{"60000", "60000", restorePage},
-		{"060000", "60000", "OLD friend code"},
+		{"060000", "60000", "old friend code"}, // batch 27: the owner's restore steps
 		{"60123", "60123", restorePage},
-		{"20110", "20110", "Auto-obtain DNS"},
-		{"20102", "20102", "Primary and Secondary"},
+		{"20110", "20110", "still on auto"}, // batch 27
+		{"20102", "20102", "Recheck the DNS"},
 		{"20500", "20500", "DNS"},
-		{"23502", "23502", "left on Auto"},
-		{"23400", "23400", "timed out"},
+		{"23502", "23502", "Usually DNS too"},
+		{"23400", "23400", "read the directions carefully"},
 		{"24100", "24100", "busy"},
-		{"51100", "51100", "**WEP**"},
-		{"51330", "51330", "**Open**"},
-		{"52102", "52102", "no internet"},
-		{"52010", "52010", "DHCP"},
+		{"51100", "51100", "Wi-Fi/router problem"},
+		{"51330", "51330", "Wi-Fi/router problem"},
+		{"52102", "52102", "Wi-Fi/router problem"},
+		{"52010", "52010", "Wi-Fi/router problem"}, {"57123", "57123", "Wi-Fi/router problem"},
 		{"80430", "80430", "same home Wi-Fi"},
 		{"86420", "86420", "retried several times"},
 		{"86123", "86123", "NAT negotiation"},
@@ -75,10 +75,10 @@ func TestErrorTableSane(t *testing.T) {
 }
 
 func TestErrorText(t *testing.T) {
-	if s := ErrorText("20110", "66.42.113.101"); !strings.Contains(s, "`66.42.113.101`") || !strings.Contains(s, "Primary and Secondary") {
+	if s := ErrorText("20110", "66.42.113.101"); !strings.Contains(s, "`066.042.113.101`") || !strings.Contains(s, "Primary and Secondary") {
 		t.Fatal(s)
 	}
-	if s := ErrorText("20110", ""); !strings.Contains(s, "ask a mod") {
+	if s := ErrorText("20110", ""); !strings.Contains(s, "`066.042.113.101`") || strings.Contains(s, "ask a mod") { // batch 27: the owner's DNS
 		t.Fatal(s)
 	}
 	if s := ErrorText("60000", "1.2.3.4"); strings.Contains(s, "1.2.3.4") {
@@ -140,14 +140,14 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	cfg.RestoreURL = ""
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`66.42.113.101`") || !strings.Contains(s, "WEP") {
+	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`066.042.113.101`") || !strings.Contains(s, "WEP") {
 		t.Fatal(s)
 	}
 	cfg.DNSIP = ""
 	b.cfgp.Store(&cfg)
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "ask a mod") {
+	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`066.042.113.101`") || strings.Contains(s, "ask a mod") { // batch 27: the owner's DNS
 		t.Fatal(s)
 	}
 	found := map[string]bool{}
@@ -160,8 +160,9 @@ func TestErrorAndDNSCommands(t *testing.T) {
 }
 
 func TestDNSText(t *testing.T) {
-	s := DNSText("66.42.113.101")
-	for _, want := range []string{"`66.42.113.101`", "Secondary DNS both", "**Open**", "**WEP**", "power saving", "melonDS", "Delta"} {
+	s := DNSText("66.42.113.101") // batch 27: the owner's join instructions
+	for _, want := range []string{"`066.042.113.101`", "Primary and Secondary DNS", "open or WEP", "WPA won't work", "Auto-obtain DNS: No",
+		"Bonus Data: The original gifts are back."} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q: %s", want, s)
 		}

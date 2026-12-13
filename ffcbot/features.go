@@ -324,7 +324,8 @@ func (b *Bot) startupMessage() {
 //   - the looking-for-battle board (batch 22: and its tier choice), battle pings, rematch: HelpFinding
 //   - the vivosaur tier list, /tierlist (batch 22), and /vivo, one vivosaur's card (batch 25): HelpTierList
 //   - tournaments (never change Elo): HelpTournaments
-//   - error codes, R-code restore: HelpConnection; DNS and Wi-Fi: HelpDNS (/dns)
+//   - error codes: HelpConnection; DNS, Wi-Fi, each system's steps and the restore steps: HelpDNS (/dns; batch 27:
+//     the owner's join instructions, dns.go)
 //   - commands for your data, /settings, /forget-me, no DMs: HelpData; what is kept and how long: HelpPolicy
 
 const (
@@ -444,15 +445,15 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Battle and report as usual. First to the wins needed (best of 1, 3 or 5) takes the set.",
 			"• No-show time? Not ready in time while your opponent is = you lose the set.",
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
-	case HelpConnection:
+	case HelpConnection: // batch 27: the steps live in /dns only (the owner's join instructions)
 		return strings.Join([]string{"**Connection help**",
-			"• Error code? `/error code:<number>` (or a message's Apps menu > **Explain FFC error**).",
-			"• DNS and Wi-Fi tips: `/dns`.",
-			"• **Lost your friend code?** The restore page gives you an R-code (like R-12). Post it in any FFC server or ask a mod.",
-			"• The mod checks the code is yours, then moves it onto your profile. They may give you a code to add in the game: error 60000 then is normal."}, "\n")
+			"• How to connect, step by step for your system: `/dns`.",
+			"• Played on Wiimmfi or Nintendo WFC before? `/dns`, then select that option: you keep your old friend code.",
+			"• Error code? `/error code:<number>` (or a message's Apps menu > **Explain FFC error**)."}, "\n")
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"• `/profile` (or `/profile @someone`), **More stats**, `/h2h @player`, `/leaderboard`, `/reports`.",
+			"• `/profile` (or `/profile @someone`), **More stats**, `/leaderboard`, `/reports`.",
+			"• `/h2h player:@x` for you vs x · add `versus:@y` for x vs y.",
 			"• `/settings hide_from_leaderboard:True`: off the leaderboards, your playtime hidden.",
 			"• `/settings rating_tier:on`: a Bronze/Silver/Gold… role where a server uses them.",
 			"• `/forget-me`: unlinks your games and deletes your bot data.",
@@ -460,7 +461,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
 	case HelpDNS:
-		return DNSText("") // the card shows the configured value (help_card.go helpText)
+		return "**DNS and Wi-Fi**\n" + DNSText("") // the card shows the configured value (help_card.go helpText)
 	case HelpMods:
 		return strings.Join([]string{"**For mods**",
 			"**Every approved server (all equal)**",
@@ -627,15 +628,23 @@ func HeadToHead(ms []*Match, a string) H2H {
 	return h
 }
 
+// H2HSelfText: /h2h with yourself as the player and no versus (batch 27).
+const H2HSelfText = "That's you. To compare two other players, add the **versus** option: select it after picking the first player."
+
 func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	other := optUser(b.s, opts, "user")
+	other := optUser(b.s, opts, "player") // batch 27: was "user" / "vs"
 	if other == nil {
 		b.replyEphemeral(i, "Pick a player.")
 		return
 	}
 	a := i.Member.User.ID
-	if vs := optUser(b.s, opts, "vs"); vs != nil {
+	vs := optUser(b.s, opts, "versus")
+	if vs != nil {
 		a = vs.ID
+	}
+	if vs == nil && other.ID == a {
+		b.replyEphemeral(i, H2HSelfText)
+		return
 	}
 	if a == other.ID {
 		b.replyEphemeral(i, "Pick two different players.")

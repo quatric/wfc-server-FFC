@@ -113,8 +113,9 @@ var commands = []*discordgo.ApplicationCommand{
 	helpCommand,
 	errorCommand, dnsCommand, // batch 14: errorcodes.go, dns.go
 	{Name: "h2h", Description: "Head-to-head record against another player", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The other player", Required: true},
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "vs", Description: "Compare two other players instead of you"},
+		// Batch 27 (owner: "the 2nd it's not clear how to add"): player / versus, was user / vs.
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "Player to compare against you", Required: true},
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "versus", Description: "Optional second player: compare player vs this player instead of you"},
 	}},
 	{Name: "settings", Description: "Your FFC BOT settings", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Leave you off leaderboards (your rating is kept)"},
@@ -385,6 +386,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onCreateChannelsButton(i, g, id)
 		case strings.HasPrefix(id, b17Prefix):
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
+		case id == dnsSelectID: // batch 27: dns.go
+			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
 			b.onTierListButton(i) // batch 22 buttons on old messages: tierlist.go
 		case strings.HasPrefix(id, vivoPrefix):

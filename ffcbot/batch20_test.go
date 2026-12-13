@@ -50,22 +50,22 @@ func TestBatch20ShortHelp(t *testing.T) {
 // Each rule is explained in one topic only (batch 20 rule 3).
 func TestBatch20OneHome(t *testing.T) {
 	homes := map[string]string{
-		"**24 h**":                HelpDeadlines,
-		"Nobody reports within":   HelpDeadlines,
-		"**Dispute**":             HelpDeadlines,
-		"**2+ minute**":           HelpBattles,
-		"6 AM Eastern":            HelpRating,
-		"36 XP":                   HelpLevels,
-		"never** change":          HelpTournaments,
-		"I want to battle":        HelpFinding,
-		"R-code":                  HelpConnection,
-		"Nintendo DS Connections": HelpDNS,
-		"never DMs":               HelpData,
-		"(it never sends any)":    HelpPolicy,
-		"/settings home_server":   HelpBattles,  // batch 21
-		"**Other…**":              HelpFinding,  // batch 22
-		"/tierlist":               HelpTierList, // batch 22
-		"/vivo":                   HelpTierList, // batch 25
+		"**24 h**":              HelpDeadlines,
+		"Nobody reports within": HelpDeadlines,
+		"**Dispute**":           HelpDeadlines,
+		"**2+ minute**":         HelpBattles,
+		"6 AM Eastern":          HelpRating,
+		"36 XP":                 HelpLevels,
+		"never** change":        HelpTournaments,
+		"I want to battle":      HelpFinding,
+		"/error code:<number>":  HelpConnection,
+		"Auto-obtain DNS":       HelpDNS, // batch 27: the steps themselves live in /dns (dns.go)
+		"never DMs":             HelpData,
+		"(it never sends any)":  HelpPolicy,
+		"/settings home_server": HelpBattles,  // batch 21
+		"**Other…**":            HelpFinding,  // batch 22
+		"/tierlist":             HelpTierList, // batch 22
+		"/vivo":                 HelpTierList, // batch 25
 	}
 	g := &GuildConfig{Main: true}
 	for phrase, home := range homes {

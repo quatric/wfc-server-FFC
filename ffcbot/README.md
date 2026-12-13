@@ -594,14 +594,14 @@ link codes. Change the text when one of those changes.
 > - **Playtime**: the game server counts how long each profile is online per day. No end date; `/forget-me`
 >   doesn't remove it (ask a mod).
 > - **Restore requests (R-codes)**: the name and friend code typed on the restore page and the matching profiles,
->   kept on the game server. The connection's IP address is cleared after 1 year; ownership checks are deleted
->   after 30 days.
+>   kept on the game server, and the ownership checks are kept too. The connection's IP address is cleared after
+>   1 year.
 > - **Bot activity counts**: what the bot did and when (link attempts, battle posts, reports), never message text.
 >   No end date.
 > - **Mod log**: a mods-only channel with what mods did (voids, results, restores, with R-codes only) and
 >   `/forget-me` requests (never the reason). Mods delete old posts by hand.
-> - **Game server**: IP addresses, device IDs, friend codes, last in-game names and raw battle reports are cleared
->   after 1 year.
+> - **Game server**: IP addresses are cleared after 1 year; friend codes, in-game names, raw battle reports and
+>   device IDs are kept.
 > - **Never**: your chat messages (the bot can't read chat), DMs (the bot never sends any), IP addresses or
 >   locations (the bot never sees them).
 > - **/forget-me** unlinks every profile and deletes your rating, levels, settings and season results; your old
@@ -991,6 +991,49 @@ or locations, self-hosted, no privileged intents.
   by either name, story duplicates never offered; the command, cooldown, unknown name; the buttons and selects, bad
   ids; medal size and nearest-neighbour; emojis created only when missing, fallback on any failure), batch25_db_test.go
   (the tier from the list on the card and after a select; emoji ids in meta), TestCommandList (/vivo).
+
+## Batch 27: /dns from the owner's join instructions, the owner as the restore contact, /h2h options, retention text (owner, 2026-12-13)
+Owner: "The /dns command is slightly wrong. Here are the join instructions for you to reference" (the text is the
+source; its wording is used); "Instead of a mod it has to be specifically me"; "My username is @totomam not @toto";
+/h2h: "It gives player suggestions for the first player, but the 2nd it's not clear how to add the 2nd"; retention:
+"I agree with your suggestions". Code: dns.go, config_batch27.go, errorcodes.go, errorcodes_update27.go,
+errorcodes_db.go, features.go, help_card.go, data_policy.go, bot.go. No emoji anywhere (owner rule); never a ping.
+- **/dns** (public, cooldown as before): "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi
+  network (WPA won't work, even on 3DS).", the DNS as the DS takes it (`066.042.113.101`, the config's dns_ip
+  zero-padded; default the owner's value) "for Primary and Secondary DNS, with Auto-obtain DNS: No", "Select your
+  system below for the steps." and "Bonus Data: The original gifts are back." Under it a select "Which system?": DS /
+  DS Lite, DSi, 3DS / 2DS, melonDS, "Played on Wiimmfi or Nintendo WFC before?", "Other errors". A choice answers
+  privately with the owner's numbered steps for that section (menu paths as written: "do NOT hit manual",
+  "Connection 1, 2 or 3 (not 4-6)", "melonAP"); the private answer keeps the select. The Wiimmfi section has the
+  restore steps with the config's restore_url and "If the page says it didn't work, message @totomam". Plaza and
+  Modded play (TBA) are left out. The old hotspot, Delta and power-saving tips are gone.
+- **One home**: /help "DNS and Wi-Fi" shows the same text and the same select; "Connection help" (also the panel's
+  button) points to `/dns` (steps, and the Wiimmfi option for old friend codes) and `/error`. Its R-code lines are
+  gone: players message the owner instead.
+- **Owner contact**: config `owner_contact_name` (default `@totomam`), plain text, never a `<@id>` mention (that
+  would show the server nickname); replies keep empty allowed_mentions; the bot never DMs. Player texts about
+  friend-code restores, error 60000, lost or new profiles and other 23xxx errors name the owner, not a mod. Mod
+  tools (/restore, ownership checks) are unchanged.
+- **/error**: 20100-20103 and 20110 "DNS wrong or still on auto. Recheck the DNS."; 23502 "Usually DNS too. Recheck
+  it first."; other 23xxx "Verify you have read the directions carefully (`/dns`), then message @totomam directly.";
+  every 5xxxx row "Wi-Fi/router problem." (plus a new 50000-59999 row); 60000 the owner's restore steps and "No old
+  friend code, or more than 24 hours passed? Message @totomam: they can move your old friend code for you, or set
+  you up with a new profile."; 60001-60999 "message @totomam with the exact code". The DNS line on DNS codes shows
+  `066.042.113.101`; numbered steps keep their numbers. Texts hold `{owner_contact}`, filled from the config.
+- **Database**: the error_codes rows are updated at start (with the seed) only while a row still holds exactly the
+  old built-in title and text and no mod edited it (`edited_by` empty): a mod's edit is never overwritten; running
+  it again changes nothing. The new 50000-59999 row comes from the usual seed. No new table.
+- **/h2h**: options `player` ("Player to compare against you", required) and `versus` ("Optional second player:
+  compare player vs this player instead of you"), were `user` / `vs` (bulk overwrite replaces the old ones; nothing
+  stored refers to them). Yourself as `player` without `versus`: "That's you. To compare two other players, add the
+  **versus** option: select it after picking the first player." The same player twice: "Pick two different
+  players." /help "Your data": "`/h2h player:@x` for you vs x · add `versus:@y` for x vs y."
+- **What the bot keeps**: restore requests and ownership checks kept, IP addresses cleared after 1 year; game server:
+  IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept (matches wwfc batch 28).
+- Tests: batch27_test.go (every section's phrases, the exact DNS, no emoji or mention, no hotspot/Delta/mod, length;
+  the owner contact and no "mod" in restore/60000/23xxx player texts; /dns public with no pings, the select private
+  and turning, the help card; /h2h self and same-player replies, options; retention text), batch27_db_test.go (the
+  error_codes update: idempotent, edited rows untouched, /error through the bot), updated batch 14/17c/20 tests.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

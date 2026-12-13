@@ -83,7 +83,7 @@ func (b *Bot) onContextMenu(i *discordgo.InteractionCreate, g *GuildConfig) bool
 		cfg := b.cfg()
 		table := b.errorTable() // the mods' copy (errorcodes_db.go)
 		b.replyEphemeral(i, ExplainText(content,
-			func(c string) string { return ErrorTextIn(table, c, cfg.DNSIP, cfg.Restore()) },
+			func(c string) string { return ErrorTextFor(cfg, table, c) },
 			func(c string) bool { _, _, ok := LookupErrorIn(table, c); return ok }))
 		return true
 	}

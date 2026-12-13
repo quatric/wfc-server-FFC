@@ -31,7 +31,7 @@ var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"}, // batch 22; batch 25: /vivo
 	{HelpTournaments, "Tournaments", "Join, play your sets"},
 	{HelpConnection, "Connection help", "Error codes, restore"},
-	{HelpDNS, "DNS and Wi-Fi", "Our DNS, DS, 3DS, melonDS"},
+	{HelpDNS, "DNS and Wi-Fi", "Steps for DS, DSi, 3DS, melonDS"},
 	{HelpData, "Your data", "Profile, settings, delete"},
 	{HelpPolicy, "What the bot keeps", "And for how long"},
 	{HelpMods, "For mods", "Mod tools"},
@@ -105,7 +105,7 @@ func topicEmbed(text string) *discordgo.MessageEmbed {
 // helpText: a topic's text; HelpDNS needs the configured DNS value.
 func (b *Bot) helpText(g *GuildConfig, topic string) string {
 	if topic == HelpDNS {
-		return DNSText(b.cfg().DNSIP)
+		return "**DNS and Wi-Fi**\n" + DNSText(b.cfg().DNSIP)
 	}
 	return HelpTopic(g, topic)
 }
@@ -121,8 +121,11 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 			topic = ""
 		}
 	}
-	return &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{topicEmbed(text)},
-		Components: HelpSelect(mods, topic)}
+	comps := HelpSelect(mods, topic)
+	if topic == HelpDNS { // batch 27: the same system select as /dns (one home)
+		comps = append([]discordgo.MessageComponent{DNSSelect("")}, comps...)
+	}
+	return &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{topicEmbed(text)}, Content: "", Components: comps}
 }
 
 // onHelpSelect: a topic picked on a help card.
