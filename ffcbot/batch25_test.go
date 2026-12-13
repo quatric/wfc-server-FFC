@@ -291,12 +291,12 @@ func TestBatch25Selects(t *testing.T) {
 	// Skills and More from the public card.
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:159:20:gold"))
 	out = sentText(fd.take())
-	for _, w := range []string{`"name":"Blitzigon Blade · R1","value":"120 FP · Power 38 → 124 at R20\n1 enemy"`,
-		`"name":"Blitzigon Beam · R3","value":"200 FP · Power 60 → 146 at R20\n1 enemy · Rotate 80% · can't be countered"`,
-		`"name":"Blitzigon Bore · R5","value":"350 FP · Power 88 → 174 at R20\n1 enemy · Excite 100%"`,
+	for _, w := range []string{`"name":"Blitzigon Blade · R1","value":"120 FP · Power 124\n1 enemy"`,
+		`"name":"Blitzigon Beam · R3","value":"200 FP · Power 146\n1 enemy · Rotate 80% · can't be countered"`,
+		`"name":"Blitzigon Bore · R5","value":"350 FP · Power 174\n1 enemy · Excite 100%"`,
 		`"name":"Harden · R7","value":"15 FP\n1 teammate · Harden: raises Defense"`,
-		`"name":"Team: Blitz Cleave","value":"810 FP · Power 164 → 250 at R20\nAll enemies (AZ+SZ) · can't be countered"`,
-		"Power → value at R20 with fossil", `"flags":64`, `"disabled":true`} {
+		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250\nAll enemies (AZ+SZ) · can't be countered"`,
+		"Rank 20 · Gold fossil · Stats from the game data", `"custom_id":"vivo:rank-skills:159:20:gold"`, `"flags":64`, `"disabled":true`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}
@@ -569,29 +569,31 @@ func TestBatch26Pages(t *testing.T) {
 		d := vivoByRow(v.Row)
 		for _, ic := range []VivoIcons{nil, icons} {
 			for _, page := range []string{"stats", "skills", "more"} {
-				st := VivoState{Page: page, Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
-				e, comps, _, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "A", Note: "note"}, ic)
-				if err != nil {
-					t.Fatal(err)
-				}
-				vivoEmbedLimits(t, v.Short+" "+page, e)
-				if page != "stats" {
-					if e.Description != "" || e.Image != nil || len(e.Fields) == 0 || e.Thumbnail.URL != "attachment://medal.png" {
-						t.Fatal(v.Short, page, e.Description, e.Image)
+				for _, rank := range vivoRanks {
+					st := VivoState{Page: page, Row: v.Row, Rank: rank, Fossil: d.DefaultFossil}
+					e, comps, _, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "A", Note: "note"}, ic)
+					if err != nil {
+						t.Fatal(err)
 					}
-					for _, f := range e.Fields {
-						if f.Inline || f.Name == "" || f.Value == "" || utf8.RuneCountInString(f.Name) > 256 ||
-							utf8.RuneCountInString(custom.ReplaceAllString(f.Value, "I")) > 200 || strings.Count(f.Value, "\n") > 2 {
-							t.Fatalf("%s %s: field %q = %q", v.Short, page, f.Name, f.Value)
+					vivoEmbedLimits(t, v.Short+" "+page, e)
+					if page != "stats" {
+						if e.Description != "" || e.Image != nil || len(e.Fields) == 0 || e.Thumbnail.URL != "attachment://medal.png" {
+							t.Fatal(v.Short, page, e.Description, e.Image)
+						}
+						for _, f := range e.Fields {
+							if f.Inline || f.Name == "" || f.Value == "" || utf8.RuneCountInString(f.Name) > 256 ||
+								utf8.RuneCountInString(custom.ReplaceAllString(f.Value, "I")) > 200 || strings.Count(f.Value, "\n") > 2 {
+								t.Fatalf("%s %s: field %q = %q", v.Short, page, f.Name, f.Value)
+							}
 						}
 					}
-				}
-				all := custom.ReplaceAllString(embedText(e), "")
-				b, _ := json.Marshal(comps)
-				all += string(b)
-				for _, r := range all {
-					if isEmoji(r) {
-						t.Fatalf("%s %s: emoji %q in %s", v.Short, page, r, all)
+					all := custom.ReplaceAllString(embedText(e), "")
+					b, _ := json.Marshal(comps)
+					all += string(b)
+					for _, r := range all {
+						if isEmoji(r) {
+							t.Fatalf("%s %s: emoji %q in %s", v.Short, page, r, all)
+						}
 					}
 				}
 			}
@@ -618,5 +620,92 @@ func TestBatch26Pages(t *testing.T) {
 	}
 	if s := firstSentences("One. Two! Three? Four.", 2); s != "One. Two!" {
 		t.Fatal(s)
+	}
+}
+
+// Batch 26 (owner: "Instead of giving the stat at rank 20 why not just have the number accurate to whatever level is
+// selected?"): one power per skill at the card's rank and fossil; the rank and fossil carry across the pages; the
+// Rank and Fossil selects on the Skills page re-render Skills.
+func TestBatch26SkillPower(t *testing.T) {
+	d, v, _ := VivoByName("T-Rex")
+	field := func(rank int, fossil, name string) string {
+		e := VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: 1, Rank: rank, Fossil: fossil})
+		for _, f := range e.Fields {
+			if strings.HasPrefix(f.Name, name) {
+				return f.Value + "|" + e.Footer.Text
+			}
+		}
+		return ""
+	}
+	if f := field(20, "silver_arms", "Scare Tactics"); !strings.HasPrefix(f, "200 FP · Power 176\n1 enemy · Scare 40%|Rank 20 · Silver fossil (arms) · Stats from") {
+		t.Fatal(f)
+	}
+	r1, _ := d.StatsAt(1, "silver_arms", 100)
+	if f := field(1, "silver_arms", "Scare Tactics"); !strings.HasPrefix(f, fmt.Sprintf("200 FP · Power %d\n", 67+r1.Atk)) || !strings.Contains(f, "|Rank 1 · ") ||
+		r1.Atk != d.StatsByRank[0].Atk+10 {
+		t.Fatal(f, r1)
+	}
+	if f := field(20, "silver_legs", "Scare Tactics"); !strings.HasPrefix(f, "200 FP · Power 166\n") { // legs: no Atk bonus
+		t.Fatal(f)
+	}
+	// At rank 20 with the default fossil the power is the data's shown_power_rank20, for every skill of every row.
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		tot, _ := d.StatsAt(20, d.DefaultFossil, 100)
+		all := append([]VivoSkill(nil), d.Skills...)
+		if d.TeamSkill != nil {
+			all = append(all, *d.TeamSkill)
+		}
+		for _, s := range all {
+			if s.Power > 1 && s.ShownPowerRank20 > 0 && s.Power+tot.Atk != s.ShownPowerRank20 {
+				t.Fatal(v.Short, s.Name, s.Power+tot.Atk, s.ShownPowerRank20)
+			}
+		}
+	}
+	// Rank 5 on the Skills page (public card): a private Skills card at rank 5, its selects still Skills selects.
+	b, fd, _ := b17Bot(t)
+	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:rank-skills:1:20:silver_arms", false, "5"))
+	out := sentText(fd.take())
+	r5, _ := d.StatsAt(5, "silver_arms", 100)
+	if !strings.Contains(out, `"name":"Scare Tactics · R3","value":"`+fmt.Sprintf("200 FP · Power %d", 67+r5.Atk)) || !strings.Contains(out, "Rank 5 · Silver fossil (arms)") ||
+		!strings.Contains(out, `"custom_id":"vivo:rank-skills:1:5:silver_arms"`) || !strings.Contains(out, `"custom_id":"vivo:fossil-skills:1:5:silver_arms"`) ||
+		strings.Contains(out, "Support effects") || strings.Contains(out, "model.png") {
+		t.Fatal(out)
+	}
+	// On the private card: Fossil -> legs re-renders Skills; then Stats keeps rank 5 and legs; then Skills again.
+	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:fossil-skills:1:5:silver_arms", true, "silver_legs"))
+	if out := sentText(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Rank 5 · Silver fossil (legs)") || strings.Contains(out, "Support effects") {
+		t.Fatal(out)
+	}
+	st, _, ok := ParseVivoID("vivo:fossil-skills:1:5:silver_arms", []string{"silver_legs"})
+	if !ok || st != (VivoState{"skills", 1, 5, "silver_legs"}) {
+		t.Fatal(st)
+	}
+	stats := VivoComponents(d, st)[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
+	if stats != "vivo:stats:1:5:silver_legs" {
+		t.Fatal(stats)
+	}
+	b.onInteraction(b.s, button(testMain, member("5"), stats))
+	out = sentText(fd.take())
+	if !strings.Contains(out, "**Rank 5** · Silver fossil (legs≈)") || !strings.Contains(out, `"custom_id":"vivo:skills:1:5:silver_legs"`) ||
+		!strings.Contains(out, `"custom_id":"vivo:rank:1:5:silver_legs"`) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:1:5:silver_legs"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Rank 5 · Silver fossil (legs)") {
+		t.Fatal(out)
+	}
+	// More has no selects.
+	for _, c := range VivoComponents(d, VivoState{"more", 1, 5, "silver_legs"}) {
+		for _, x := range c.(discordgo.ActionsRow).Components {
+			if _, isSel := x.(discordgo.SelectMenu); isSel {
+				t.Fatal("select on More")
+			}
+		}
+	}
+	for _, bad := range []string{"vivo:rank-more:1:5:gold", "vivo:rank-stats:1:5:gold"} {
+		if _, _, ok := ParseVivoID(bad, []string{"5"}); ok {
+			t.Fatal(bad)
+		}
 	}
 }

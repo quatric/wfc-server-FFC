@@ -21,10 +21,11 @@ import (
 //     ("Mid-Range / Large": the range and size); the stats at rank 20 with the default fossil (gold where legal, else
 //     silver arms), each with the fossil's "+bonus"; the support effect (Own or Enemy AZ, ↑/↓ %); the crit chance; the
 //     medal (gold rim with a gold fossil) as attachment://medal.png, 128 px nearest-neighbour.
-//   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More; on the stats page a Rank select (1, 5, 10, 12,
-//     15, 20: the stats and support at that rank, the fossil's bonus added flat as in the game) and a Fossil select
-//     (only with more than one legal fossil). The bonus assumes a perfect clean ("· score 100"; owner: "No fossil
-//     score picker, just assume 100"). A press on the public card answers with a private card for whoever pressed; a press on a private card turns that card
+//   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More (the rank and fossil carry across pages); on
+//     the Stats and Skills pages a Rank select (1, 5, 10, 12, 15, 20: stats, support and skill power at that rank,
+//     the fossil's bonus added flat as in the game) and a Fossil select (only with more than one legal fossil). The
+//     bonus assumes a perfect clean ("· score 100"; owner: "No fossil score picker, just assume 100"). A press on the
+//     public card answers with a private card for whoever pressed; a press on a private card turns that card
 //     (respondPrivate, like /help). The medal file is sent again each time (the old attachment is dropped).
 //   - The main card's big image is the vivosaur's 3D model picture (attachment://model.png, vivo_data.go
 //     VivoModelPNG); a row without one would show the medal only.
@@ -67,8 +68,10 @@ func (s VivoState) ID(action string) string {
 	return fmt.Sprintf("%s%s:%d:%d:%s", vivoPrefix, action, s.Row, s.Rank, s.Fossil)
 }
 
-// ParseVivoID: a component's state: "vivo:<action>:<row>:<rank>:<fossil>" plus a select's value. False for a row not
-// in the roster, a rank outside 1..20, a fossil the row can't hold or an unknown action.
+// ParseVivoID: a component's state: "vivo:<action>:<row>:<rank>:<fossil>" plus a select's value. The selects are
+// "rank" / "fossil" on the Stats page and "rank-skills" / "fossil-skills" on the Skills page (batch 26): a select
+// re-renders the page it is on. False for a row not in the roster, a rank outside 1..20, a fossil the row can't
+// hold or an unknown action.
 func ParseVivoID(id string, values []string) (VivoState, *VivoData, bool) {
 	f := strings.Split(strings.TrimPrefix(id, vivoPrefix), ":")
 	if len(f) != 4 || !strings.HasPrefix(id, vivoPrefix) {
@@ -79,12 +82,16 @@ func ParseVivoID(id string, values []string) (VivoState, *VivoData, bool) {
 	st := VivoState{Page: f[0], Row: row, Rank: rank, Fossil: f[3]}
 	switch f[0] {
 	case "stats", "skills", "more":
-	case "rank", "fossil":
+	case "rank", "fossil", "rank-skills", "fossil-skills":
 		if len(values) != 1 {
 			return VivoState{}, nil, false
 		}
+		kind, page, _ := strings.Cut(f[0], "-")
 		st.Page = "stats"
-		if f[0] == "rank" {
+		if page != "" {
+			st.Page = page
+		}
+		if kind == "rank" {
 			st.Rank, err2 = strconv.Atoi(values[0])
 		} else {
 			st.Fossil = values[0]
@@ -138,6 +145,14 @@ func fossilLabel(f string) string {
 		return "Silver fossil (" + part + vivoInferred + ")"
 	}
 	return f
+}
+
+// fossilFooter: "Gold fossil", "Silver fossil (arms)" (the Skills footer; plain text, no ≈ there).
+func fossilFooter(f string) string {
+	if part, ok := strings.CutPrefix(f, "silver_"); ok {
+		return "Silver fossil (" + part + ")"
+	}
+	return fossilShort(f) + " fossil"
 }
 
 // fossilShort: "Gold", "Silver (arms)" (the select; the ≈ on the part name is on the Stats page's fossil line).
@@ -338,9 +353,12 @@ func skillEffectText(s VivoSkill) string {
 	return d
 }
 
-// skillField: one skill as a field: "Name · R3" and two short lines: "200 FP · Power 67 → 176 at R20", then
-// "1 enemy · Scare 40%" (target, effect, "can't be countered" for damaging hits on enemies that can't be).
-func skillField(s VivoSkill, label string) *discordgo.MessageEmbedField {
+// skillField: one skill as a field: "Name · R3" and two short lines: "200 FP · Power 176", then "1 enemy · Scare 40%"
+// (target, effect, "can't be countered" for damaging hits on enemies that can't be). atk = the Attack at the card's
+// rank and fossil: the power shown is the skill's power + that Attack, as the game's info panel shows it (batch 26,
+// owner: "have the number accurate to whatever level is selected"; at rank 20 with the default fossil it equals the
+// data's shown_power_rank20; team skills get no team multiplier, as before).
+func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField {
 	name := gameText(s.Name)
 	if label != "" {
 		name = label + ": " + name
@@ -349,10 +367,7 @@ func skillField(s VivoSkill, label string) *discordgo.MessageEmbedField {
 	}
 	first := fmt.Sprintf("%d FP", s.FP)
 	if s.Power > 1 {
-		first += fmt.Sprintf(" · Power %d", s.Power)
-		if s.ShownPowerRank20 > 0 {
-			first += fmt.Sprintf(" → %d at R20", s.ShownPowerRank20)
-		}
+		first += fmt.Sprintf(" · Power %d", s.Power+atk)
 	}
 	second := []string{targetText(s)}
 	if e := skillEffectText(s); e != "" {
@@ -368,16 +383,17 @@ func skillField(s VivoSkill, label string) *discordgo.MessageEmbedField {
 // effect), the team skill, and the link skill when it isn't the first skill (it never is in this data).
 func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbed {
 	e := vivoEmbed(d, v, st, "")
+	total, _ := d.StatsAt(st.Rank, st.Fossil, vivoFossilScore)
 	for _, s := range d.Skills {
-		e.Fields = append(e.Fields, skillField(s, ""))
+		e.Fields = append(e.Fields, skillField(s, "", total.Atk))
 	}
 	if d.TeamSkill != nil && d.TeamSkill.Name != "" {
-		e.Fields = append(e.Fields, skillField(*d.TeamSkill, "Team"))
+		e.Fields = append(e.Fields, skillField(*d.TeamSkill, "Team", total.Atk))
 	}
 	if d.LinkSkill != nil && d.LinkSkill.Name != "" && (len(d.Skills) == 0 || d.LinkSkill.ID != d.Skills[0].ID) {
-		e.Fields = append(e.Fields, skillField(*d.LinkSkill, "Link"))
+		e.Fields = append(e.Fields, skillField(*d.LinkSkill, "Link", total.Atk))
 	}
-	e.Footer.Text = "Power → value at R20 with fossil · " + vivoCredit
+	e.Footer.Text = fmt.Sprintf("Rank %d · %s · %s", st.Rank, fossilFooter(st.Fossil), vivoCredit)
 	return e
 }
 
@@ -473,23 +489,29 @@ func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *disc
 	return e
 }
 
-// VivoComponents: the buttons (the current page greyed out) and, on the stats page, the Rank and Fossil (more than
-// one legal fossil) selects.
+// VivoComponents: the buttons (the current page greyed out; each carries the rank and fossil, so they survive a page
+// change) and, on the Stats and Skills pages, the Rank and Fossil (more than one legal fossil) selects.
 func VivoComponents(d *VivoData, st VivoState) []discordgo.MessageComponent {
 	var btns []discordgo.MessageComponent
 	for _, p := range []struct{ page, label string }{{"stats", "Stats"}, {"skills", "Skills"}, {"more", "More"}} {
 		btns = append(btns, discordgo.Button{Label: p.label, Style: discordgo.SecondaryButton, CustomID: st.ID(p.page), Disabled: p.page == st.Page})
 	}
 	out := []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
-	if st.Page != "stats" {
+	if st.Page != "stats" && st.Page != "skills" {
 		return out
+	}
+	sel := func(kind string) string { // the selects re-render the page they are on
+		if st.Page == "skills" {
+			return st.ID(kind + "-skills")
+		}
+		return st.ID(kind)
 	}
 	var ranks []discordgo.SelectMenuOption
 	for _, r := range vivoRanks {
 		ranks = append(ranks, discordgo.SelectMenuOption{Label: fmt.Sprintf("Rank %d", r), Value: strconv.Itoa(r), Default: r == st.Rank})
 	}
 	out = append(out, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
-		CustomID: st.ID("rank"), Placeholder: "Rank ▾", Options: ranks}}})
+		CustomID: sel("rank"), Placeholder: "Rank ▾", Options: ranks}}})
 	if fs := d.Fossils(); len(fs) > 1 {
 		var opts []discordgo.SelectMenuOption
 		for _, f := range fs {
@@ -497,7 +519,7 @@ func VivoComponents(d *VivoData, st VivoState) []discordgo.MessageComponent {
 			opts = append(opts, discordgo.SelectMenuOption{Label: fossilShort(f), Value: f, Description: bonusText(bonus), Default: f == st.Fossil})
 		}
 		out = append(out, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
-			CustomID: st.ID("fossil"), Placeholder: "Fossil ▾", Options: opts}}})
+			CustomID: sel("fossil"), Placeholder: "Fossil ▾", Options: opts}}})
 	}
 	return out
 }

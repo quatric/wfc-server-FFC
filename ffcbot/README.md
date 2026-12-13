@@ -1038,11 +1038,16 @@ errorcodes_db.go, features.go, help_card.go, data_policy.go, bot.go. No emoji an
 Owner: "Can you reformat the skills and other pages to be much cleaner?" (a phone screenshot of T-Rex's Skills page: a
 text wall with a 3-line legend); "No emojis, they are cringe. Use only in game elements". Code: vivo.go, vivo_emoji.go.
 - **Skills page**: one field per skill (inline=false, top-down on phones), no legend. Name `Tyrant's Roar · R1`
-  (unlock rank); value two short lines: `200 FP · Power 67 → 176 at R20` (power left out for 0/1-power and utility
-  skills), then the target and the effect in plain words (`1 enemy · Scare 40%`, `All enemies (AZ+SZ)`, `Allies ·
+  (unlock rank); value two short lines: `200 FP · Power 176` (power left out for 0/1-power and utility skills), then the target and the effect in plain words (`1 enemy · Scare 40%`, `All enemies (AZ+SZ)`, `Allies ·
   heals from ally LP`, `1 teammate · Harden: raises Defense`), and `can't be countered` only on damaging hits on
-  enemies that can't be. The team skill is its own field, `Team: Tyrant's Breath`. Footer: `Power → value at R20
-  with fossil` + the credit.
+  enemies that can't be. The team skill is its own field, `Team: Tyrant's Breath`.
+- **Power at the selected rank** (owner: "Instead of giving the stat at rank 20 why not just have the number accurate
+  to whatever level is selected? The default is 20"): one number per skill, the skill's power + the Attack at the
+  card's rank and fossil (score 100), as the game's info panel shows it (= the data's shown_power_rank20 at rank 20
+  with the default fossil; no team multiplier for team skills). The Rank and Fossil selects are on the Skills page too
+  (`vivo:rank-skills:…`, `vivo:fossil-skills:…`) and re-render Skills; every button carries the rank and fossil, so
+  they survive Stats → Skills → More → Stats. More has no selects. Skills footer: `Rank 20 · Gold fossil · Stats from
+  the game data (FFC decomp project)` (plain text: footers can't show the game icons).
 - **More page**: short fields: Ability; Super evolution (`→ T-Rex Lord (gold fossil)` / `from Chasmo (gold
   fossil)` / None); Growth (one line, with the game's stat icons when the emojis exist); Immune to (only if any);
   Era · Diet · Length (one line, the parts known); Found at (dig site or how to obtain it); Dex (at most 2
