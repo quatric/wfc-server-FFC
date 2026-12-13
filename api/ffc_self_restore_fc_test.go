@@ -93,6 +93,28 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 	}
 }
 
+// Batch 24 (owner): a save that already has its old friend code gets its own answer, already_restored_save, with the
+// R-code of the attempt's row - and nothing else: no profile id, friend code or name.
+func TestFFCSelfRestoreFCAlreadyRestoredSave(t *testing.T) {
+	restoreOverrides(t)
+	ffclimit.Disabled.Store(true)
+	defer ffclimit.Disabled.Store(false)
+
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{NewProfileID: 123456789, GsbrCode: "VDEE", Reason: database.ReasonAlreadyRestoredSave, RequestID: 77}, nil
+	}
+	c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`)
+	want := `{"category":"already_restored_save","error":"restore_failed","ref":"R-77"}`
+	if c != ffcRestoreGenericErrorStatus || b != want {
+		t.Fatalf("already restored save: code=%d body=%s, want %s", c, b, want)
+	}
+	for _, bad := range []string{"123456789", "2243", "Nate", "VDEE"} {
+		if strings.Contains(b, bad) {
+			t.Fatalf("answer carries %q: %s", bad, b)
+		}
+	}
+}
+
 // genericRestoreErrorBody is the exact body replyError produces for ffcRestoreGenericError - the rate limiter's
 // answer, which has no category - computed once so tests can assert it byte-for-byte.
 var genericRestoreErrorBody = func() string {
@@ -128,6 +150,9 @@ func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 		{"friend_code_has_leftover_data", ffcRestoreCategoryNeedsAdmin},
 		{"invalid_profile", ffcRestoreCategoryNeedsAdmin},
 		{"restore_conflict", ffcRestoreCategoryNeedsAdmin},
+		{"device_limit", ffcRestoreCategoryNeedsAdmin}, // batch 24 (a pending review in practice; see the review tests)
+		// Batch 24: the one reason whose category is its own name, on purpose (owner: a specific answer).
+		{"already_restored_save", ffcRestoreCategoryAlreadyRestored},
 		{"some_reason_added_later", ffcRestoreCategoryNeedsAdmin},
 		{"", ffcRestoreCategoryNeedsAdmin},
 	}
@@ -147,7 +172,7 @@ func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 			if c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(tc.category, wantRef) {
 				t.Fatalf("reason %q: code=%d body=%s", tc.reason, c, b)
 			}
-			if tc.reason != "" && strings.Contains(b, tc.reason) {
+			if tc.reason != "" && tc.reason != tc.category && strings.Contains(b, tc.reason) {
 				t.Fatalf("reason %q leaked to the client: %s", tc.reason, b)
 			}
 			if strings.Contains(b, "1000000777") {

@@ -70,6 +70,10 @@ func TestFFCRestoreFCPage(t *testing.T) {
 		"This one needs a mod to finish it. Your request is saved as \"+r+\". Post that code in our Discord or ask a mod ",
 		"This one needs a mod to finish it. Ask a mod in our Discord: ",
 		`/^R-[0-9]+$/.test(ref)`,
+		// Batch 24 (owner's text).
+		`cat==="already_restored_save"`,
+		"This save already has its old friend code. If the game still shows error 60000, ask in our Discord with your R-code",
+		"Each save is restored once. Have more than one old save?",
 		"showCategory(res.d.category,res.d.ref))){showFailure()}",
 	} {
 		if !strings.Contains(body, want) {

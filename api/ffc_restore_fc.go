@@ -116,8 +116,11 @@ type ffcSelfRestoreRequest struct {
 //	check_code  - invalid_friend_code: the friend code's checksum doesn't match. Tells them to check the digits.
 //	needs_admin - every other reason (ambiguous, reserved range, in use, leftover data, invalid profile, conflict,
 //	              and any reason added later: ffcRestoreCategory defaults here). Tells them to message an admin.
+//	already_restored_save - batch 24 (owner): already_restored_save, the fresh profile that matched the typed name is
+//	              a save that already had its old friend code restored. Tells them so, and to ask in the Discord
+//	              with the R-code if the game still shows error 60000.
 //
-// check_code and needs_admin carry a reference code, "R-<ffc_restore_requests id>", so an admin can look the
+// check_code, needs_admin and already_restored_save carry a reference code, "R-<ffc_restore_requests id>", so an admin can look the
 // attempt (and its real reason) up in the admin list with no back-and-forth.
 //
 // Why this still keeps R5's anti-enumeration property: the internal reasons that would tell a prober the most
@@ -135,7 +138,13 @@ type ffcSelfRestoreRequest struct {
 // prober that two or more fresh profiles share that name, which is exactly what collapsing ambiguous into
 // needs_admin hides. The page's needs_admin message says what to do for all of them (post the R-code in the Discord or
 // ask a mod there; retrying won't change it), and the same name + friend code gives the same R-code on every retry.
-// The candidate profiles never leave the server except through the admin reviews list below.
+// The candidate profiles never leave the server except through the admin reviews list below. The same goes for a
+// valid attempt over the per-console speed limit (batch 24, reason device_limit): a pending review, needs_admin + R-code.
+//
+// Batch 24: already_restored_save is answered only about a fresh profile (last 24 hours, no match) that matched the
+// typed in-game name - never about the friend code, which is not looked up at all on that path - so it says no more
+// than check_code already did (a fresh profile under that name exists), plus that it was restored. It names no
+// profile, friend code or player; the R-code is the attempt's own row.
 const (
 	ffcRestoreGenericErrorStatus = http.StatusBadRequest
 	ffcRestoreGenericError       = APIErrorString("restore_failed")
@@ -143,6 +152,8 @@ const (
 	ffcRestoreCategoryNotFound   = "not_found"
 	ffcRestoreCategoryCheckCode  = "check_code"
 	ffcRestoreCategoryNeedsAdmin = "needs_admin"
+
+	ffcRestoreCategoryAlreadyRestored = database.ReasonAlreadyRestoredSave
 )
 
 // ffcRestoreCategory maps an internal rejection reason to the player-facing category. Anything not listed -
@@ -153,6 +164,8 @@ func ffcRestoreCategory(reason string) string {
 		return ffcRestoreCategoryNotFound
 	case "invalid_friend_code":
 		return ffcRestoreCategoryCheckCode
+	case database.ReasonAlreadyRestoredSave:
+		return ffcRestoreCategoryAlreadyRestored
 	default:
 		return ffcRestoreCategoryNeedsAdmin
 	}
@@ -228,8 +241,8 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 			// Batch 12: kept for mod review (see the category comment above); its own event, since it is not a
 			// rejection any more. No profile ids here: the review itself holds the candidates.
 			logging.Notice("API", "Self-service restore kept for mod review", aurora.Cyan(ffcRestoreRef(result.RequestID)),
-				"candidates:", aurora.Cyan(result.Candidates), "new review:", aurora.Cyan(result.NewReview))
-			logging.Event("ffc_self_restore_review", map[string]any{"ref": result.RequestID, "candidates": result.Candidates, "new_review": result.NewReview})
+				"reason:", aurora.Cyan(result.Reason), "candidates:", aurora.Cyan(result.Candidates), "new review:", aurora.Cyan(result.NewReview))
+			logging.Event("ffc_self_restore_review", map[string]any{"ref": result.RequestID, "reason": result.Reason, "candidates": result.Candidates, "new_review": result.NewReview})
 		} else {
 			if result.NewProfileID != 0 {
 				logging.Notice("API", "Self-service restore rejected for profile", aurora.Cyan(result.NewProfileID), "reason:", aurora.Cyan(result.Reason))
@@ -243,6 +256,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 			logging.Event("ffc_self_restore_rejected", map[string]any{"throwaway_profile_id": result.NewProfileID, "reason": result.Reason})
 		}
 		// The daily funnel keeps counting an ambiguous attempt as needs_admin + ambiguous, as before (stats only).
+		// already_restored_save (batch 24) has no funnel column of its own: it is counted under needs_admin.
 		ffccollect.RestoreRejected(ffcRestoreCategory(result.Reason), strings.HasPrefix(result.Reason, "ambiguous_"), result.Candidates)
 		replyRestoreRejected(w, ffcRestoreCategory(result.Reason), ffcRestoreRef(result.RequestID))
 		return
@@ -457,6 +471,7 @@ type restoreReviewCandidateView struct {
 type restoreReviewView struct {
 	Ref        string                       `json:"ref"`
 	ID         int64                        `json:"id"`
+	Reason     string                       `json:"reason"` // batch 24: ambiguous_profile or device_limit
 	InGameName string                       `json:"ingame_name"`
 	FriendCode string                       `json:"friend_code"`
 	CreatedAt  time.Time                    `json:"created_at"`
@@ -492,7 +507,7 @@ func serveRestoreReviews(w http.ResponseWriter, query url.Values) {
 
 	out := make([]restoreReviewView, 0, len(reviews))
 	for _, rv := range reviews {
-		v := restoreReviewView{Ref: ffcRestoreRef(rv.Ref), ID: rv.Ref, InGameName: rv.InGameName, FriendCode: rv.FriendCode, CreatedAt: rv.CreatedAt,
+		v := restoreReviewView{Ref: ffcRestoreRef(rv.Ref), ID: rv.Ref, Reason: rv.Reason, InGameName: rv.InGameName, FriendCode: rv.FriendCode, CreatedAt: rv.CreatedAt,
 			Candidates: make([]restoreReviewCandidateView, 0, len(rv.Candidates))}
 		for _, c := range rv.Candidates {
 			v.Candidates = append(v.Candidates, restoreReviewCandidateView{RequestID: c.RequestID, ThrowawayProfileID: c.ThrowawayProfileID,

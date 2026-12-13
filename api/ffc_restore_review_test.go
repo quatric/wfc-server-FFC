@@ -34,6 +34,27 @@ func TestFFCSelfRestorePendingReviewLooksLikeNeedsAdmin(t *testing.T) {
 	}
 }
 
+// Batch 24: a valid attempt over the per-console speed limit is kept for mod review too, and answers the player the
+// same way: needs_admin + R-code, byte for byte, nothing that says "limit" or "device".
+func TestFFCSelfRestoreDeviceLimitLooksLikeNeedsAdmin(t *testing.T) {
+	restoreOverrides(t)
+	ffclimit.Disabled.Store(true)
+	defer ffclimit.Disabled.Store(false)
+
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{Reason: database.ReasonDeviceLimit, RequestID: 13, Candidates: 1, PendingReview: true, NewReview: true}, nil
+	}
+	c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`)
+	if c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(ffcRestoreCategoryNeedsAdmin, "R-13") {
+		t.Fatalf("device limit review: code=%d body=%s", c, b)
+	}
+	for _, leak := range []string{"device", "limit", "review", "candidate", "pending"} {
+		if strings.Contains(b, leak) {
+			t.Fatalf("%q leaked to the player: %s", leak, b)
+		}
+	}
+}
+
 func adminReq(method, path, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))

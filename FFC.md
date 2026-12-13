@@ -275,6 +275,28 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   Who acted is in the events: `by` = `admin` or `discord:<id>` on `ffc_restore_review_closed` and
   `ffc_self_restore_undo` (the bot's undo also carries `ref`). Bot commands: ffcbot/README.md "Restore reviews".
 
+## Self-service restore: one per save, per-console speed limit (batch 24)
+- Rules of `/ffc/restore_fc` now: the fresh profile (made in the last 24 h, no match played) is found by the exact
+  in-game name; the friend code's checksum must fit its game; not in the reserved range, not in use, no leftover data;
+  the old profile id must not already have a successful restore. **One restore per save**, a save being
+  (NAS `user_id`, `gsbrcd`): a save with a successful, not-undone restore is not restored again, but another save on
+  the same console is (was: one per console, which left a second save on one console on `no_matching_profile`).
+- `ffc_restore_requests.new_gsbrcd` (new, idempotent migration at start): the save's gsbrcd. Old rows are backfilled
+  from the users row on the same console at `new_profile_id` (rejected, pending, undone rows) or, for a standing
+  success, at `old_profile_id`; a row neither finds keeps `''` and counts as that save only while the profile it
+  restored still has the same gsbrcd. The unique index per console (`ffc_restore_requests_user_success_idx`) is
+  dropped; `ffc_restore_requests_save_success_idx` is unique on (`new_user_id`, `new_gsbrcd`) for standing successes.
+- Answer `already_restored_save` (category and reason, with an R-code): the only fresh profile under the typed name is
+  a save that already has its old friend code. Page text: "This save already has its old friend code. If the game
+  still shows error 60000, ask in our Discord with your R-code: R-n". Only ever about a profile matched by the name,
+  never by the friend code, and names no profile, code or player. Counted under `needs_admin` in the restore funnel.
+- **Speed limit**: a console completes at most `selfRestoreDeviceLimit` (default 3) self-service restores in any
+  rolling `selfRestoreDeviceDays` (default 7) days (config.xml; absent or 0 or less = default). Undone restores count;
+  a mod's review pick does not. A further *valid* attempt is not refused: it becomes a pending mod review (reason
+  `device_limit`, one candidate) in the batch 12 flow, the player gets `needs_admin` + R-code, mods resolve it with
+  `/restore` in the bot (or the admin review endpoint). The reviews lists now carry `reason` (`ambiguous_profile` or
+  `device_limit`). The admin `/api/ffc/admin/restore_fc` stays unrestricted.
+
 ## Discord bot data: battles, playtime, account links (ops 2026-12-06, server part of ffcbot/)
 - Off unless config.xml `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>`.
   Tables are created either way (`database/ffc_play.go`); package `ffcplay` records, the bot (ffcbot/) reads.

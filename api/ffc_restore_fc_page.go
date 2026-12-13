@@ -43,6 +43,10 @@ import (
 // attempt is saved as a pending mod review under that code, and players were retrying instead (16 rejections from 4
 // players). Same text for every needs_admin reason (the category still mustn't reveal which), and it points to the
 // Discord server and its mods, never to a DM.
+//
+// Batch 24 (owner): one restore per save, not per console, so the intro says each save is restored on its own; and a
+// fourth category, already_restored_save, for a save (matched by the typed name) that already has its old friend
+// code, with the owner's text and the R-code. The R-code check and textContent-only rule are unchanged.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fix error 60000 - restore your friend code</title>
@@ -65,6 +69,8 @@ button:disabled{opacity:.6;cursor:default}
 <p>That happens when your game save was used on another server before. Our server made you a new profile, but
 your save still remembers the old one. Enter your old friend code below and we'll switch your new profile to it.
 You keep your friend code and your friends.</p>
+<p>Each save is restored once. Have more than one old save? Connect with each one and restore it with its own old
+friend code and in-game name.</p>
 <form id="f">
 <label for="fc">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)</label>
 <input id="fc" name="fc" placeholder="123456 789012" autocomplete="off" required>
@@ -117,6 +123,9 @@ function showCategory(cat,ref){
   t=r?"This one needs a mod to finish it. Your request is saved as "+r+". Post that code in our Discord or ask a mod "+
    "there; the code is all they need, so don't post your friend code. Trying again won't change this.\n":
    "This one needs a mod to finish it. Ask a mod in our Discord: ";
+ }else if(cat==="already_restored_save"){
+  t="This save already has its old friend code. If the game still shows error 60000, ask in our Discord with your R-code"+
+   (r?": "+r+"\n":". ");
  }else{
   return false;
  }
