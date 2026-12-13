@@ -87,58 +87,8 @@ func TestBatch22Sanitise(t *testing.T) {
 	}
 }
 
-func TestBatch22TierListPages(t *testing.T) {
-	labels := []string{"S", "A", "B"}
-	if p := TierListPages(nil, labels); p != nil {
-		t.Fatal(p)
-	}
-	rows := []VivoTier{{Name: "Aeros", Tier: "A"}, {Name: "Igno", Tier: "Z"}, {Name: "Spinax", Tier: "S"}, {Name: "T-Rex", Tier: "s"}}
-	gs := TierGroups(rows, labels)
-	if fmt.Sprint(gs) != "[{S [Spinax T-Rex] false []} {A [Aeros] false []} {Other [Igno] true [Z]}]" {
-		t.Fatal(gs) // labels' order, an empty tier left out, a removed label last (batch 23: under "Other")
-	}
-	pages := TierListPages(rows, labels)
-	if len(pages) != 1 || pages[0] != "**S** · Spinax, T\\-Rex\n**A** · Aeros\n**Other** · Igno (Z)" {
-		t.Fatalf("%q", pages)
-	}
-	e, comps := TierListEmbed(pages, 1, "9")
-	if comps != nil || e.Title != "Vivosaur tier list" || strings.Contains(e.Footer.Text, "Page") {
-		t.Fatal(e, comps)
-	}
-	// A long list: pages of at most tierPageRunes, every name once, ◀ ▶ with the right ends disabled.
-	rows = nil
-	for k := 0; k < 300; k++ {
-		rows = append(rows, VivoTier{Name: fmt.Sprintf("Vivosaur%03d", k), Tier: labels[k%3]})
-	}
-	pages = TierListPages(rows, labels)
-	if len(pages) < 3 {
-		t.Fatal(len(pages))
-	}
-	all := strings.Join(pages, "\n")
-	for _, r := range rows {
-		if strings.Count(all, r.Name) != 1 {
-			t.Fatal(r.Name)
-		}
-	}
-	for _, p := range pages {
-		if utf8.RuneCountInString(p) > tierPageRunes {
-			t.Fatal(utf8.RuneCountInString(p))
-		}
-	}
-	if !strings.Contains(all, "**S** (more) · ") {
-		t.Fatal("a tier longer than a page goes on")
-	}
-	e, comps = TierListEmbed(pages, 1, "9")
-	row := comps[0].(discordgo.ActionsRow).Components
-	prev, next := row[0].(discordgo.Button), row[1].(discordgo.Button)
-	if !prev.Disabled || next.Disabled || next.CustomID != "tl:1:9:next" || !strings.HasPrefix(e.Footer.Text, fmt.Sprintf("Page 1/%d · ", len(pages))) {
-		t.Fatal(prev, next, e.Footer.Text)
-	}
-	_, comps = TierListEmbed(pages, 99, "9") // clamped to the last page
-	row = comps[0].(discordgo.ActionsRow).Components
-	if row[0].(discordgo.Button).Disabled || !row[1].(discordgo.Button).Disabled || row[1].(discordgo.Button).CustomID != fmt.Sprintf("tl:%d:9:next", len(pages)) {
-		t.Fatal(row)
-	}
+// Batch 23: the text pages are gone (owner: "just use the image"); one vivosaur's entry stays.
+func TestBatch22VivoTierEmbed(t *testing.T) {
 	// One entry.
 	v := VivoTierEmbed(VivoTier{Name: "Aeros", Tier: "A", Note: "Fast opener", UpdatedAt: time.Unix(1765569600, 0)}, roster)
 	if v.Title != tierListTitle || v.Description != "**Aeros** (Aerosteon) · #101 · **A** tier\n**Note:** Fast opener\n-# Updated <t:1765569600:R>" { // batch 23

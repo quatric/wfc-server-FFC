@@ -211,10 +211,11 @@ func TestBatch23NamesPostgres(t *testing.T) {
 	if cs := choicesOf(t, g.calls21()); len(cs) != 1 || cs[0] != [2]string{"Mega Ptera", "Mega Ptera"} {
 		t.Fatal(cs)
 	}
-	// The whole seeded list as text: D* escaped, pages, the credit.
+	// The whole seeded list is never printed as text (owner: "just use the image"): no image, one private line.
 	b.onInteraction(b.s, slash(testMain, member("3"), "tierlist"))
 	out = g.out21()
-	if !strings.Contains(out, `**Nigo** · `) || !strings.Contains(out, "Page 1/") || !strings.Contains(out, tierCredit) || strings.Contains(out, "attachment://") {
+	if !strings.Contains(out, `"content":"No tier list image yet. Mods: `+"`/mod tier-image`"+`."`) || !strings.Contains(out, `"flags":64`) ||
+		strings.Contains(out, "Nigo") || strings.Contains(out, `"embeds":[`) {
 		t.Fatal(out)
 	}
 	noDMs(t, g.calls21())
@@ -288,9 +289,9 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 			ContentType: ct, Size: size}
 	}
 
-	// No image and no rows: /tierlist is the private empty line (the text fallback).
+	// No image: /tierlist is one private line (no text list).
 	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist"))
-	if out := g.out21(); !strings.Contains(out, tierListEmpty) || !strings.Contains(out, `"flags":64`) {
+	if out := g.out21(); !strings.Contains(out, tierNoImage) || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	// The mod gate: a member is refused in either server; nothing downloaded or stored.
@@ -424,7 +425,7 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 	if img, _, _ := s.TierImageNow(ctx); img.UploadedBy != "4343" {
 		t.Fatal(img.UploadedBy)
 	}
-	// Remove: every mod log; /tierlist is text again; a second remove says there is none; members can't remove.
+	// Remove: every mod log; /tierlist says there is no image; a second remove says there is none; members can't remove.
 	b.onInteraction(b.s, tierImageCmd(testMain, member("1"), nil, true))
 	if out := g.out21(); !strings.Contains(out, "Only mods") {
 		t.Fatal(out)
@@ -441,7 +442,8 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 	}
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist"))
-	if out := g.out21(); !strings.Contains(out, `**D\\*** · Krypto`) || strings.Contains(out, "attachment://") || !strings.Contains(out, tierCredit) {
+	if out := g.out21(); !strings.Contains(out, tierNoImage) || !strings.Contains(out, `"flags":64`) || strings.Contains(out, "Krypto") ||
+		strings.Contains(out, "attachment://") {
 		t.Fatal(out)
 	}
 	noDMs(t, g.calls21())

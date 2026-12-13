@@ -20,7 +20,7 @@ import (
 //     most 8 MB. The bot downloads it from Discord's CDN (only https://cdn.discordapp.com and media.discordapp.net),
 //     checks the bytes are one of those formats, and keeps the bytes in the bot database (tier_list_image: only the
 //     latest, with the uploader and time), so /tierlist still works after the upload is deleted.
-//   - /mod tier-image remove:True deletes it; /tierlist goes back to the text pages.
+//   - /mod tier-image remove:True deletes it; /tierlist then answers privately that there is no image yet.
 //   - Each change goes to every server's mod log, without pings.
 //   - /tierlist (no vivosaur) with an image: a public embed with the image as a file attachment
 //     (image: attachment://tierlist.<ext>), the one-line caption and the credit.
@@ -39,7 +39,7 @@ var tierImageSubcommand = &discordgo.ApplicationCommandOption{Type: discordgo.Ap
 	Description: "Set the picture /tierlist shows (PNG, JPEG, WEBP or GIF, up to 8 MB)",
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionAttachment, Name: "image", Description: "The tier-list picture"},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "remove", Description: "True: remove the picture (/tierlist shows the text list)"},
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "remove", Description: "True: remove the picture"},
 	}}
 
 // tierImageName: the file name of a stored image ("tierlist.png").
@@ -164,10 +164,10 @@ func (b *Bot) cmdTierImage(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 			log.Printf("tier image remove: %v", err)
 			b.replyEphemeral(i, "Couldn't save that. Try again.")
 		case !ok:
-			b.replyEphemeral(i, "There is no tier-list image. `/tierlist` shows the text list.")
+			b.replyEphemeral(i, "There is no tier-list image.")
 		default:
 			b.modLogAll(ctx, fmt.Sprintf("🖼️ %s removed the tier-list image (in %s).", mention(mod), b.serverLabel(g.GuildID)))
-			b.replyEphemeral(i, "Removed the tier-list image. `/tierlist` shows the text list.")
+			b.replyEphemeral(i, "Removed the tier-list image. `/tierlist` has no picture until a mod sets one.")
 		}
 		return
 	case att == nil:
@@ -198,32 +198,20 @@ func (b *Bot) cmdTierImage(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 		kind, sizeText(len(data))))
 }
 
-// postTierImage: the public /tierlist answer with the stored image (deferred: the upload can take a moment). When
-// the image can't be read after all, the text pages instead.
+// postTierImage: the public /tierlist answer with the stored image (deferred: the upload can take a moment). If the
+// image is gone or unreadable after the check, the deferred answer is replaced by a private line.
 func (b *Bot) postTierImage(i *discordgo.InteractionCreate) {
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	img, ok, err := b.store.TierImageNow(ctx)
-	if err != nil || !ok {
-		if err != nil {
-			log.Printf("tier list image: %v", err)
-		}
-		rows, err := b.store.VivoTiers(ctx)
-		if err != nil {
-			b.replyPrivateAfterPublicDefer(i, "Couldn't read the tier list. Try again in a minute.")
-			return
-		}
-		pages := TierListPages(rows, b.cfg().Tiers())
-		if len(pages) == 0 {
-			b.replyPrivateAfterPublicDefer(i, tierListEmpty)
-			return
-		}
-		e, comps := TierListEmbed(pages, 1, i.Member.User.ID)
-		if comps == nil {
-			comps = []discordgo.MessageComponent{}
-		}
-		b.editReplyCard(i, "", e, comps)
+	switch {
+	case err != nil:
+		log.Printf("tier list image: %v", err)
+		b.replyPrivateAfterPublicDefer(i, "Couldn't read the tier list. Try again in a minute.")
+		return
+	case !ok:
+		b.replyPrivateAfterPublicDefer(i, tierNoImage)
 		return
 	}
 	embeds := []*discordgo.MessageEmbed{TierImageEmbed(img.ContentType)}

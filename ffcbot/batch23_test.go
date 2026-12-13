@@ -114,7 +114,7 @@ func TestBatch23Lookup(t *testing.T) {
 	}
 }
 
-// Labels with "+" and "*" are valid and shown escaped (D* never italicises); a tier no label has goes under Other.
+// Labels with "+" and "*" are valid and shown escaped (D* never italicises).
 func TestBatch23Labels(t *testing.T) {
 	if errs := ValidTierLabels(DefaultTierLabels); len(errs) != 0 || len(DefaultTierLabels) != maxTierLabels {
 		t.Fatal(errs)
@@ -122,41 +122,19 @@ func TestBatch23Labels(t *testing.T) {
 	if errs := ValidTierLabels([]string{"S+", "D*", "S++", "*"}); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	rows := []VivoTier{{Name: "E-Raptor", Tier: "D*"}, {Name: "Krypto", Tier: "D*"}, {Name: "O-Raptor Fiend", Tier: "S+"}, {Name: "Zino", Tier: "Nigo"}}
-	pages := TierListPages(rows, DefaultTierLabels)
-	if len(pages) != 1 || pages[0] != "**Nigo** · Zino\n**S+** · O\\-Raptor Fiend\n**D\\*** · E\\-Raptor, Krypto" {
-		t.Fatalf("%q", pages)
-	}
-	// An older five-label config: the seeded tiers it lacks are still listed, under Other, with their tier.
-	pages = TierListPages(rows, []string{"S", "A", "B", "C", "D"})
-	if len(pages) != 1 || pages[0] != "**Other** · E\\-Raptor (D\\*), Krypto (D\\*), Zino (Nigo), O\\-Raptor Fiend (S+)" {
-		t.Fatalf("%q", pages)
-	}
-	// The whole seeded roster: every vivosaur once, every page within the limit, nothing under Other.
-	var all []VivoTier
-	for _, v := range roster.List {
-		all = append(all, VivoTier{Name: v.Short, Tier: v.Tier})
-	}
-	pages = TierListPages(all, DefaultTierLabels)
-	text := strings.Join(pages, "\n")
-	if strings.Contains(text, "**Other**") || len(pages) < 2 {
-		t.Fatal(len(pages), text)
-	}
-	for _, p := range pages {
-		if utf8.RuneCountInString(p) > tierPageRunes {
-			t.Fatal(utf8.RuneCountInString(p))
+	for tier, want := range map[string]string{"D*": `**D\*** tier`, "S+": "**S+** tier", "Nigo": "**Nigo** tier"} {
+		if e := VivoTierEmbed(VivoTier{Name: "Zino", Tier: tier}, roster); !strings.Contains(strings.SplitN(e.Description, "\n", 2)[0], want) {
+			t.Fatal(tier, e.Description)
 		}
 	}
-	for _, v := range roster.List {
-		if !strings.Contains(text, escapeName(v.Short)) {
-			t.Fatal(v.Short)
-		}
+	if s := escapeName("D*") + ", " + escapeName("S+"); s != `D\*, S+` {
+		t.Fatal(s)
 	}
 }
 
 // The credit and the image caption stay short (the batch 20 guards: an answer of at most 5 lines and 300 characters).
 func TestBatch23Credit(t *testing.T) {
-	for _, s := range []string{tierCredit, tierImageCaption + "\n" + tierCredit, tierOneHint + "\n" + tierCredit} {
+	for _, s := range []string{tierCredit, tierImageCaption + "\n" + tierCredit, tierNoImage} {
 		if n := strings.Count(s, "\n") + 1; n > 5 || utf8.RuneCountInString(s) > 300 {
 			t.Fatalf("%d lines, %d characters: %s", n, utf8.RuneCountInString(s), s)
 		}
@@ -165,10 +143,6 @@ func TestBatch23Credit(t *testing.T) {
 		if !strings.Contains(tierCredit, who) {
 			t.Fatal(who)
 		}
-	}
-	e, _ := TierListEmbed([]string{"**S** · Aeros"}, 1, "1")
-	if !strings.HasSuffix(e.Footer.Text, tierCredit) {
-		t.Fatal(e.Footer.Text)
 	}
 	img := TierImageEmbed("image/webp")
 	if img.Image.URL != "attachment://tierlist.webp" || img.Description != "Community tier list · `/tierlist vivosaur:<name>` for one vivosaur" ||

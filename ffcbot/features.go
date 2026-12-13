@@ -432,7 +432,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaur tier list**",
-			"• `/tierlist`: the mods' tier-list picture, or every vivosaur by tier (◀ ▶ turn the pages).",
+			"• `/tierlist`: the mods' tier-list picture.",
 			"• `/tierlist vivosaur:<name>`: one vivosaur by its short or long name (T-Rex or Tyrannosaurus): tier, number and note.",
 			"• Mods keep the list up to date."}, "\n")
 	case HelpTournaments:

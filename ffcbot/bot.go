@@ -382,7 +382,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case strings.HasPrefix(id, b17Prefix):
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
 		case strings.HasPrefix(id, tierListPrefix):
-			b.onTierListButton(i, id) // batch 22: tierlist.go
+			b.onTierListButton(i) // batch 22 buttons on old messages: tierlist.go
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()

@@ -105,9 +105,9 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	ctx := context.Background()
 	mod := member(testMod, testModRole)
 
-	// Empty: one private line pointing mods to the command.
+	// No image: one private line pointing mods to the command (batch 23: no text list).
 	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist"))
-	if out := g.out21(); !strings.Contains(out, tierListEmpty) || !strings.Contains(out, `"flags":64`) {
+	if out := g.out21(); !strings.Contains(out, tierNoImage) || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	// The mod gate: a member is refused in either server, nothing stored.
@@ -149,12 +149,10 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 		t.Fatal(logs)
 	}
 
-	// /tierlist: public, grouped by tier; a second use within the cooldown is refused privately.
+	// The cooldown: a second /tierlist within it is refused privately (batch 23: rows alone print no list).
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist"))
-	out = g.out21()
-	if strings.Contains(out, `"flags":64`) || !strings.Contains(out, `**S** · Aeros\n**A** · 99 spi nax`) || !strings.Contains(out, tierListTitle) ||
-		!strings.Contains(out, `"parse":[]`) {
+	if out := g.out21(); !strings.Contains(out, tierNoImage) || strings.Contains(out, "Aeros") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist"))
@@ -190,25 +188,9 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 
-	// A long list: pages with ◀ ▶; the owner turns their message, anyone else gets a private copy.
-	for k := 0; k < 200; k++ {
-		if _, err := s.SetVivoTier(ctx, VivoTier{Name: fmt.Sprintf("Vivosaur %03d", k), Tier: DefaultTierLabels[k%5], UpdatedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b.cool.Reset()
-	b.onInteraction(b.s, slash(testMain, member("1"), "tierlist"))
-	if out := g.out21(); !strings.Contains(out, "tl:1:1:next") || !strings.Contains(out, "Page 1/") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, button(testMain, member("1"), "tl:1:1:next"))
-	out = g.out21()
-	if !strings.Contains(out, `"type":6`) || !strings.Contains(out, "Page 2/") || !strings.Contains(out, "tl:2:1:prev") {
-		t.Fatal(out)
-	}
+	// ◀ ▶ on an old batch 22 text list: a private pointer to /tierlist, no list.
 	b.onInteraction(b.s, button(testMain, member("2"), "tl:1:1:next"))
-	out = g.out21()
-	if !strings.Contains(out, `"type":5`) || !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "tl:2:2:") {
+	if out := g.out21(); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "replaced by the mods' image") || strings.Contains(out, "Page ") {
 		t.Fatal(out)
 	}
 

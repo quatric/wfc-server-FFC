@@ -841,7 +841,8 @@ no DMs, pings only through the opt-in Battle pings role, no IPs or locations, se
   A listed player who selects **I want to battle** again sees "You're on the board (wants: …)" and the same select
   changes the tier (time restarted, no new ping). **Stop looking** and the 30 minutes are unchanged. A tier whose
   label was taken out of the config is refused at the pick.
-- **/tierlist** (public, 10 s per-user cooldown like /leaderboard): an embed "Vivosaur tier list", one line per tier
+- **/tierlist** (public, 10 s per-user cooldown like /leaderboard; the text view below was removed in batch 23:
+  /tierlist now shows only the mods' image): an embed "Vivosaur tier list", one line per tier
   (`**S** · Aeros, Spinax`), the configured labels in order, then any tier a row still has after its label was
   removed. Pages of at most 1000 characters (a tier too long for a page goes on as `**S** (more) · …`) with ◀ ▶: the
   member who ran it turns their message, anyone else gets a private copy (like /leaderboard). Empty list: one private
@@ -900,9 +901,7 @@ data).
   the mods remove later is never added back.
 - **Tiers**: the default `tier_labels` is `["Nigo","S+","S","A","B","C","D","D*","E","F"]` (best first, 10 = the
   maximum; D* = rated without the banned Infection skill: Krypto, E-Raptor). `+` and `*` were already valid; labels
-  are shown escaped everywhere (`**D\***`, no italics). A row whose tier no configured label has is listed under one
-  **Other** group with its tier (`Krypto (D\*)`), so an older five-label config still shows every seeded entry. The
-  looking-for-battle select now offers the ten labels (+ Any tier, Other…: 12 options).
+  are shown escaped everywhere (`**D\***`, no italics). The looking-for-battle select now offers the ten labels (+ Any tier, Other…: 12 options).
 - **Tier-list image**: `/mod tier-image image:<attachment>` (mods of ANY approved server): PNG, JPEG, WEBP or GIF of at
   most 8 MB. The declared size and type are checked first, then the bot downloads the file from Discord's CDN (https
   `cdn.discordapp.com` / `media.discordapp.net` only, 20 s, at most 8 MB read) and checks the bytes' real format. It
@@ -913,9 +912,11 @@ data).
   - with an image: deferred publicly, then one embed "Vivosaur tier list" with the image as a file attachment
     (`image: attachment://tierlist.png`), the caption "Community tier list · `/tierlist vivosaur:<name>` for one
     vivosaur" and the credit as the footer;
-  - without one: the grouped text pages as before (◀ ▶), footer "/tierlist vivosaur:<name> for one vivosaur" + the
-    credit; empty: the private line.
-  `/tierlist vivosaur:<name>` stays text (one entry, credit in the footer).
+  - without one: one private line, "No tier list image yet. Mods: `/mod tier-image`." Owner (later the same day): "I
+    don't want you to print the tierlist as text, just use the image": the batch 22 text pages, their ◀ ▶ buttons
+    and the "Other" group are removed. A ◀ ▶ on an old text list answers privately with a pointer to `/tierlist`.
+  `/tierlist vivosaur:<name>` stays (a lookup: one entry, credit in the footer); the tier data, the seed and
+  `/mod tier-set|tier-remove` stay for it.
 - **Credit** (on every /tierlist answer): "Tiers: community list by HydraHQ, Sydekic, Charlie, SurrealDestroyer,
   boots, EchoSpace, Ponyboy · kept by the mods". Source of the seed: the community doc "Tier List Vivosaur Placement
   Explanations" (as of 11/20/26). The Discord mods own the tier list from now on; the TSV is the starting copy.
@@ -924,15 +925,14 @@ data).
 - **Database** (idempotent, on every start): table `tier_list_image (id int PRIMARY KEY CHECK (id = 1), content_type,
   data bytea, uploaded_by, uploaded_at)`; meta key `vivosaur_tiers_seeded`. `/mod transfer` and `/forget-me` rewrite
   `tier_list_image.uploaded_by`. No game-server or bot API change.
-- **Text.** /help Vivosaur tier list: the picture or the pages; one vivosaur by short or long name. For mods:
+- **Text.** /help Vivosaur tier list: the mods' picture; one vivosaur by short or long name. For mods:
   `/mod tier-image image:<file>` (and `remove:True`); tier-set flags names not in the game's list. Buttons say
   "Select"; the batch 20 length and one-home checks pass.
 - Tests: batch23_test.go (roster parse: 204 rows, unique names, forms, every seeded tier a default label, bad files
-  refused; lookup and autocomplete by either name; labels with + and *, escaping, the Other group, the whole roster
-  paged; credit and caption lengths; attachment checks; help), batch23_db_test.go (Postgres: seed once, never over a
+  refused; lookup and autocomplete by either name; labels with + and *, escaping; credit and caption lengths; attachment checks; help), batch23_db_test.go (Postgres: seed once, never over a
   mod's edit or a removal; long-name normalisation and merges, idempotent; /tierlist and tier-set/remove by long name,
   the "not in the game's list" flag; autocomplete; the image with a fake CDN: mod gate, size/type/host limits before
-  download, the real bytes checked, storage, replace, the public post with the file, remove, the text fallback, the
+  download, the real bytes checked, storage, replace, the public post with the file, remove, the no-image line, the
   mod-log fan-out without pings, the uploader following a transfer), TestCommandList (`/mod tier-image`).
 
 ## Install (ops, on ffc-wfc)
