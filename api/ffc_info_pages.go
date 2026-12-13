@@ -142,9 +142,11 @@ form.addEventListener("submit",function(ev){
 `
 
 // ffcPrivacyHTML: plain-language notice. Facts it states and where they come from:
-//   - retention: config.xml personalDataRetentionDays (default common.DefaultRetentionDays = 365), wwfc purge
-//     (database/purge.go): IPs and last in-game names after that long without a login, except under an active ban;
-//     IPs / device ids / friend codes inside the event log; raw match reports; restore-request IPs.
+//   - retention (batch 28, owner: "I agree with your suggestions"): config.xml personalDataRetentionDays (default
+//     common.DefaultRetentionDays = 365), wwfc purge (database/purge.go) clears IP addresses only: the profile's
+//     last IP after that long without a login (except under an active ban), IPs in the event log, restore-request
+//     IPs. Friend codes, names, raw battle reports, device ids and ownership checks are kept.
+//   - country counts (ffcstats, only with a countryDB): daily totals per country, never an address or a location.
 //   - server log files: ~30 days (journald and /opt/wfc/logs retention on the host, ops 2026-12-02).
 //   - backups: 14 days (nightly dump cron, ops).
 //   - webhooks: logging/webhook.go webhookDropKeys never sends IPs, device ids, friend codes.
@@ -169,10 +171,10 @@ own code.</li>
 {{COUNTRY}}</ul>
 <h2>How long</h2>
 <ul>
-<li>Your last IP address and in-game name on your profile are erased after {{RETENTION}} without a login (kept longer
-only while a ban on that profile is still running).</li>
-<li>IP addresses, device IDs and friend codes in our event records are erased after {{RETENTION}}, and so are the raw
-battle reports your console sends. Restore-page IP addresses too.</li>
+<li>IP addresses: cleared after {{RETENTION}}. On your profile that counts from your last login (kept longer only
+while a ban on that profile is still running); event records and the restore page too.</li>
+<li>Friend codes, names, battle reports, device IDs and ownership checks: kept.</li>
+{{COUNTRY_KEPT}}<li>Never a precise location.</li>
 <li>Server log files are kept for about 30 days.</li>
 <li>Backups are kept for 14 days.</li>
 <li>Your profile and battle results stay so that friend codes, friends lists and rankings keep working.</li>
@@ -213,6 +215,8 @@ func HandleFFCPrivacyPage(w http.ResponseWriter, r *http.Request) {
 // then (set in StartServer).
 var privacyCountryTotals = false
 
+const privacyCountryKeptLine = "<li>Country counts: daily totals only.</li>\n"
+
 const privacyCountryLine = `<li>How many logins came from each country per day: your IP address is looked up in an offline list when you
 log in and only the country's daily count is kept, never your address or your location.</li>
 `
@@ -223,18 +227,22 @@ var privacyRetentionDays = 365
 // ffcPrivacyPage fills in the live retention period, so the notice can't drift from what wwfc purge does.
 func ffcPrivacyPage(days int) string {
 	period := strconv.Itoa(days) + " days"
-	if days == 1 {
+	switch days {
+	case 1:
 		period = "1 day"
+	case 365:
+		period = "1 year"
 	}
 	page := ffcPrivacyHTML
-	country := ""
+	country, countryKept := "", ""
 	if privacyCountryTotals {
-		country = privacyCountryLine
+		country, countryKept = privacyCountryLine, privacyCountryKeptLine
 	}
 	page = strings.ReplaceAll(page, "{{COUNTRY}}", country)
+	page = strings.ReplaceAll(page, "{{COUNTRY_KEPT}}", countryKept)
 	if days <= 0 {
 		// purge disabled: say so plainly instead of naming a period that isn't enforced
-		page = strings.ReplaceAll(page, "are erased after {{RETENTION}}", "are not erased automatically at the moment")
+		page = strings.ReplaceAll(page, "cleared after {{RETENTION}}", "not cleared automatically at the moment")
 	}
 	return strings.ReplaceAll(page, "{{RETENTION}}", period)
 }

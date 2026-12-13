@@ -102,8 +102,8 @@ func purgeMain(args []string) int {
 	if err != nil { // the other tables were still purged (counts below)
 		fmt.Fprintln(os.Stderr, "purge:", err)
 	}
-	fmt.Printf("purge: older than %d days: match_results %d, users %d, events %d, ffc_restore_requests %d rows cleared\n",
-		days, r.MatchResults, r.Users, r.Events, r.RestoreRequests)
+	fmt.Printf("purge: IP addresses older than %d days: users %d, events %d, ffc_restore_requests %d rows cleared\n",
+		days, r.Users, r.Events, r.RestoreRequests)
 	if err != nil {
 		return 1
 	}

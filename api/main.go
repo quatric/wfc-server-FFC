@@ -49,6 +49,7 @@ func StartServer(reload bool) {
 
 	apiSecret = config.APISecret
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
+	ownerContactName = config.OwnerContactName // batch 28: the restore page's contact (ffc_restore_fc_page.go)
 	ffcPatchDir = config.FFCPatchDir
 	adminLoopbackOnly = config.AdminLoopbackOnly
 	sourceRepoURL = config.SourceURL

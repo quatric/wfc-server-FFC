@@ -35,7 +35,9 @@ import (
 // A linked profile needs no check of its own: /link's challenge already proved the console (ffc_play.go).
 // Neither signal proves who owns the OLD friend code: a check shows which console the Discord player controls, so a
 // restore doesn't move a friend code onto someone else's console. The mod still confirms the code itself (RestoreConfirmText
-// in the bot). No IP is read or stored. Rows are swept after ChallengeReuseAfter (they also keep challenge ids unique).
+// in the bot). No IP is read or stored. Rows are kept for good (batch 28, owner: "I agree with your suggestions"; the
+// 30-day sweep is gone): a challenge id is still never reissued within ChallengeReuseAfter (pickChallengePID only
+// looks at checks of that window), and every lookup by challenge id is bounded by the check's expiry.
 
 const ffcOwnerCheckTables = `
 CREATE TABLE IF NOT EXISTS public.ffc_owner_checks (
@@ -321,15 +323,4 @@ func ParseReviewRefs(s string) ([]int64, bool) {
 		out = append(out, n)
 	}
 	return out, len(out) > 0 && len(out) <= 50
-}
-
-// SweepOwnerChecks deletes checks older than ChallengeReuseAfter (after that their challenge ids may be reissued).
-func (c *Connection) SweepOwnerChecks(now time.Time) (int64, error) {
-	ctx, cancel := c.callCtx()
-	defer cancel()
-	tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_owner_checks WHERE created_at < $1`, now.UTC().Add(-ChallengeReuseAfter))
-	if err != nil {
-		return 0, err
-	}
-	return tag.RowsAffected(), nil
 }

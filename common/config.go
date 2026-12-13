@@ -59,8 +59,9 @@ type Config struct {
 
 	EventReporting EventReportingConfig `xml:"eventReporting"`
 
-	// PersonalDataRetentionDays (NET-22): `wwfc purge` clears IPs, device IDs, friend codes and raw result reports
-	// older than this. Absent = DefaultRetentionDays; 0 or less = purge disabled.
+	// PersonalDataRetentionDays (NET-22): `wwfc purge` clears IP addresses older than this (batch 28, owner: "I agree
+	// with your suggestions": friend codes, names, raw result reports, device IDs and ownership checks are kept).
+	// Absent = DefaultRetentionDays; 0 or less = purge disabled.
 	PersonalDataRetentionDays *int `xml:"personalDataRetentionDays"`
 
 	// ResultPairWindowMinutes (NET-10): a PvP result report is accepted only for two profiles that were in one QR2
@@ -69,6 +70,11 @@ type Config struct {
 	// ResultForfeitMinutes (NET-35): a match row with one report (status single) older than this counts as a loss for
 	// the side that did not report (absent = database.DefaultForfeitAfter, 15; 0 or less = never).
 	ResultForfeitMinutes *int `xml:"resultForfeitMinutes"`
+
+	// OwnerContactName (batch 28, owner: "Instead of a mod it has to be specifically me"; "My username is @totomam"):
+	// who the restore page tells players to message in the Discord (plain text, never a link or markup). Absent =
+	// DefaultOwnerContactName. Same name as the bot's owner_contact_name.
+	OwnerContactName string `xml:"ownerContactName"`
 
 	// SelfRestoreEnabled (audit 2026-11-30): kill switch for the public self-service friend-code restore
 	// (/ffc/restore_fc, /api/ffc/restore_fc). Absent or false = both return 404; the owner turns it on explicitly.
@@ -205,6 +211,9 @@ func (b *BalanceEditorConfig) SetDefaults() {
 // ffc-decomp docs/sessions/fix03/NET-22.md; human decision 2026-11-10: 1 year).
 const DefaultRetentionDays = 365
 
+// DefaultOwnerContactName: the owner's Discord username, the restore page's contact (batch 28).
+const DefaultOwnerContactName = "@totomam"
+
 // Self-service restore per-console speed limit defaults (batch 24, owner): 3 restores per rolling 7 days.
 const (
 	DefaultSelfRestoreDeviceLimit = 3
@@ -283,6 +292,10 @@ func GetConfig() Config {
 	if config.PersonalDataRetentionDays == nil {
 		days := DefaultRetentionDays
 		config.PersonalDataRetentionDays = &days
+	}
+
+	if config.OwnerContactName == "" {
+		config.OwnerContactName = DefaultOwnerContactName
 	}
 
 	if config.SelfRestoreEnabled == nil {

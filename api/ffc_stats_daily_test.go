@@ -74,7 +74,7 @@ func TestPrivacyCountryLine(t *testing.T) {
 		t.Fatal("country line without country totals")
 	}
 	privacyCountryTotals = true
-	if p := ffcPrivacyPage(365); !strings.Contains(p, "logins came from each country") || strings.Contains(p, "{{") {
+	if p := ffcPrivacyPage(365); !strings.Contains(p, "logins came from each country") || !strings.Contains(p, "Country counts: daily totals only.") || strings.Contains(p, "{{") {
 		t.Fatal("country line missing")
 	}
 }

@@ -217,15 +217,7 @@ func (tr *tracker) tick() {
 					logging.Info("FFCPLAY", "Swept", aurora.Cyan(n), "old Discord link requests")
 				}
 			}
-			if sw, ok := st.(interface {
-				SweepOwnerChecks(now time.Time) (int64, error)
-			}); ok {
-				if n, err := sw.SweepOwnerChecks(now); err != nil {
-					logging.Error("FFCPLAY", "Ownership check sweep failed:", err)
-				} else if n > 0 {
-					logging.Info("FFCPLAY", "Swept", aurora.Cyan(n), "old ownership checks")
-				}
-			}
+			// Batch 28: ownership checks are kept for good (no sweep).
 		})
 	}
 }

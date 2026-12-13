@@ -5,36 +5,35 @@ import (
 	"fmt"
 )
 
-// Personal-data purge (NET-22, ffc-decomp issue #196). Rows older than the retention period lose what identifies a
-// person or a device; the rows themselves (match results, events, profiles) stay for stats and moderation.
-//   - match_results: report_a / report_b (raw console reports) -> NULL (created_at older than the cutoff)
-//   - users: last_ip_address / last_ingamesn -> '' (last_ip_at older than the cutoff; the Go code scans them as
-//     strings, so '' is the "no value" here). Profiles under an active ban keep their IP: login.go matches it to
+// Personal-data purge (NET-22, ffc-decomp issue #196; batch 28, owner: "I agree with your suggestions"). Rows older
+// than the retention period lose their IP addresses only; friend codes, in-game names, raw battle reports and device
+// IDs are kept for good (as are ownership checks: the 30-day sweep is gone, ffc_owner_checks.go). The rows
+// themselves (match results, events, profiles) stay for stats and moderation.
+//   - users: last_ip_address -> '' (last_ip_at older than the cutoff; the Go code scans it as a string, so '' is the
+//     "no value" here). last_ingamesn is kept. Profiles under an active ban keep their IP: login.go matches it to
 //     stop ban evasion; it is purged once the ban has expired.
-//   - events: event_data keys ip_address, ng_device_id, wii_number (console friend code), "Friend code" removed,
-//     also inside "peers" (qr2 connection-failure events).
+//   - events: event_data key ip_address removed, also inside "peers" (qr2 connection-failure events). Device ids
+//     (ng_device_id), console friend codes (wii_number, "Friend code") are kept.
 //   - ffc_restore_requests (self-service friend-code restore, restore_requests.go): ip -> '' (created_at older
 //     than the cutoff). Unlike users.last_ip_address, there's no ban-evasion reason to keep it any longer.
+//   - match_results raw reports (report_a / report_b) are no longer cleared (batch 28).
 // pg_dump backups hold the same data until they age out (HOSTING.md §8: keep backups <= the retention period).
 
-var purgeEventKeys = []string{"ip_address", "ng_device_id", "wii_number", "Friend code", "friend_code"}
+var purgeEventKeys = []string{"ip_address"} // batch 28: IP addresses only
 
 // Retention conditions. Each appears twice in its batch UPDATE: in the subquery that picks the batch, and again in
 // the outer WHERE, which Postgres re-checks on the locked row (READ COMMITTED) - so a row a concurrent login just
 // refreshed (new last_ip_at, new IP) is skipped instead of wiped (ops review 2026-12-03).
 const (
-	condMatchReports = `created_at < now() - make_interval(days => $1) AND (report_a IS NOT NULL OR report_b IS NOT NULL)`
-	condUserIPs      = `last_ip_at < now() - make_interval(days => $1) AND (last_ip_address <> '' OR last_ingamesn <> '')
+	condUserIPs = `last_ip_at < now() - make_interval(days => $1) AND last_ip_address <> ''
+
 		AND NOT (COALESCE(has_ban, false) AND (ban_expires IS NULL OR ban_expires > now()))`
 	condEvents = `event_time < now() - make_interval(days => $1)
 		AND (event_data ?| $2::text[] OR (jsonb_typeof(event_data->'peers') = 'array' AND EXISTS (
 			SELECT 1 FROM jsonb_array_elements(event_data->'peers') p WHERE jsonb_typeof(p) = 'object' AND p ?| $2::text[])))`
 	condRestoreRequestIPs = `created_at < now() - make_interval(days => $1) AND ip <> ''`
 
-	purgeMatchReports = `UPDATE public.match_results SET report_a = NULL, report_b = NULL
-		WHERE id IN (SELECT id FROM public.match_results WHERE ` + condMatchReports + ` LIMIT ` + purgeBatchSQL + `)
-		AND ` + condMatchReports
-	purgeUserIPs = `UPDATE public.users SET last_ip_address = '', last_ingamesn = ''
+	purgeUserIPs = `UPDATE public.users SET last_ip_address = ''
 		WHERE profile_id IN (SELECT profile_id FROM public.users WHERE ` + condUserIPs + ` LIMIT ` + purgeBatchSQL + `)
 		AND ` + condUserIPs
 	purgeEvents = `UPDATE public.events SET event_data = CASE
@@ -49,9 +48,9 @@ const (
 		AND ` + condRestoreRequestIPs
 )
 
-// PurgeResult counts the rows changed per table.
+// PurgeResult counts the rows changed per table (batch 28: match_results is no longer purged).
 type PurgeResult struct {
-	MatchResults, Users, Events, RestoreRequests int64
+	Users, Events, RestoreRequests int64
 }
 
 // purgeBatch: rows changed per statement. Each batch is its own short statement (autocommit): the database role
@@ -64,7 +63,7 @@ const (
 	purgeMaxLoops = 100000 // safety stop: 200 M rows per table
 )
 
-// PurgePersonalData clears personal data older than days (> 0), table by table in batches of purgeBatch rows.
+// PurgePersonalData clears IP addresses older than days (> 0), table by table in batches of purgeBatch rows.
 func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
 	var r PurgeResult
 	if days <= 0 {
@@ -76,7 +75,6 @@ func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
 		args []any
 		n    *int64
 	}{
-		{"match_results", purgeMatchReports, []any{days}, &r.MatchResults},
 		{"users", purgeUserIPs, []any{days}, &r.Users},
 		{"events", purgeEvents, []any{days, purgeEventKeys}, &r.Events},
 		{"ffc_restore_requests", purgeRestoreRequestIPs, []any{days}, &r.RestoreRequests},

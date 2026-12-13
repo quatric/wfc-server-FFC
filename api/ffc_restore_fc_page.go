@@ -1,8 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
+	"wwfc/common"
 	"wwfc/ffccollect"
 )
 
@@ -47,6 +50,10 @@ import (
 // Batch 24 (owner): one restore per save, not per console, so the intro says each save is restored on its own; and a
 // fourth category, already_restored_save, for a save (matched by the typed name) that already has its old friend
 // code, with the owner's text and the R-code. The R-code check and textContent-only rule are unchanged.
+//
+// Batch 28 (owner: "Instead of a mod it has to be specifically me"; "My username is @totomam not @toto"): every
+// "ask a mod" / "ask for help in our Discord" now says "message @totomam in our Discord" (config.xml
+// ownerContactName, default common.DefaultOwnerContactName), still followed by the invite link. Text only.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fix error 60000 - restore your friend code</title>
@@ -82,6 +89,7 @@ friend code and in-game name.</p>
 <script>
 (function(){
 var DISCORD_URL="https://discord.gg/Qrtjxj4";
+var OWNER={{OWNER_CONTACT}};
 var form=document.getElementById("f"),btn=document.getElementById("btn"),out=document.getElementById("out");
 function showText(cls,text){out.className=cls;out.textContent=text}
 // The API returns the code as 1234-5678-9012 (kept for the admin endpoints and logs); players see it in-game as
@@ -97,7 +105,7 @@ function showFailure(){
   "- you have logged in on this server once before restoring;\n"+
   "- you waited a minute after logging in, then tried again.\n"+
   "This only works within 24 hours of your first connection here, and before you've played a match. If you've "+
-  "tried several times, wait a while and try again. Still stuck? Ask for help in our Discord: "
+  "tried several times, wait a while and try again. Still stuck? Message "+OWNER+" in our Discord: "
  ));
  out.appendChild(discordLink());
 }
@@ -115,16 +123,16 @@ function showCategory(cat,ref){
  if(cat==="not_found"){
   t="We couldn't find a recent connection with that in-game name. Connect from the game first (you'll get error "+
    "60000), then come back within 24 hours. Check the name's spelling and capital letters.\n"+
-   "Already played a match or already restored? Ask for help in our Discord: ";
+   "Already played a match or already restored? Message "+OWNER+" in our Discord: ";
  }else if(cat==="check_code"){
   t="That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game."+
-   (r?"\nStill stuck? Message us on Discord with this code: "+r+"\n":"\nStill stuck? Ask for help in our Discord: ");
+   (r?"\nStill stuck? Message "+OWNER+" in our Discord with this code: "+r+"\n":"\nStill stuck? Message "+OWNER+" in our Discord: ");
  }else if(cat==="needs_admin"){
-  t=r?"This one needs a mod to finish it. Your request is saved as "+r+". Post that code in our Discord or ask a mod "+
-   "there; the code is all they need, so don't post your friend code. Trying again won't change this.\n":
-   "This one needs a mod to finish it. Ask a mod in our Discord: ";
+  t=r?"This one needs "+OWNER+" to finish it. Your request is saved as "+r+". Message "+OWNER+" in our Discord with that "+
+   "code; it is all they need, so don't post your friend code. Trying again won't change this.\n":
+   "This one needs "+OWNER+" to finish it. Message "+OWNER+" in our Discord: ";
  }else if(cat==="already_restored_save"){
-  t="This save already has its old friend code. If the game still shows error 60000, ask in our Discord with your R-code"+
+  t="This save already has its old friend code. If the game still shows error 60000, message "+OWNER+" in our Discord with your R-code"+
    (r?": "+r+"\n":". ");
  }else{
   return false;
@@ -159,6 +167,19 @@ form.addEventListener("submit",function(ev){
 </script></body></html>
 `
 
+// ownerContactName: config.xml ownerContactName (set in StartServer; default common.DefaultOwnerContactName).
+var ownerContactName = common.DefaultOwnerContactName
+
+// restoreFCPageHTML: the page with the owner's contact name as a JS string literal (json-quoted; it is only ever
+// put in with createTextNode, never as HTML).
+func restoreFCPageHTML(owner string) string {
+	if strings.TrimSpace(owner) == "" {
+		owner = common.DefaultOwnerContactName
+	}
+	q, _ := json.Marshal(owner) // escapes quotes, backslashes and <, >, & as \u003c etc.
+	return strings.Replace(ffcRestoreFCHTML, "{{OWNER_CONTACT}}", string(q), 1)
+}
+
 const ffcRestoreFCCSP = "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
 
 func HandleFFCRestoreFCPage(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +196,7 @@ func HandleFFCRestoreFCPage(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		ffccollect.RestorePageView()
 	}
-	body := []byte(withSourceFooter(ffcRestoreFCHTML))
+	body := []byte(withSourceFooter(restoreFCPageHTML(ownerContactName)))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", ffcRestoreFCCSP)

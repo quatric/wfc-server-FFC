@@ -29,7 +29,7 @@ func TestFFCRestoreFCPage(t *testing.T) {
 		"- your in-game name is exactly as it is on your save;\\n",
 		"- you have logged in on this server once before restoring;\\n",
 		"- you waited a minute after logging in, then tried again.\\n",
-		"Still stuck? Ask for help in our Discord: ",
+		"Still stuck? Message \"+OWNER+\" in our Discord: ",
 		"Can't reach the server right now. Please try again in a minute.",
 		"https://discord.gg/Qrtjxj4", `createElement("a")`, "noopener noreferrer",
 	} {
@@ -64,15 +64,15 @@ func TestFFCRestoreFCPage(t *testing.T) {
 		`cat==="not_found"`, `cat==="check_code"`, `cat==="needs_admin"`,
 		"We couldn't find a recent connection with that in-game name. Connect from the game first (you'll get error ",
 		"60000), then come back within 24 hours. Check the name's spelling and capital letters.\\n",
-		"Already played a match or already restored? Ask for help in our Discord: ",
+		"Already played a match or already restored? Message \"+OWNER+\" in our Discord: ",
 		"That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game.",
-		"Still stuck? Message us on Discord with this code: ",
-		"This one needs a mod to finish it. Your request is saved as \"+r+\". Post that code in our Discord or ask a mod ",
-		"This one needs a mod to finish it. Ask a mod in our Discord: ",
+		"Still stuck? Message \"+OWNER+\" in our Discord with this code: ",
+		"This one needs \"+OWNER+\" to finish it. Your request is saved as \"+r+\". Message \"+OWNER+\" in our Discord with that ",
+		"This one needs \"+OWNER+\" to finish it. Message \"+OWNER+\" in our Discord: ",
 		`/^R-[0-9]+$/.test(ref)`,
 		// Batch 24 (owner's text).
 		`cat==="already_restored_save"`,
-		"This save already has its old friend code. If the game still shows error 60000, ask in our Discord with your R-code",
+		"This save already has its old friend code. If the game still shows error 60000, message \"+OWNER+\" in our Discord with your R-code",
 		"Each save is restored once. Have more than one old save?",
 		"showCategory(res.d.category,res.d.ref))){showFailure()}",
 	} {
@@ -125,5 +125,39 @@ func TestFFCRestoreFCKillSwitch(t *testing.T) {
 	HandleFFCSelfRestoreFC(rec, httptest.NewRequest("POST", "/api/ffc/restore_fc", strings.NewReader(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`)))
 	if rec.Code != 404 {
 		t.Fatalf("endpoint: expected 404 while disabled, got %d", rec.Code)
+	}
+}
+
+// Batch 28 (owner: "Instead of a mod it has to be specifically me"; "My username is @totomam not @toto"): the page
+// names the owner (config.xml ownerContactName, default @totomam) instead of a mod, as a JS string put in with
+// createTextNode; a configured name is JSON-quoted (no way out of the string or into HTML).
+func TestBatch28RestorePageOwner(t *testing.T) {
+	defer func(enabled bool, owner string) { selfRestoreEnabled, ownerContactName = enabled, owner }(selfRestoreEnabled, ownerContactName)
+	selfRestoreEnabled = true
+	get := func() string {
+		rec := httptest.NewRecorder()
+		HandleFFCRestoreFCPage(rec, httptest.NewRequest("GET", "/ffc/restore_fc", nil))
+		return rec.Body.String()
+	}
+	body := get()
+	if !strings.Contains(body, `var OWNER="@totomam";`) || strings.Contains(body, "{{OWNER_CONTACT}}") || strings.Contains(body, "<@") {
+		t.Fatal("owner contact missing")
+	}
+	low := strings.ToLower(body)
+	for _, bad := range []string{"a mod", "ask a mod", "mods", "post that code", "toto (", "ask for help in our discord"} {
+		if strings.Contains(low, bad) {
+			t.Fatal("still says", bad)
+		}
+	}
+	if n := strings.Count(body, "\"+OWNER+\" in our Discord"); n < 5 {
+		t.Fatal("owner named", n, "times")
+	}
+	ownerContactName = `x"</script><b>`
+	if body := get(); !strings.Contains(body, `var OWNER="x\"\u003c/script\u003e\u003cb\u003e";`) || strings.Contains(body, "</script><b>") {
+		t.Fatal("owner name not quoted")
+	}
+	ownerContactName = ""
+	if body := get(); !strings.Contains(body, `var OWNER="@totomam";`) {
+		t.Fatal("empty name: no default")
 	}
 }

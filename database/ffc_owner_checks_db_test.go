@@ -178,17 +178,23 @@ func TestFFCOwnerChecksPostgres(t *testing.T) {
 		t.Fatal("profile moved into the reserved range:", err)
 	}
 
-	// --- sweep: only rows older than the reuse window.
+	// --- batch 28: ownership checks are kept for good (no sweep): a check older than the reuse window stays readable,
+	// and nothing in the server can sweep it any more.
 	if _, err := db.pool.Exec(db.ctx, `UPDATE ffc_owner_checks SET created_at = $2 WHERE id = $1`, rx.CheckID, now.Add(-ChallengeReuseAfter-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := db.SweepOwnerChecks(now); err != nil || n < 1 {
-		t.Fatal(n, err)
+	if _, ok := any(&db).(interface {
+		SweepOwnerChecks(time.Time) (int64, error)
+	}); ok {
+		t.Fatal("ownership checks can still be swept")
 	}
-	if _, err := db.OwnerCheckByID(rx.CheckID, now); !errors.Is(err, ErrOwnerCheckNotFound) {
-		t.Fatal("not swept:", err)
+	if _, err := db.SweepLinkRequests(now); err != nil { // the daily sweep that remains (link requests only)
+		t.Fatal(err)
+	}
+	if _, err := db.OwnerCheckByID(rx.CheckID, now); err != nil {
+		t.Fatal("old check gone:", err)
 	}
 	if _, err := db.OwnerCheckByID(rs.CheckID, now); err != nil {
-		t.Fatal("swept too much:", err)
+		t.Fatal(err)
 	}
 }

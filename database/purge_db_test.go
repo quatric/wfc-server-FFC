@@ -57,17 +57,18 @@ func TestPurgePersonalDataPostgres(t *testing.T) {
 	}
 	t.Logf("purged %+v", r)
 
-	var oldNull, newNull bool
-	db.pool.QueryRow(db.ctx, `SELECT report_a IS NULL AND report_b IS NULL FROM match_results WHERE pid_a = $1`, p0).Scan(&oldNull)
-	db.pool.QueryRow(db.ctx, `SELECT report_a IS NULL OR report_b IS NULL FROM match_results WHERE pid_a = $1`, p0+1).Scan(&newNull)
-	if !oldNull || newNull {
-		t.Fatalf("match_results: old cleared %v, new cleared %v", oldNull, newNull)
+	// Batch 28 (owner: "I agree with your suggestions"): only IP addresses are cleared; raw reports, names, device
+	// ids and friend codes are kept.
+	var kept int
+	db.pool.QueryRow(db.ctx, `SELECT count(*) FROM match_results WHERE pid_a IN ($1, $2) AND report_a = '\x01' AND report_b = '\x02'`, p0, p0+1).Scan(&kept)
+	if kept != 2 {
+		t.Fatalf("match_results: raw reports cleared (%d kept)", kept)
 	}
 	ip := func(pid int) (s string) {
 		db.pool.QueryRow(db.ctx, `SELECT last_ip_address || '|' || last_ingamesn FROM users WHERE profile_id = $1`, pid).Scan(&s)
 		return
 	}
-	if ip(p0) != "|" || ip(p0+1) != "203.0.113.9|Hunter" || ip(p0+2) != "203.0.113.10|Banned" {
+	if ip(p0) != "|Hunter" || ip(p0+1) != "203.0.113.9|Hunter" || ip(p0+2) != "203.0.113.10|Banned" {
 		t.Fatalf("users: %q %q %q", ip(p0), ip(p0+1), ip(p0+2))
 	}
 	ev := func(pid int) (s string) {
@@ -76,10 +77,16 @@ func TestPurgePersonalDataPostgres(t *testing.T) {
 	}
 	var leftOld int
 	db.pool.QueryRow(db.ctx, `SELECT count(*) FROM events WHERE event_type = 'net22_test' AND (event_data->>'profile_id')::bigint = $1
-		AND (event_data->>'ip_address' IS NOT NULL OR event_data->>'ng_device_id' IS NOT NULL OR event_data->>'Friend code' IS NOT NULL
-		OR event_data->'peers'->0->>'ip_address' IS NOT NULL)`, p0).Scan(&leftOld)
+		AND (event_data->>'ip_address' IS NOT NULL OR event_data->'peers'->0->>'ip_address' IS NOT NULL)`, p0).Scan(&leftOld)
 	if leftOld != 0 || ev(p0) == "" {
-		t.Fatalf("old event still has personal data: %s", ev(p0))
+		t.Fatalf("old event still has an IP address: %s", ev(p0))
+	}
+	var keptIDs int
+	db.pool.QueryRow(db.ctx, `SELECT count(*) FROM events WHERE event_type = 'net22_test' AND (event_data->>'profile_id')::bigint = $1
+		AND event_data->>'ng_device_id' = '42' AND event_data->>'Friend code' = '1234-5678-9012' AND event_data->'peers'->0->>'profile_id' = '1'`,
+		p0).Scan(&keptIDs)
+	if keptIDs != 1 {
+		t.Fatalf("old event lost its device id or friend code: %s", ev(p0))
 	}
 	var keptNew int
 	db.pool.QueryRow(db.ctx, `SELECT count(*) FROM events WHERE event_type = 'net22_test' AND (event_data->>'profile_id')::bigint = $1

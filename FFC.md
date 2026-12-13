@@ -10,9 +10,15 @@ Branch `ffc` = upstream `main` + two FFC patches:
 Admin API (`/api/ffc/admin/*`, `/api/ban` ...): GET sends the apiSecret in header `X-API-Secret` (no `?secret=`),
 POST in that header or the JSON `"secret"`; 10 failed auths/min per IP -> 429. Keep it behind an SSH tunnel.
 
-Personal data (NET-22): `wwfc purge [days]` (daily cron from deploy/vultr_setup.sh) clears IPs, device IDs, friend
-codes, last in-game names and raw match reports older than `personalDataRetentionDays` (config.xml, default 365 = 1 year, human decision 2026-11-10);
+Personal data (NET-22; batch 28, owner: "I agree with your suggestions"): `wwfc purge [days]` (daily cron from
+deploy/vultr_setup.sh) clears IP addresses (profiles' last IP, IPs in the event log, restore-request IPs) older than
+`personalDataRetentionDays` (config.xml, default 365 = 1 year, human decision 2026-11-10). Friend codes, in-game names,
+raw battle reports, device IDs and ownership checks are kept for good; country counts stay daily totals only, never a
+precise location;
 webhooks never carry IPs, device IDs or friend codes (logging/webhook.go).
+Restore page contact (batch 28, owner: "Instead of a mod it has to be specifically me"; "My username is @totomam"):
+/ffc/restore_fc tells players to "message @totomam in our Discord" (config.xml `ownerContactName`, default
+`@totomam`; plain text, put in with textContent) plus the invite link, instead of asking a mod or posting the R-code.
 
 Tests: `go test ./...`; game-side conformance test and docs live in the FFC decomp repo (`docs/online/`).
 Plan, hosting needs and open items (DS HTTPS certificate): FFC decomp `docs/online/BACKUP_WIILINK.md`.
@@ -349,7 +355,8 @@ real DS by this batch).
   the player can delete it afterwards.
 - Table `ffc_owner_checks` (kind `restore`, the only one; the Discord player, profile, challenge, R-code, the
   starting mod, created/expires (10 min), `friend_at`, `login_at`, `login_count`, `presented_old`). No IP. Rows
-  older than 30 days are swept daily (they keep challenge ids unique meanwhile). A linked profile needs no check of
+  are kept for good (batch 28; no sweep any more: a challenge id is still not reissued within 30 days, and lookups
+  only match unexpired checks). A linked profile needs no check of
   its own: the /link challenge already proved the console.
 - `restore` (a bot mod of any approved server since bot batch 21, `/restore check`; `/restore-review action:Check` before bot batch 16): for a candidate of a pending review and the Discord
   player who asked. Two signals, shown apart: **added the code** (`friend_at`: only a console logged in as that
