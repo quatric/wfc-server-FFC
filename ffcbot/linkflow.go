@@ -134,7 +134,7 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code str
 		}
 		b.event(ctx, EventLinkStarted, 0, i.GuildID)
 	}
-	text := LinkStepsText(g, b.mainGuild(), res.Name, res.ChallengeCode, b.cfg().AnnounceLinks, b.cfg().MainInviteURL)
+	text := LinkStepsText(g, res.Name, res.ChallengeCode, b.cfg().AnnounceLinks)
 	if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
 		text += "\n" + w
 	}

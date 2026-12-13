@@ -9,11 +9,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Hub and offshoots (owner, 2026-12-09): one MAIN server and its offshoots (config.go GuildConfig). The config file is
-// the allowlist and names the main server; /setup stores a server's channels, mod role and weekly-post scope in the
-// bot database, and those values win over the file. Ratings, XP and levels are combined per Discord account; level
-// roles are given in every approved server the player is in. Battle reports, disputes and result changes live in
-// the main server only; tournaments run in any approved server.
+// Approved servers (batch 21: all equal, equal21.go; before, one MAIN server and its offshoots). The config file is
+// the allowlist; /setup stores a server's channels, mod role and weekly-post scope in the bot database, and those
+// values win over the file. Ratings, XP and levels are combined per Discord account; level roles are given in every
+// approved server the player is in. Battle reports are copied to every server either player is in and ping each
+// player only in their home server; mods of any server settle disputes; tournaments run in any approved server.
 
 // Merge: the file's guild entry with a server's /setup overrides (non-empty values win).
 func Merge(g GuildConfig, s GuildSettings) GuildConfig {
@@ -86,68 +86,10 @@ func (b *Bot) guildSettings(id string) GuildSettings {
 	return b.gset[id]
 }
 
-// PostTarget is one copy of a battle post: the server and which players it pings (none for offshoot copies).
-type PostTarget struct {
-	GuildID  string
-	Mentions []string
-}
-
-// PostTargets: where a battle between a and b is posted (owner: "battle reports show up in both servers"): ALWAYS the
-// main server's battle channel, which is the only copy that pings the two players, plus every offshoot with a battle
-// channel where at least one of them is a member: an identical copy (same text with the mentions rendered, same
-// working buttons, kept in sync) that pings nobody, so no one is pinged twice. Edits of any copy never ping.
-// member(guild, user) reports membership; it is only asked about offshoots.
-func PostTargets(guilds []GuildConfig, member func(guild, user string) bool, a, b string) []PostTarget {
-	var out []PostTarget
-	for _, g := range guilds {
-		if g.Main && g.BattleChannel != "" {
-			out = append(out, PostTarget{GuildID: g.GuildID, Mentions: []string{a, b}})
-		}
-	}
-	for _, g := range guilds {
-		if g.Main || g.BattleChannel == "" {
-			continue
-		}
-		if member(g.GuildID, a) || member(g.GuildID, b) {
-			out = append(out, PostTarget{GuildID: g.GuildID}) // same text and buttons, no pings (owner)
-		}
-	}
-	return out
-}
-
-// ModQueueGuilds: where a dispute is posted: the main server's mod queue (owner: "sent to the main server mod
-// channel"), whatever server the players are in.
-func ModQueueGuilds(guilds []GuildConfig) []string {
-	for _, g := range guilds {
-		if g.Main && g.ModQueueChannel != "" {
-			return []string{g.GuildID}
-		}
-	}
-	return nil
-}
-
-// CanModerate: a mod (IsMod) in the MAIN server. Required for anything that changes results or reads match history:
-// dispute buttons, /void, /unlink-player, /history.
-func CanModerate(g *GuildConfig, member *discordgo.Member) bool {
-	return g != nil && g.Main && IsMod(g, member)
-}
-
 // CanRunTournament: "anyone with mod perms" in that server (owner): the server's mod role, Manage Server or
 // Administrator, in any approved server.
 func CanRunTournament(g *GuildConfig, member *discordgo.Member) bool {
 	return g != nil && (IsMod(g, member) || CanSetup(member))
-}
-
-// LinkHint: the extra /link line for an offshoot: reports are posted here and in the main server, where disputes are
-// handled; the invite (optional) helps players who aren't in the main server yet.
-func LinkHint(g *GuildConfig, invite string) string {
-	if g == nil || g.Main {
-		return ""
-	}
-	if invite != "" {
-		return "\n📣 Your reports show here and in the main FFC server (disputes are handled there): " + invite
-	}
-	return "\n📣 Your reports show here and in the main FFC server (disputes are handled there)."
 }
 
 // CanSetup: Manage Server or Administrator.
@@ -238,12 +180,12 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			}
 		case "log_channel":
 			set.LogChannel = optID(o)
-		case "status_channel": // batch 14: status.go (main server only; kept in meta, not guild_settings)
+		case "status_channel": // batch 14: status.go (any server since batch 21; kept in meta, not guild_settings)
 			if msg := b.setupStatusChannel(i, g, optID(o)); msg != "" {
 				b.editReply(i, msg)
 				return
 			}
-		case "panel": // batch 17a: panel.go (main server only; kept in meta)
+		case "panel": // batch 17a: panel.go (any server since batch 21; kept in meta)
 			if msg := b.setupPanel(g, optID(o)); msg != "" {
 				b.editReply(i, msg)
 				return
@@ -253,7 +195,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 				b.editReply(i, msg)
 				return
 			}
-		case "mod_dashboard": // batch 17c: mod_dashboard.go (main server only; kept in meta)
+		case "mod_dashboard": // batch 17c: mod_dashboard.go (any server since batch 21; kept in meta)
 			if msg := b.setupDashboard(g, optID(o)); msg != "" {
 				b.editReply(i, msg)
 				return
@@ -310,9 +252,9 @@ func SetupText(g GuildConfig) string {
 	if g.ModRole != "" {
 		role = "<@&" + g.ModRole + ">"
 	}
-	trust := "offshoot (reports and disputes: main server; tournaments: here)"
-	if g.Main {
-		trust = "main server (reports, disputes and result changes happen here)"
+	head := "not set"
+	if g.HeadModRole != "" {
+		head = "<@&" + g.HeadModRole + ">"
 	}
 	weekly := "everyone"
 	if g.EffectiveWeeklyScope() == ScopeServer {
@@ -328,19 +270,18 @@ func SetupText(g GuildConfig) string {
 		"Mod log: " + ch(g.LogChannel),
 		"Mod role: " + role,
 		"Weekly leaderboard shows: " + weekly,
-		"Status: " + trust,
+		"Head-mod role: " + head + " (config file)",
+		"Status: approved FFC server (all approved servers are equal)",
 	}, "\n")
 }
 
-// SetupWarnings: what the main server still lacks (batch 16, owner): without a mod log channel mod actions are only
-// in the bot's journal; without a mod queue disputes go nowhere. "" when nothing is missing (offshoots: nothing).
+// SetupWarnings: what a server still lacks (batch 16, owner; batch 21: every server): without a mod log channel mod
+// actions are only in the bot's journal; without a mod queue the disputes of players at home here go to the other
+// servers' queues. "" when nothing is missing.
 func SetupWarnings(g GuildConfig) string {
-	if !g.Main {
-		return ""
-	}
 	var out []string
 	if g.ModQueueChannel == "" {
-		out = append(out, "⚠️ No mod queue channel: disputed results have nowhere to go. Set `modqueue_channel`.")
+		out = append(out, "⚠️ No mod queue channel: disputes of players at home here go to other servers. Set `modqueue_channel`.")
 	}
 	if g.LogChannel == "" {
 		out = append(out, "⚠️ No mod log channel: mod actions and bot alerts only go to the bot's journal. Set `log_channel`.")
@@ -365,8 +306,8 @@ func (b *Bot) sendTo(channel, text string, comps []discordgo.MessageComponent, u
 	return b.postMessage(channel, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: am})
 }
 
-// reloadConfig (SIGHUP): re-reads the config file without a restart. The server list (allowlist, main server,
-// channels, mod roles, log channels), main_invite_url, announce_links and weekly_post take effect at once; servers
+// reloadConfig (SIGHUP): re-reads the config file without a restart. The server list (allowlist, legacy main flag,
+// channels, mod and head-mod roles, log channels), main_invite_url, announce_links and weekly_post take effect at once; servers
 // no longer listed are left, newly listed ones get the commands. Settings that need a restart (token, API, database,
 // rating day, seasons, level table) keep their running values; a log line says when they changed.
 func (b *Bot) reloadConfig() {
@@ -375,7 +316,7 @@ func (b *Bot) reloadConfig() {
 	if err != nil {
 		log.Printf("config reload refused: %v", err)
 		ctx, cancel := b.ctx()
-		b.modLogMain(ctx, "⚠️ Config reload refused (the running config stays): "+truncRunes(err.Error(), 300))
+		b.modLogAll(ctx, "⚠️ Config reload refused (the running config stays): "+truncRunes(err.Error(), 300))
 		cancel()
 		return
 	}
@@ -403,5 +344,5 @@ func (b *Bot) reloadConfig() {
 		}
 	}
 	log.Printf("config reloaded: %d server(s)", len(merged.Guilds))
-	b.modLogMain(ctx, fmt.Sprintf("🔄 Config reloaded: %d server(s).", len(merged.Guilds)))
+	b.modLogAll(ctx, fmt.Sprintf("🔄 Config reloaded: %d server(s).", len(merged.Guilds)))
 }

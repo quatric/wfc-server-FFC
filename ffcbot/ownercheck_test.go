@@ -65,9 +65,9 @@ func TestRestoreCheck(t *testing.T) {
 		b.onInteraction(b.s, slash(guild, m, "restore", subOpt("check", all...)))
 	}
 
-	// Not a main-server mod: refused before the game server.
+	// Not a mod (of the server it is run in): refused before the game server.
 	check(member("111"), testMain, intOpt("profile", 1000000001), userOpt("player", "111"))
-	check(member("111", testModRole), testOff, intOpt("profile", 1000000001), userOpt("player", "111"))
+	check(member("111"), testOff, intOpt("profile", 1000000001), userOpt("player", "111"))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("non-mod reached the server:", reqs)
 	}

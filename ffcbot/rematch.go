@@ -12,9 +12,10 @@ import (
 )
 
 // Rematch button (batch 17b, owner). A finished battle post (final, any result) gets a **Rematch?** button. Only the
-// two players can press it; it posts "🔁 @A wants a rematch with @B!" in that post's channel. In the main server it
-// pings the other player only (never the one who pressed); copies in offshoots ping nobody (owner: battle reports
-// ping only in the main server). One per post: once pressed, that post's button goes (table rematches). The button
+// two players can press it; it posts "🔁 @A wants a rematch with @B!" in that post's channel. It pings the other
+// player only (never the one who pressed) and only in that player's home server (batch 21, replacing "battle
+// reports ping only in the main server"); other copies ping nobody. One per post: once pressed, that post's button
+// goes (table rematches). The button
 // works for RematchFor after the match ended; an older press gets a private "too old".
 
 const (
@@ -86,8 +87,8 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	b.ackUpdate(i)
 	other := OtherPlayer(m, side)
 	var ping []string
-	if g.Main {
-		ping = []string{other} // main server only; never the player who pressed
+	if b.homeOf(ctx, other) == g.GuildID && b.isMember(g.GuildID, other) {
+		ping = []string{other} // batch 21: only in the other player's home server; never the player who pressed
 	}
 	if _, err := b.sendTo(i.ChannelID, RematchText(user, other), nil, ping); err != nil {
 		log.Printf("rematch post %d: %v", m.ID, err)

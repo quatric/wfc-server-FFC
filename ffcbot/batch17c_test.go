@@ -188,10 +188,10 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	if r := fs.take(); len(r) != 1 {
 		t.Fatal(r)
 	}
-	// Not a mod, or an offshoot mod: no suggestions, and the game server isn't asked.
+	// Not a mod: no suggestions, and the game server isn't asked (batch 21: an offshoot's mods are mods too).
 	for _, who := range []*discordgo.InteractionCreate{
 		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
-		autocomplete(testOff, member("1", testModRole), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
+		autocomplete(testOff, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
 		autocomplete(testMain, member("1"), "match", subOpt("void", focused(typedInt("match", "")))),
 		autocomplete(testMain, member("1"), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))),
 	} {

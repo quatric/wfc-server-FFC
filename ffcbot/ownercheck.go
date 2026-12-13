@@ -17,7 +17,7 @@ import (
 // server hands out a one-time "friend bot" code; the player adds it in the game and connects, and the server sees the
 // DS's friend sync (addbuddy) from that profile. The bot only asks and shows the steps; every check is the server's.
 //
-//   - /restore check ref:R-n profile:<candidate> player:@user (main-server mods): the steps are posted in the
+//   - /restore check ref:R-n profile:<candidate> player:@user (mods of any approved server, batch 21): the steps are posted in the
 //     channel the mod uses, pinging only that player, with the R-code and the code (never the candidate profile or
 //     the typed friend code); the post is edited as the check moves. /restore list and the resolve prompt show
 //     each candidate's checks. A console stuck in error 60000 can only show "connected" (weaker; see the server).
@@ -215,7 +215,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		return
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
-	b.modLogMain(ctx, fmt.Sprintf("🔎 %s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
+	b.modLogAll(ctx, fmt.Sprintf("🔎 %s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
 	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/restore list` shows the result.\n"+
 		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID

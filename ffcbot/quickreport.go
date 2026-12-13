@@ -13,7 +13,7 @@ import (
 // usual score form. Tournament sets skip the card (their battle wins decide the set), so they get the form as before.
 //
 // A pick is an ordinary score claim, so the report state machine (report.go: answers, ✅ Agree, mismatch, Send to
-// mods, the 24/48 h window) is unchanged. The rating only uses who won MORE battles (elo.go SessionResult), so:
+// mods, the report window) is unchanged. The rating only uses who won MORE battles (elo.go SessionResult), so:
 // I won = 1–0, They won = 0–1, Even = one draw (0.5, like an equal score). When the other player's answer already
 // names the same winner (or both say even), the pick takes their claim with its battle counts, so the two answers
 // agree at once. Without counts a pick also adds that one battle to the battle record.

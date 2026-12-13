@@ -11,9 +11,9 @@ import (
 )
 
 // Match history in /profile (batch 16, owner: /history was folded into /profile). /profile shows the viewer's own
-// last historyFirst matches; a "More matches" button pages through the rest (historyPer a page), privately. Main-
-// server mods who look at someone else's /profile get that player's last matches in a private followup (the old
-// rule of /history: your own, or anyone's for main-server mods). Skipped sessions (too short, banned) aren't listed.
+// last historyFirst matches; a "More matches" button pages through the rest (historyPer a page), privately. Mods
+// (batch 21: of any approved server) who look at someone else's /profile get that player's last matches in a private followup (the old
+// rule of /history: your own, or anyone's for mods of any approved server). Skipped sessions (too short, banned) aren't listed.
 
 const (
 	historyPrefix = "hist:"
@@ -100,7 +100,7 @@ func (b *Bot) historyBlock(ctx context.Context, target string) (string, bool) {
 	return HistoryText("**Last matches**", ms, target), total > historyFirst
 }
 
-// onHistoryButton: the next page of a player's matches, privately; only that player or a main-server mod.
+// onHistoryButton: the next page of a player's matches, privately; only that player or a mod.
 func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	rest := strings.TrimPrefix(customID, historyPrefix)
 	k := strings.LastIndex(rest, ":")
@@ -113,7 +113,7 @@ func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 		return
 	}
 	if target != i.Member.User.ID && !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, "Only that player (or a main-server mod) can page through their matches.")
+		b.replyEphemeral(i, "Only that player (or a mod) can page through their matches.")
 		return
 	}
 	ctx, cancel := b.ctx()

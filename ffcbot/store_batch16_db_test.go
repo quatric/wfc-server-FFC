@@ -28,7 +28,7 @@ func batch16Store(t *testing.T) *Store {
 	}
 	t.Cleanup(s.Close)
 	for _, tb := range []string{"tournament_matches", "tournament_players", "tournaments", "guild_settings", "posts", "matches",
-		"ratings", "member_settings", "season_results", "member_ranks", "member_levels", "meta"} {
+		"ratings", "member_settings", "season_results", "member_ranks", "member_levels", "meta", "home_servers", "restore_decisions"} {
 		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tb); err != nil {
 			t.Fatal(err)
 		}
@@ -510,7 +510,7 @@ func (f *notMember) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // Batch 16: players only in offshoots hear about reports waiting for them (/reports, /profile, /code), with a link
-// to the copy in their server; a silent player outside the main server gets 48 h.
+// to the copy in their server (batch 21: the one-sided window is 24 h for them too).
 func TestOffshootPlayersWaitingPostgres(t *testing.T) {
 	b, fd, fs, s := dbBot(t)
 	ctx := context.Background()
@@ -536,11 +536,11 @@ func TestOffshootPlayersWaitingPostgres(t *testing.T) {
 	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "1 report waiting") || !strings.Contains(last.Body, `"flags":64`) {
 		t.Fatal(sentText(calls))
 	}
-	// 111 answers first; 222 isn't in the main server: 48 h, not 24 h.
+	// 111 answers first; batch 21: 24 h for everyone (222 not being in the legacy main server changes nothing).
 	b.onInteraction(b.s, modalSubmit(testMain, member("111"), 31, "2", "0", ""))
 	fd.take()
 	got, _ := s.Match(ctx, 31)
-	if !got.Report.LongWindow || got.Report.Tick(got.Report.FirstAt.Add(25*time.Hour)) || !got.Report.Tick(got.Report.FirstAt.Add(48*time.Hour)) {
+	if got.Report.LongWindow || got.Report.Tick(got.Report.FirstAt.Add(23*time.Hour)) || !got.Report.Tick(got.Report.FirstAt.Add(24*time.Hour)) {
 		t.Fatalf("%+v", got.Report)
 	}
 	b.onInteraction(b.s, slash(testMain, member("111"), "reports"))

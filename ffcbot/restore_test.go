@@ -172,7 +172,7 @@ func checkPrivate(t *testing.T, calls []discordCall, secrets ...string) {
 			}
 		case strings.HasPrefix(c.Path, "/api/v9/webhooks/"):
 			// edits of the (ephemeral) answer
-		case c.Path == "/api/v9/channels/"+testModLog+"/messages":
+		case c.Path == "/api/v9/channels/"+testModLog+"/messages", c.Path == "/api/v9/channels/offlog/messages": // batch 21: every mod log
 			for _, s := range secrets {
 				if strings.Contains(c.Body, s) {
 					t.Fatalf("mod log carries %q: %s", s, c.Body)
@@ -207,9 +207,9 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 		guild string
 		m     *discordgo.Member
 	}{
-		{testMain, member("1")},            // a player
-		{testOff, member(testMod, "mods")}, // an offshoot mod
-		{testOff, &discordgo.Member{User: &discordgo.User{ID: "2"}, Permissions: discordgo.PermissionAdministrator}},
+		{testMain, member("1")}, // a player
+		{testOff, member("2")},  // a player in the other server (batch 21: its mods are mods too)
+		{testOff, &discordgo.Member{User: &discordgo.User{ID: "3"}, Permissions: discordgo.PermissionManageGuild}}, // admin, not a mod
 	} {
 		for _, i := range []*discordgo.InteractionCreate{
 			slash(tc.guild, tc.m, "restore", subOpt("list")),
@@ -335,7 +335,8 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(200, `{"restored_profile_id":123456789,"throwaway_profile_id":1000000001}`)
 	mod := member(testMod, testModRole)
 
-	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("dismiss", strOpt("ref", "R-14"))))
+	// Batch 21: a mod of the other approved server acts too; the decision goes to every server's mod log.
+	b.onInteraction(b.s, slash(testOff, mod, "restore", subOpt("dismiss", strOpt("ref", "R-14"))))
 	if reqs := fs.take(); len(reqs) != 1 || !strings.Contains(reqs[0], `"dismiss":true`) || !strings.Contains(reqs[0], `"mod_id":"`+testMod+`"`) {
 		t.Fatal(reqs)
 	}
@@ -343,6 +344,9 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	checkPrivate(t, calls)
 	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "dismissed") || !strings.Contains(logs[0], "R-14") {
 		t.Fatal(logs)
+	}
+	if !strings.Contains(sentText(calls), "POST /api/v9/channels/offlog/messages") {
+		t.Fatal("the other server's mod log:", sentText(calls))
 	}
 
 	// Undo: a confirm first, then the server's undo by R-code.

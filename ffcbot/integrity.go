@@ -11,7 +11,7 @@ import (
 )
 
 // Weekly integrity summary (batch 14, owner): once a week, at the weekly_post time (or Monday 13:00
-// America/New_York when the weekly post is off), the main server's mod log gets COUNTS ONLY over the sessions that
+// America/New_York when the weekly post is off), every server's mod log (batch 21) gets COUNTS ONLY over the sessions that
 // started in the last 7 days (skipped sessions left out): pairs who played many sessions together, one-sided pair
 // records, players whose sessions were mostly against one opponent, and report bursts (many sessions first
 // reported within a short time). Players are shown as mentions, which never ping (the mod log allows no mentions).
@@ -344,7 +344,7 @@ func (b *Bot) integrityWeekly() {
 	}
 	th := cfg.Integrity.Thresholds()
 	for _, part := range SplitLines(IntegrityText(Integrity(ms, th), th, from, to), 1900) { // batch 16: six sections can need two posts
-		b.modLogMain(ctx, part)
+		b.modLogAll(ctx, part)
 	}
 	_ = b.store.SetMeta(ctx, "integrity_last", today)
 }

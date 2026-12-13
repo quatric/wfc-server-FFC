@@ -19,7 +19,8 @@ import "time"
 //     Until then either player can change their answer (an equal answer makes it final at once).
 //   - One answered and the other said nothing for ReportWindow (24 h) after the first answer -> the answer counts.
 //     Batch 16: ReportWindowLong (48 h) when the other player wasn't a member of the main server at the first answer
-//     (LongWindow): only the main server's post pings, so they may hear of it later.
+//     (LongWindow): only the main server's post pinged then. Batch 21: everyone is pinged in their home server, so
+//     LongWindow is no longer set; sessions recorded with it keep 48 h (Answer keeps the stored window).
 //   - Nobody answered within the report window (Window: 24 h, or 48 h with LongWindow) of the session's end ->
 //     expired, nothing counts (batch 20, owner: "Change to nobody reports in 24 hours instead of 7 days"; was 7
 //     days). For an unreported session LongWindow is set when it is recorded, if either player isn't in the main
@@ -35,11 +36,11 @@ import "time"
 //     sends it to the mods.
 //   - Reminders (no pings, the post is edited): RemindBeforeWindow (6 h) before a one-sided report counts, and
 //     RemindBeforeWindow before an unreported session expires (batch 20: was after 3 days). A dispute still open after DisputeReminderAfter (48 h) is
-//     reminded once in the main server's mod queue.
+//     reminded once in the mod queues the dispute went to (batch 21: the players' home servers).
 
 const (
 	ReportWindow       = 24 * time.Hour
-	ReportWindowLong   = 48 * time.Hour // batch 16: the silent player isn't in the main server (offshoots never ping)
+	ReportWindowLong   = 48 * time.Hour // batch 16 (legacy since batch 21): only for sessions recorded with long_window
 	VoidWindow         = 7 * 24 * time.Hour
 	MinSessionS        = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
 	AutoDisputeWindow  = 24 * time.Hour
@@ -98,7 +99,7 @@ type Report struct {
 	// on record (or they pressed Send to mods). Both confirmed and different = disputed.
 	ConfirmA, ConfirmB bool
 	// LongWindow (batch 16): the one-sided window is ReportWindowLong, set at the first answer (the bot checks the
-	// silent player's main-server membership then).
+	// silent player's main-server membership then). Batch 21: no longer set; honoured for sessions that have it.
 	LongWindow bool
 }
 
@@ -130,7 +131,8 @@ func (r *Report) Answer(side, claim string, now time.Time) bool {
 	return r.AnswerWith(side, claim, now, r.LongWindow)
 }
 
-// AnswerWith is Answer; the first answer sets LongWindow to long (the silent player isn't in the main server). The
+// AnswerWith is Answer; the first answer sets LongWindow to long (batch 16; batch 21: the bot calls Answer, which
+// keeps the stored window). The
 // expiry is checked first with the window the session had until then (batch 20), so an answer in time is never
 // refused because the first answer shortens the window.
 func (r *Report) AnswerWith(side, claim string, now time.Time, long bool) bool {

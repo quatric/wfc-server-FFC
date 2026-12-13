@@ -133,6 +133,8 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		if CanRunTournament(g, i.Member) {
 			out = b.tPlayerChoices(ctx, g, typed)
 		}
+	case "settings  home_server": // batch 21: equal21.go (no subcommand)
+		out = b.homeChoices(i.Member.User.ID, typed)
 	case "tournament bracket tournament":
 		out = b.tournamentChoices(ctx, g, typed)
 	case "tournament-admin export tournament":

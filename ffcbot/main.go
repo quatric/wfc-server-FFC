@@ -56,6 +56,7 @@ func main() {
 	b.cfgp.Store(cfg)
 	rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
 	b.reloadGuilds(rctx)
+	b.backfillHomes(rctx) // batch 21: idempotent (equal21.go)
 	rcancel()
 	s.AddHandler(func(_ *discordgo.Session, rl *discordgo.RateLimit) {
 		log.Printf("discord rate limit on %s: retry after %v", rl.URL, rl.RetryAfter)

@@ -13,7 +13,7 @@ import (
 // Live leaderboard (batch 17a, owner): `/setup leaderboard_live:#channel` (Manage Server, any approved server) keeps
 // ONE message there that edits itself when the board changes (results finalised, voids, names), at most once per
 // liveEvery, with the same buttons and sort select as /leaderboard (every press there answers privately). Its scope
-// follows the server's weekly scope (everyone in the main server, its own members in offshoots, unless /setup
+// follows the server's weekly scope (batch 21: everyone by default in every server, unless /setup
 // weekly_scope says otherwise). The weekly post stays. Channel and message id in meta (lblive_channel:<guild>,
 // lblive_msg:<guild>); a deleted message is posted again.
 

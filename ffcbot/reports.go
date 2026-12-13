@@ -9,10 +9,10 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Reports waiting for a player (batch 16, owner): players who are only in offshoots never get pinged (offshoot
-// copies of battle posts ping nobody), so they may not know a match waits for their score. /profile (your own),
-// /link, /code and /reports tell them, with links to the posts: the copy in the server they asked in, else the
-// main server's. A report waits for a player when it is still open and they haven't answered, or their answer
+// Reports waiting for a player (batch 16, owner): a player who isn't a member of their home server is never pinged
+// (batch 21: only the home server's copy pings), so they may not know a match waits for their score. /profile (your
+// own), /link, /code and /reports tell them, with links to the posts: the copy in the server they asked in, else
+// the one in their home server, else any copy. A report waits for a player when it is still open and they haven't answered, or their answer
 // differs from the other player's and they haven't stood by it yet (report.go ConfirmA/B).
 
 // waitingShown: at most this many links in one line.
@@ -65,14 +65,14 @@ func WaitingText(ms []*Match, links map[int64]string) string {
 	return fmt.Sprintf("📝 You have %d %s waiting for your score: %s", len(ms), word, strings.Join(parts, " · "))
 }
 
-// waitingLine: WaitingText for player id, linking the posts in guildID (else the main server's).
+// waitingLine: WaitingText for player id, linking the posts in guildID (else their home server's, else any).
 func (b *Bot) waitingLine(ctx context.Context, guildID, id string) string {
 	mine, links := b.waitingMatches(ctx, guildID, id)
 	return WaitingText(mine, links)
 }
 
-// waitingMatches: the open matches waiting for player id, with links to their posts in guildID (else the main
-// server's).
+// waitingMatches: the open matches waiting for player id, with links to their posts in guildID (else their home
+// server's, else any copy).
 func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match, map[int64]string) {
 	if b.store == nil {
 		return nil, nil // tests without a database
@@ -84,18 +84,30 @@ func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match,
 	}
 	var mine []*Match
 	links := map[int64]string{}
+	home := ""
 	for _, m := range open {
 		if !WaitsFor(m, id) {
 			continue
 		}
+		if len(mine) == 0 {
+			home = b.homeOf(ctx, id)
+		}
 		mine = append(mine, m)
 		posts, _ := b.store.Posts(ctx, m.ID)
+		rank := 0 // 3 = this server, 2 = home server, 1 = any other copy
 		for _, p := range posts {
-			if p.Kind != "battle" {
+			if p.Kind != "battle" || b.guild(p.GuildID) == nil {
 				continue
 			}
-			if g := b.guild(p.GuildID); p.GuildID == guildID || (links[m.ID] == "" && g != nil && g.Main) {
-				links[m.ID] = postLink(p)
+			r := 1
+			switch p.GuildID {
+			case guildID:
+				r = 3
+			case home:
+				r = 2
+			}
+			if r > rank {
+				rank, links[m.ID] = r, postLink(p)
 			}
 		}
 	}

@@ -12,7 +12,7 @@ import (
 // /error code:<n> (batch 14): fix steps for the error codes Fossil Fighters: Champions shows online, from the table
 // below. Nothing is looked up live (no Wiimmfi or WiiLink calls). The reply is public: it is help text.
 //
-// Batch 17b: main-server mods edit the titles and steps in Discord (/mod error-edit, errorcodes_db.go); that copy
+// Batch 17b: mods (batch 21: of any approved server) edit the titles and steps in Discord (/mod error-edit, errorcodes_db.go); that copy
 // lives in the bot database, seeded from this table, and wins. This table stays the fallback (database down) and the
 // seed for codes added here later.
 //

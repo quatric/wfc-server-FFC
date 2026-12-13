@@ -136,8 +136,9 @@ func parseCorrection(customID string) (kind, mod string, at time.Time, id int64,
 	return parts[0], parts[1], time.Unix(unix, 0), id, parts[4], true
 }
 
-// previewCorrection answers the deferred /match set-score or void with the preview (or the refusal).
-func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, kind string, id int64, claim string) {
+// previewCorrection answers the deferred /match set-score or void with the preview (or the refusal). Batch 21: a
+// match that is already final needs a head mod (isHeadMod); a live dispute doesn't.
+func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, kind string, id int64, claim string) {
 	mod := i.Member.User.ID
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -148,6 +149,10 @@ func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, kind string, id 
 	}
 	if PlayedIn(mod, m.A, m.B) {
 		b.editReply(i, OwnMatchText)
+		return
+	}
+	if m.Report.State == StateFinal && !b.isHeadMod(g, i.Member) {
+		b.editReply(i, HeadModOnlyText)
 		return
 	}
 	cp := *m
@@ -174,7 +179,8 @@ func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, kind string, id 
 	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim, b.now()))
 }
 
-// onCorrectionButton: Confirm (cf) or Cancel (cx) of a preview. Only the mod who asked (still a main-server mod).
+// onCorrectionButton: Confirm (cf) or Cancel (cx) of a preview. Only the mod who asked (still a mod; a head mod
+// when the match is final by then).
 func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -203,10 +209,11 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 		return
 	}
 	var text string
+	head := b.isHeadMod(g, i.Member)
 	if kind == CorrVoid {
-		text = b.applyVoid(mod, id)
+		text = b.applyVoid(mod, g.GuildID, head, id)
 	} else {
-		text = b.applySetScore(mod, i.GuildID, id, claim)
+		text = b.applySetScore(mod, g.GuildID, head, id, claim)
 	}
 	b.replaceComponentMessage(i, text)
 }

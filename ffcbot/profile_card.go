@@ -14,7 +14,7 @@ import (
 // rating with its leaderboard place, "Provisional (n/10 matches)" while a player is new, and the record in one line
 // ("12 matches won · 31 battles won"). A "More stats" button answers privately with everything else (the full
 // match and battle records, playtime, season XP, past seasons, streak, best rating, rival, in-game names). Your own
-// /profile still lists your last matches under the card; a main-server mod looking at someone else's gets them
+// /profile still lists your last matches under the card; a mod (any approved server, batch 21) looking at someone else's gets them
 // privately (batch 16).
 
 const morePrefix = uxPrefix + "pm:" // "More stats" of a player: ux:pm:<discord id>

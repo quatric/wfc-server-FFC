@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -13,19 +14,22 @@ import (
 // Restore reviews (batch 13; owner: Discord mods should handle R-codes without the admin secret). When the game
 // server's restore page finds more than one fresh profile under the typed name, it keeps the attempt as a pending
 // review and gives the player an R-code to post in the Discord (wwfc FFC.md "Self-service restore: mod review").
-// Main-server mods (CanModerate, the gate of disputes and /void) list them with /restore list and act with
-// /restore resolve/dismiss/undo/check; every check is the game server's (the same code as the admin route), the bot only asks.
+// Mods of any approved server (batch 21; CanModerate, the gate of disputes and /void) list them with /restore list and
+// act with /restore resolve/dismiss/undo/check; every check is the game server's (the same code as the admin route),
+// the bot only asks. Batch 21: the first mod to resolve or dismiss an R-code (or to undo its restore) claims it in
+// restore_decisions before the game server is asked; a later attempt from any server is told "Already decided by
+// <mod> in <server>".
 //
 // Everything is ephemeral: the typed friend code and the candidate profiles are mod-only data and never go into a
-// public channel. Resolve and undo need a confirm button; every resolve, dismiss and undo is posted in the main mod
-// log with the R-code only (no friend code, no profile ids). No DMs, as everywhere in the bot.
+// public channel. Resolve and undo need a confirm button; every resolve, dismiss and undo is posted in every server's
+// mod log with the R-code only (no friend code, no profile ids). No DMs, as everywhere in the bot.
 //
 // There is no "new review" note in the mod log: the bot reads no game-server events (it polls battles and its own
 // link requests only), so that would be a new poll of its own; mods list the queue when a player posts a code.
 
 // restoreCommand: /restore list|resolve|dismiss|undo|check (batch 16: was /restore-reviews and /restore-review).
 var restoreCommand = &discordgo.ApplicationCommand{
-	Name: "restore", Description: "Main-server mods: friend-code restore reviews (R-codes)", DefaultMemberPermissions: &permModOnly,
+	Name: "restore", Description: "Mods: friend-code restore reviews (R-codes)", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "The pending reviews, newest first"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Give the old friend code to one profile (confirm button)",
@@ -237,12 +241,17 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 		b.defer_(i, true)
 		ctx, cancel := b.ctx()
 		defer cancel()
+		if msg := b.claimRestore(ctx, ref, RestoreKindClose, "dismiss", mod, g.GuildID); msg != "" {
+			b.editReply(i, msg)
+			return
+		}
 		if err := b.api.DismissRestoreReview(ctx, ref, mod); err != nil {
+			b.releaseRestore(ctx, ref, RestoreKindClose, mod)
 			b.editReply(i, restoreErrorText(err, ref, 0))
 			return
 		}
 		log.Printf("mod %s dismissed restore review %s", mod, refText(ref))
-		b.modLogMain(ctx, fmt.Sprintf("🗃️ %s dismissed restore review `%s` (nothing restored).", mention(mod), refText(ref)))
+		b.modLogAll(ctx, fmt.Sprintf("🗃️ %s dismissed restore review `%s` in %s (nothing restored).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 		b.editReply(i, fmt.Sprintf("Dismissed %s: nothing was restored. If the player still needs their old code, they can ask again.", refText(ref)))
 	case "check":
 		b.restoreCheck(i, ref, opts)
@@ -286,8 +295,8 @@ func parseRestoreConfirm(id string) (action string, ref int64, pid uint32, mod s
 	return parts[0], r, uint32(p), parts[3], true
 }
 
-// onRestoreConfirm: the confirm button. Only the mod who asked (and still a main-server mod) can press it; the
-// prompt is replaced by the outcome, so it can't be pressed twice.
+// onRestoreConfirm: the confirm button. Only the mod who asked (and still a mod) can press it; the prompt is replaced
+// by the outcome, so it can't be pressed twice. Batch 21: the first decision on an R-code wins (claimRestore).
 func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	action, ref, pid, mod, ok := parseRestoreConfirm(customID)
 	if !ok {
@@ -307,23 +316,33 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 	var text string
 	switch action {
 	case "resolve":
+		if msg := b.claimRestore(ctx, ref, RestoreKindClose, "resolve", mod, g.GuildID); msg != "" {
+			text = msg
+			break
+		}
 		res, err := b.api.ResolveRestoreReview(ctx, ref, pid, mod)
 		if err != nil {
+			b.releaseRestore(ctx, ref, RestoreKindClose, mod)
 			text = restoreErrorText(err, ref, pid)
 			break
 		}
 		log.Printf("mod %s resolved restore review %s onto profile %d (request %d)", mod, refText(ref), pid, res.RequestID)
-		b.modLogMain(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s`: the old friend code was restored (undo: `/restore undo ref:%s`).",
-			mention(mod), refText(ref), refText(ref)))
+		b.modLogAll(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s` in %s: the old friend code was restored (undo: `/restore undo ref:%s`).",
+			mention(mod), refText(ref), b.serverLabel(g.GuildID), refText(ref)))
 		text = fmt.Sprintf("Resolved %s: profile `%d` now has the friend code %s. The player just connects again. Undo: `/restore undo ref:%s`.",
 			refText(ref), pid, fmtFC(res.FriendCode), refText(ref))
 	case "undo":
+		if msg := b.claimRestore(ctx, ref, RestoreKindUndo, "undo", mod, g.GuildID); msg != "" {
+			text = msg
+			break
+		}
 		if err := b.api.UndoRestoreReview(ctx, ref, mod); err != nil {
+			b.releaseRestore(ctx, ref, RestoreKindUndo, mod)
 			text = restoreErrorText(err, ref, 0)
 			break
 		}
 		log.Printf("mod %s undid the restore of review %s", mod, refText(ref))
-		b.modLogMain(ctx, fmt.Sprintf("↩️ %s undid the restore of review `%s`.", mention(mod), refText(ref)))
+		b.modLogAll(ctx, fmt.Sprintf("↩️ %s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 		text = fmt.Sprintf("Undone: the restore of %s is reversed; that profile has its throwaway friend code again.", refText(ref))
 	}
 	b.replaceComponentMessage(i, text)
@@ -334,5 +353,37 @@ func (b *Bot) replaceComponentMessage(i *discordgo.InteractionCreate, text strin
 	comps := []discordgo.MessageComponent{}
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps, AllowedMentions: noMentions()}); err != nil {
 		log.Printf("restore review edit: %v", err)
+	}
+}
+
+// claimRestore (batch 21): the first mod to decide R-code ref (kind: close = resolve or dismiss; undo) claims it
+// before the game server is asked. Returns "" when this mod has it, else the answer: who decided where. Without a
+// database (tests) nothing is claimed and the game server decides alone, as before.
+func (b *Bot) claimRestore(ctx context.Context, ref int64, kind, action, mod, guild string) string {
+	if b.store == nil {
+		return ""
+	}
+	d, ok, err := b.store.ClaimRestoreDecision(ctx, ref, kind, action, mod, guild)
+	switch {
+	case err != nil:
+		log.Printf("restore decision %d: %v", ref, err)
+		return "Couldn't save that. Try again."
+	case ok:
+		return ""
+	}
+	what := map[string]string{"resolve": "resolved", "dismiss": "dismissed", "undo": "undone"}[d.Action]
+	if what == "" {
+		what = "decided"
+	}
+	return fmt.Sprintf("Already decided by %s in %s: %s was %s.", mention(d.ModID), b.serverLabel(d.GuildID), refText(ref), what)
+}
+
+// releaseRestore drops this mod's claim after the game server refused (nothing was decided).
+func (b *Bot) releaseRestore(ctx context.Context, ref int64, kind, mod string) {
+	if b.store == nil {
+		return
+	}
+	if err := b.store.ReleaseRestoreDecision(ctx, ref, kind, mod); err != nil {
+		log.Printf("restore decision release %d: %v", ref, err)
 	}
 }

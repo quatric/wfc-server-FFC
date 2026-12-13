@@ -43,7 +43,7 @@ func TestBatch20ShortHelp(t *testing.T) {
 	rb, _, _ := ReadBack("123456789012")
 	check("read-back", rb, 5, 300)
 	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
-	check("link steps", LinkStepsText(main, main, "Nate", "999100000123", true, ""), 8, 600)
+	check("link steps", LinkStepsText(main, "Nate", "999100000123", true), 8, 600)
 	check("rules more", rulesMore(), 5, 300)
 }
 
@@ -62,6 +62,7 @@ func TestBatch20OneHome(t *testing.T) {
 		"Nintendo DS Connections": HelpDNS,
 		"never DMs":               HelpData,
 		"(it never sends any)":    HelpPolicy,
+		"/settings home_server":   HelpBattles, // batch 21
 	}
 	g := &GuildConfig{Main: true}
 	for phrase, home := range homes {
@@ -79,8 +80,15 @@ func TestBatch20OneHome(t *testing.T) {
 	if !strings.Contains(HelpText(g), "never DMs") || !strings.Contains(DataPolicyText(), "locations") {
 		t.Error("owner rules")
 	}
-	if !strings.Contains(HelpTopic(&GuildConfig{}, HelpBattles), "a copy without pings") {
-		t.Error("offshoot copies ping nobody")
+	// Batch 21: every server gets the same text; pings only in your home server; no "main server" anywhere.
+	for _, tp := range helpTopics {
+		if a, b := HelpTopic(&GuildConfig{}, tp.Value), HelpTopic(&GuildConfig{Main: true}, tp.Value); a != b ||
+			strings.Contains(strings.ToLower(a), "main server") || strings.Contains(a, "48 h") {
+			t.Errorf("%s: %q", tp.Value, a)
+		}
+	}
+	if !strings.Contains(HelpTopic(nil, HelpBattles), "only in your **home server**") || !strings.Contains(HelpTopic(nil, HelpBattles), "/settings home_server") {
+		t.Error("battles: home-server pings")
 	}
 }
 
@@ -142,8 +150,8 @@ func TestBatch20Expiry(t *testing.T) {
 	if !r.Tick(t0.Add(54*time.Hour)) || r.State != StateFinal {
 		t.Fatal(r.State)
 	}
-	if s := HelpTopic(nil, HelpDeadlines); !strings.Contains(s, "Nobody reports within **24 h** (48 h if a player isn't in the main server)") ||
-		strings.Contains(s, "7 days") {
+	if s := HelpTopic(nil, HelpDeadlines); !strings.Contains(s, "Nobody reports within **24 h**? The match doesn't count.") ||
+		strings.Contains(s, "7 days") || strings.Contains(s, "48 h") {
 		t.Fatal(s)
 	}
 }

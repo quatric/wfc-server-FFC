@@ -16,7 +16,7 @@ func DataPolicyText() string {
 		"**What the bot keeps**",
 		"• **Links** (profile, friend code, name): until `/unlink` or `/forget-me`. Link codes: 15 minutes.",
 		"• **Matches and tournaments**: kept (ratings need them). After `/forget-me`: \"(deleted player)\".",
-		"• **Rating, levels, season results, badges, settings**: until `/forget-me`.",
+		"• **Rating, levels, season results, badges, settings, home server**: until `/forget-me`.",
 		"• **Looking for battle**: 30 minutes at most. **Playtime** (game server): kept, even after `/forget-me`.",
 		"• **Restore requests**: kept; IP addresses cleared after 1 year, ownership checks deleted after 30 days.",
 		"• **Activity counts** (no message text) and the **mod log**: kept; mods delete old log posts.",

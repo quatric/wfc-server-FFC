@@ -26,8 +26,7 @@ type Config struct {
 	Seasons       Seasons       `json:"seasons"`
 	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..10; empty = DefaultRankXP
 	Guilds        []GuildConfig `json:"guilds"`
-	// MainInviteURL: an invite to the main server, shown to players who /link in an offshoot (battle reports are
-	// only posted in the main server). Optional.
+	// MainInviteURL: legacy (batch 21: no longer shown; every server is equal). Still accepted so old configs load.
 	MainInviteURL string `json:"main_invite_url,omitempty"`
 	Batch14              // dns_ip, leaderboard_inactive_days, integrity_summary, watchdog_minutes (config_batch14.go)
 	Batch16              // restore_url (config_batch16.go)
@@ -95,28 +94,32 @@ const (
 // GuildConfig: the only servers the bot stays in (the ALLOWLIST). Channel and role ids may be left out here and set in
 // the server with /setup (stored in the bot database; /setup values win). Every id is a Discord snowflake.
 //
-// Hub and offshoots (owner, 2026-12-09): exactly one server is the MAIN server ("main": true); the others are
-// offshoots of it. Ratings, levels and XP are combined across all of them. Battle reports (and their buttons) are
-// posted only in the main server's battle channel; disputes go to the main server's mod queue, and only main-server
-// mods can settle disputes, /void, /unlink-player and /history. Every server keeps its own leaderboard view
-// (/leaderboard scope:here, weekly post scope), level roles and tournaments (run by that server's mods).
-// "trusted" is the older key: when no server has "main", the first trusted one is the main server.
+// Batch 21 (owner: "Is there any way to remove the main and side server divide?", approved "Yes"): every approved
+// server is EQUAL. Ratings, levels and XP are combined across all of them; battle reports are posted in every
+// approved server where either player is a member and ping each player only in their home server; mods of any
+// approved server settle disputes and run /match, /mod and /restore (the first decision wins); every server keeps
+// its own leaderboard view, level roles and tournaments. "main" is optional and legacy: it only supplies defaults
+// (the home server of players linked before batch 21 whose server is unknown, and the head-mod role when no server
+// sets head_mod_role). "trusted" is the older key for it.
 type GuildConfig struct {
 	GuildID            string `json:"guild_id"`
-	Main               bool   `json:"main,omitempty"`
-	Trusted            bool   `json:"trusted,omitempty"` // legacy (fd767ea): read only to pick the main server
+	Main               bool   `json:"main,omitempty"`    // legacy (batch 21): only for defaults (see above)
+	Trusted            bool   `json:"trusted,omitempty"` // legacy (fd767ea): read only to pick the legacy main server
 	LinksChannel       string `json:"links_channel,omitempty"`
 	BattleChannel      string `json:"battle_channel,omitempty"`
 	LeaderboardChannel string `json:"leaderboard_channel,omitempty"`
 	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
-	// LogChannel: the mod log (every mod action, season rollovers, bans; in the main server also the bot's start and
-	// health alerts). Optional; /setup can set it.
+	// LogChannel: the mod log (every mod action of every server, season rollovers, bans, the bot's start and health
+	// alerts). Optional; /setup can set it.
 	LogChannel string `json:"log_channel,omitempty"`
 	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
-	// members). Empty = global in the main server, server in offshoots. /setup can override it.
+	// members). Empty = global (batch 21: the same default everywhere). /setup can override it.
 	WeeklyScope string `json:"weekly_scope,omitempty"`
+	// HeadModRole (batch 21): members with this role (or Administrator) in this server are head mods: only they
+	// change a result that is already final (/match set-score, /match void). Optional; see Config.HeadModRoles.
+	HeadModRole string `json:"head_mod_role,omitempty"`
 	GuildUX            // linked_role (config_batch17a.go)
 }
 
@@ -125,19 +128,17 @@ const (
 	ScopeServer = "server"
 )
 
-// EffectiveWeeklyScope: the weekly post scope with the default (global in the main server, server-only elsewhere).
+// EffectiveWeeklyScope: the weekly post scope with the default (batch 21: global in every server; was global in the
+// main server, server-only elsewhere).
 func (g GuildConfig) EffectiveWeeklyScope() string {
 	switch g.WeeklyScope {
 	case ScopeGlobal, ScopeServer:
 		return g.WeeklyScope
 	}
-	if g.Main {
-		return ScopeGlobal
-	}
-	return ScopeServer
+	return ScopeGlobal
 }
 
-// MainGuild: the main server's entry (nil before Validate picked one).
+// MainGuild: the legacy main server's entry (nil when none is flagged).
 func (c *Config) MainGuild() *GuildConfig {
 	for k := range c.Guilds {
 		if c.Guilds[k].Main {
@@ -194,7 +195,8 @@ func (c *Config) Validate() error {
 		}
 		for name, v := range map[string]string{"links_channel": g.LinksChannel, "battle_channel": g.BattleChannel,
 			"leaderboard_channel": g.LeaderboardChannel, "modqueue_channel": g.ModQueueChannel,
-			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel} {
+			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel,
+			"head_mod_role": g.HeadModRole} {
 			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
 			}
@@ -328,8 +330,9 @@ func (c *Config) RankTable() [MaxRank]int {
 	return t
 }
 
-// pickMain: exactly one guild is the main server. With none marked "main", the first "trusted" guild (the older
-// config key) becomes the main server, or the only guild when there is just one, with a log warning.
+// pickMain: the legacy main server (batch 21: optional, only used for defaults). At most one guild may say "main":
+// true. With none, the first "trusted" guild (the older key) is taken, or the only guild when there is just one;
+// several guilds and neither key = no legacy main server, which is fine.
 func (c *Config) pickMain() error {
 	n := 0
 	for _, g := range c.Guilds {
@@ -341,22 +344,17 @@ func (c *Config) pickMain() error {
 	case n == 1:
 		return nil
 	case n > 1:
-		return errors.New("more than one guild has \"main\": true (exactly one main server)")
+		return errors.New("more than one guild has \"main\": true (it is optional; at most one)")
 	}
 	for k := range c.Guilds {
 		if c.Guilds[k].Trusted {
 			c.Guilds[k].Main = true
-			log.Printf("config: no guild has \"main\": true; using the first trusted guild %s as the main server", c.Guilds[k].GuildID)
+			log.Printf("config: using the first trusted guild %s as the legacy main server (defaults only)", c.Guilds[k].GuildID)
 			return nil
 		}
 	}
-	switch len(c.Guilds) {
-	case 0:
-		return nil // "no guilds" is reported separately
-	case 1:
+	if len(c.Guilds) == 1 {
 		c.Guilds[0].Main = true
-		log.Printf("config: the only guild %s is the main server (mark it \"main\": true)", c.Guilds[0].GuildID)
-		return nil
 	}
-	return errors.New("no main server: mark one guild \"main\": true")
+	return nil
 }

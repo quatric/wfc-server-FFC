@@ -71,23 +71,20 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 	}
 }
 
-// Batch 16: /link's steps match the configuration and never show a broken channel mention.
+// Batch 16: /link's steps match the configuration and never show a broken channel mention. Batch 21: no main-server
+// line or invite in any server.
 func TestLinkStepsText(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
-	s := LinkStepsText(main, main, "Nate", "999100000123", true, "")
+	s := LinkStepsText(main, "Nate", "999100000123", true)
 	if !strings.Contains(s, "✅ message in <#L>") || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "999100 000123") {
 		t.Fatal(s)
 	}
-	if s := LinkStepsText(main, main, "Nate", "1", false, ""); strings.Contains(s, "✅") || !strings.Contains(s, "/profile") {
+	if s := LinkStepsText(main, "Nate", "1", false); strings.Contains(s, "✅") || !strings.Contains(s, "/profile") {
 		t.Fatal("announce_links off still promises the ✅ message:", s)
 	}
 	off := &GuildConfig{GuildID: "o"}
-	s = LinkStepsText(off, main, "Nate", "1", true, "https://discord.gg/x")
-	if strings.Contains(s, "<#>") || strings.Contains(s, "✅") || !strings.Contains(s, "main FFC server's battle-report channel") ||
-		!strings.Contains(s, "https://discord.gg/x") {
-		t.Fatal(s)
-	}
-	if s := LinkStepsText(off, nil, "Nate", "1", true, ""); strings.Contains(s, "<#") {
+	s = LinkStepsText(off, "Nate", "1", true)
+	if strings.Contains(s, "<#") || strings.Contains(s, "✅") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "in the battle channel") {
 		t.Fatal(s)
 	}
 	if linkWhere(off) != "/link" || linkWhere(main) != "/link in <#L>" {
@@ -95,16 +92,15 @@ func TestLinkStepsText(t *testing.T) {
 	}
 }
 
-// Batch 16: /setup warns when the main server has no mod log or mod queue channel.
+// Batch 16: /setup warns when a server has no mod log or mod queue channel (batch 21: every server, not just main).
 func TestSetupWarnings(t *testing.T) {
-	if s := SetupWarnings(GuildConfig{Main: true}); !strings.Contains(s, "No mod queue channel") || !strings.Contains(s, "No mod log channel") {
-		t.Fatal(s)
+	for _, g := range []GuildConfig{{Main: true}, {}} {
+		if s := SetupWarnings(g); !strings.Contains(s, "No mod queue channel") || !strings.Contains(s, "No mod log channel") {
+			t.Fatal(s)
+		}
 	}
-	if s := SetupWarnings(GuildConfig{Main: true, LogChannel: "1", ModQueueChannel: "2"}); s != "" {
+	if s := SetupWarnings(GuildConfig{LogChannel: "1", ModQueueChannel: "2"}); s != "" {
 		t.Fatal(s)
-	}
-	if s := SetupWarnings(GuildConfig{}); s != "" {
-		t.Fatal("offshoot warned:", s)
 	}
 }
 
@@ -230,7 +226,7 @@ func TestCommandList(t *testing.T) {
 	}
 	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats,error-edit,error-list",
 		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
-		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,rating_tier",
+		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel,export", "settings": "hide_from_leaderboard,home_server,rating_tier",
 		// batch 17: every /setup option of 17a (panel, leaderboard_live), 17b (lfb_channel, status_channel_name) and
 		// 17c (mod_dashboard), next to the earlier ones; batch 18: create_channels.
 		"setup": "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,mod_role,weekly_scope," +
@@ -261,12 +257,11 @@ func TestCommandList(t *testing.T) {
 		slash(testMain, member("1"), "match", subOpt("void", intOpt("match", 5))),
 		slash(testMain, member("1"), "restore", subOpt("list")),
 		slash(testMain, member("1"), "mod", subOpt("unlink-player", userOpt("user", "2"))),
-		slash(testOff, member("1", testModRole), "mod", subOpt("export")), // offshoot mods: main-server only
+		slash(testOff, member("1"), "mod", subOpt("export")), // batch 21: any server's mods, but still mods only
 	} {
 		b.onInteraction(b.s, i)
 		calls := fd.take()
-		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) ||
-			!(strings.Contains(calls[0].Body, "Only mods") || strings.Contains(calls[0].Body, "main FFC server")) {
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Only mods") {
 			t.Fatal(sentText(calls))
 		}
 	}

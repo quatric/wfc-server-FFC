@@ -16,10 +16,10 @@ import (
 // already there (a mod's edit) are never overwritten, rows added to the Go table later are added. /error and the
 // "Explain FFC error" menu read the database copy (cached for errorCacheFor); while the database doesn't answer, or
 // holds no rows, they use the Go table.
-//   - /mod error-edit code:<n> (main-server mods): a form with the title and the steps of the row /error shows for
+//   - /mod error-edit code:<n> (mods of any approved server, batch 21): a form with the title and the steps of the row /error shows for
 //     that code (a range row changes for the whole range); a code no row covers gets a new single-code row. The
-//     restore page stays the placeholder {restore_url}. Saved with the editor and time; the main mod log gets a line.
-//   - /mod error-list (main-server mods): every row, privately, with who edited it.
+//     restore page stays the placeholder {restore_url}. Saved with the editor and time; every mod log gets a line.
+//   - /mod error-list (mods of any approved server, batch 21): every row, privately, with who edited it.
 // The DNS flag and the source note are not editable (developers keep them in the Go table).
 
 const (
@@ -216,7 +216,7 @@ func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 	}
 	b.forgetErrorCache()
 	log.Printf("mod %s edited error %s", i.Member.User.ID, rangeText(from, to))
-	b.modLogMain(ctx, fmt.Sprintf("📝 %s edited the /error text of %s: **%s**", mention(i.Member.User.ID), rangeText(from, to), escapeName(title)))
+	b.modLogAll(ctx, fmt.Sprintf("📝 %s edited the /error text of %s: **%s**", mention(i.Member.User.ID), rangeText(from, to), escapeName(title)))
 	cfg := b.cfg()
 	b.replyEphemeral(i, truncRunes("Saved. /error now says:\n\n"+ErrorTextIn(b.errorTable(), strconv.Itoa(from), cfg.DNSIP, cfg.Restore()), 1990))
 }

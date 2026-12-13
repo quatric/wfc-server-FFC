@@ -292,20 +292,28 @@ func ModalValues(comps []discordgo.MessageComponent) map[string]string {
 }
 
 // ModQueueText: the #mod-queue post for a disputed session.
-func ModQueueText(m *Match) string {
+func ModQueueText(m *Match) string { return ModQueueTextIn(m, "") }
+
+// ModQueueTextIn is ModQueueText naming the server whose mod decided it (batch 21: the same dispute is in several
+// servers' queues; where = "" leaves it out).
+func ModQueueTextIn(m *Match, where string) string {
 	base := fmt.Sprintf("Disputed match `#%d`: %s vs %s · %s · %s\n• %s reported %s\n• %s reported %s", m.ID, mention(m.A), mention(m.B),
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimText(m, m.Report.ClaimA), mention(m.B), claimText(m, m.Report.ClaimB))
 	if m.Report.DisputedBy != "" {
 		base = fmt.Sprintf("Disputed modded-ROM result `#%d`: %s vs %s · %s · %s\n• The modded ROM reported %s\n• %s says that's wrong.",
 			m.ID, mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
 	}
+	in := ""
+	if where != "" {
+		in = " in " + where
+	}
 	switch m.Report.State {
 	case StateDisputed:
 		return base + "\nPick which report to use:"
 	case StateFinal:
-		return base + "\n✅ Settled by " + modOf(m.Report.FinalBy) + ": " + claimText(m, m.Report.Outcome)
+		return base + "\n✅ Settled by " + modOf(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
 	case StateVoid:
-		return base + "\n🚫 Voided by " + mention(m.Report.VoidedBy)
+		return base + "\n🚫 Voided by " + mention(m.Report.VoidedBy) + in
 	}
 	return base
 }
@@ -317,21 +325,24 @@ func modOf(finalBy string) string {
 	return finalBy
 }
 
+// ModQueueButtons: the mod-queue choices while m is disputed; once decided (batch 21: maybe in another server's
+// queue) the same buttons, disabled; none for a match that was never disputed.
 func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
-	if m.Report.State != StateDisputed {
+	off := m.Report.State != StateDisputed
+	if off && m.Report.State != StateFinal && m.Report.State != StateVoid {
 		return []discordgo.MessageComponent{}
 	}
 	id := strconv.FormatInt(m.ID, 10)
 	if m.Report.DisputedBy != "" {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Keep the modded result", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a"},
-			discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void"},
+			discordgo.Button{Label: "Keep the modded result", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
+			discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off},
 		}}}
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label("Use " + nameA + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a"},
-		discordgo.Button{Label: label("Use " + nameB + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b"},
-		discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void"},
+		discordgo.Button{Label: label("Use " + nameA + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
+		discordgo.Button{Label: label("Use " + nameB + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off},
+		discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off},
 	}}}
 }
 

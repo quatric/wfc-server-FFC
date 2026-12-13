@@ -143,9 +143,9 @@ var commands = []*discordgo.ApplicationCommand{
 		}},
 }
 
-// modCommand: main-server mod tools that were separate commands before batch 16.
+// modCommand: mod tools that were separate commands before batch 16 (batch 21: mods of any approved server).
 var modCommand = &discordgo.ApplicationCommand{
-	Name: "mod", Description: "Main-server mods: player accounts, export and stats", DefaultMemberPermissions: &permModOnly,
+	Name: "mod", Description: "Mods: player accounts, export and stats", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's profile",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -162,7 +162,7 @@ var modCommand = &discordgo.ApplicationCommand{
 	},
 }
 
-// cmdMod: /mod <sub> (the main-server mod gate is in each handler).
+// cmdMod: /mod <sub> (the mod gate, CanModerate, is in each handler).
 func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
 	sub, opts := subOpts(d)
 	switch sub {
@@ -392,31 +392,18 @@ var linkErrors = map[string]string{
 	"bad_discord_id":          "Something went wrong with your account. Please tell a mod.",
 }
 
-// mainGuild: the main server's effective settings (nil when none is configured).
-func (b *Bot) mainGuild() *GuildConfig {
-	for _, g := range b.guildList() {
-		if g.Main {
-			return &g
-		}
-	}
-	return nil
-}
-
 // LinkStepsText: the private /link answer. Step 3 matches the configuration (batch 16): the ✅ post only exists when
 // announce_links is on and this server has a links channel; otherwise the player checks /profile. The battle channel
-// named is where this player's reports appear: this server's, else the main server's, else no channel at all (never
-// a broken "<#>").
-func LinkStepsText(g, main *GuildConfig, name, code string, announce bool, invite string) string {
+// named is this server's when it has one (never a broken "<#>"). Batch 21: no main-server line; the server where a
+// player links becomes their home server (where reports ping them).
+func LinkStepsText(g *GuildConfig, name, code string, announce bool) string {
 	step3 := "3. Wait a minute, then check `/profile`: it shows your game once linked."
 	if announce && g.LinksChannel != "" {
 		step3 = "3. Wait for the ✅ message in <#" + g.LinksChannel + "> (within a minute)."
 	}
 	where := "in the battle channel"
-	switch {
-	case g.BattleChannel != "":
+	if g.BattleChannel != "" {
 		where = "in <#" + g.BattleChannel + ">"
-	case main != nil && main.BattleChannel != "":
-		where = "in the main FFC server's battle-report channel"
 	}
 	return fmt.Sprintf("**Link %s: 3 steps, within 15 minutes**\n"+
 		"1. In the game, add this friend code to your friend roster:\n"+
@@ -425,7 +412,7 @@ func LinkStepsText(g, main *GuildConfig, name, code string, announce bool, invit
 		"%s\n"+
 		"• Too late? Run `/link` again. You can delete this friend after.\n"+
 		"• Your battles get posted %s. Which count: %s.",
-		escapeName(name), fmtFC(code), step3, where, HelpRef(HelpBattles)) + LinkHint(g, invite)
+		escapeName(name), fmtFC(code), step3, where, HelpRef(HelpBattles))
 }
 
 // linkWhere: "/link" with the channel to use it in, when the server has a links channel.
@@ -534,7 +521,7 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	}
 	b.lfbUnlinked(ctx, u.ID, gone, n == len(ps)) // batch 17: integration17.go
 	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
-	b.modLogMain(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s.", mention(i.Member.User.ID), n, mention(u.ID)))
+	b.modLogAll(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s (in %s).", mention(i.Member.User.ID), n, mention(u.ID), b.serverLabel(g.GuildID)))
 	b.editReply(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))
 }
 
@@ -638,7 +625,7 @@ func (b *Bot) boardNames(ctx context.Context, guildID string, board []*PlayerRat
 	return names, igns
 }
 
-// cmdStats: main-server mods only (the counts cover every server); each bot event in the last 7 days.
+// cmdStats: mods of any approved server (the counts cover every server); each bot event in the last 7 days.
 func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -674,7 +661,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 				text = label + "\n" + text
 			}
 		} else {
-			text = ModQueueText(m)
+			text = ModQueueTextIn(m, b.serverLabel(m.DecidedIn)) // batch 21: which server decided it
 			comps = ModQueueButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
 		}
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
@@ -736,11 +723,7 @@ func NewMatch(sb ServerBattle) *Match {
 // recordBattle stores a battle (idempotent) and posts it if it still needs a post.
 func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	m := NewMatch(sb)
-	if m.Report.State == StatePending {
-		// Batch 20: an unreported session expires after the report window; 48 h when a player isn't in the main
-		// server (they only see an offshoot copy that never pings), so nobody is cut off sooner than their own window.
-		m.Report.LongWindow = b.outsideMain(m.A) || b.outsideMain(m.B)
-	}
+	// Batch 21: long_window is no longer set (everyone is pinged in their home server: 24 h for everyone).
 	if _, err := b.store.InsertMatch(ctx, m); err != nil {
 		return err
 	}
@@ -772,7 +755,8 @@ func (b *Bot) retryPosts(ctx context.Context) {
 }
 
 // postMatch attaches a new session to a tournament set, applies a modded-ROM result, then posts it to every target
-// server that doesn't have it yet. Posted once the main server's post exists. One at a time (postMu).
+// server that doesn't have it yet. Posted (no more retries) once every copy that pings someone exists, and at least
+// one copy (batch 21; was: the main server's). One at a time (postMu).
 func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	b.postMu.Lock()
 	defer b.postMu.Unlock()
@@ -800,30 +784,32 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 			}
 		}
 	}
-	mainPosted := false
-	for _, tg := range PostTargets(b.guildList(), b.isMember, m.A, m.B) {
+	homes := map[string]string{m.A: b.homeOf(ctx, m.A), m.B: b.homeOf(ctx, m.B)}
+	posted, pingsMissing := len(have) > 0, false
+	for _, tg := range PostTargets(b.guildList(), b.isMember, func(u string) string { return homes[u] }, m.A, m.B) {
 		g := b.guild(tg.GuildID)
 		if g == nil {
 			continue
 		}
 		if have[g.GuildID] {
-			mainPosted = mainPosted || g.Main
 			continue
 		}
 		comps := b.withRematch(ctx, m, g.GuildID, BattleButtons(m, b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B))) // batch 17b
 		msg, err := b.sendTo(g.BattleChannel, text, comps, tg.Mentions)
 		if err != nil {
 			log.Printf("post match %d in %s: %v", m.ID, g.GuildID, err)
+			pingsMissing = pingsMissing || len(tg.Mentions) > 0
 			continue
 		}
 		if err := b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: g.GuildID, Kind: "battle", ChannelID: msg.ChannelID, MessageID: msg.ID}); err != nil {
 			log.Printf("save post: %v", err)
+			pingsMissing = pingsMissing || len(tg.Mentions) > 0
 			continue
 		}
-		mainPosted = mainPosted || g.Main
+		posted = true
 		b.event(ctx, EventReportPosted, m.ID, g.GuildID)
 	}
-	if mainPosted {
+	if posted && !pingsMissing {
 		m.Posted = true
 		if err := b.store.SetMatchFlags(ctx, m); err != nil {
 			log.Printf("posted flag %d: %v", m.ID, err)
@@ -1117,7 +1103,8 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	}
 }
 
-// disputeModded: a player disputes a modded-ROM result within its 24 h window; it goes to the main mod queue.
+// disputeModded: a player disputes a modded-ROM result within its 24 h window; it goes to the mod queues of the
+// players' home servers.
 func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate, id int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -1148,9 +1135,9 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 		return false
 	}
 	prev := m.Report.State
-	// The first answer: a silent player who isn't in the main server gets 48 h (batch 16). Batch 20: set after the
-	// expiry check (AnswerWith), which still uses the session's window until now.
-	if !m.Report.AnswerWith(side, claim, b.now(), b.outsideMain(OtherPlayer(m, side))) {
+	// Batch 21: 24 h for everyone; Answer keeps the window the session has (48 h only for matches recorded with
+	// long_window before batch 21).
+	if !m.Report.Answer(side, claim, b.now()) {
 		b.followup(i, "This match is already decided.")
 		return false
 	}
@@ -1170,12 +1157,6 @@ func OtherPlayer(m *Match, side string) string {
 		return m.B
 	}
 	return m.A
-}
-
-// outsideMain: user isn't a member of the main server (where battle posts ping). false when unknown.
-func (b *Bot) outsideMain(user string) bool {
-	main := b.mainGuild()
-	return main != nil && !IsTombstone(user) && !b.isMember(main.GuildID, user)
 }
 
 // afterChange: record the state change (prev -> now), replay ratings if a result changed, post to #mod-queue if
@@ -1246,7 +1227,7 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 			have[p.GuildID] = true
 		}
 	}
-	for _, gid := range ModQueueGuilds(b.guildList()) {
+	for _, gid := range b.modQueueGuildsFor(ctx, m) {
 		g := b.guild(gid)
 		if g == nil || have[gid] {
 			continue
@@ -1264,6 +1245,9 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 	b.pokeDashboard() // batch 17c: mod_dashboard.go
 }
 
+// onModButton: a mod-queue choice. Batch 21: mods of any approved server; the first decision wins in the database
+// (SaveReportIf: only while the match is still disputed), a later one is told who decided where; the queue posts in
+// every server show the decision (render) and the decision goes to every server's mod log.
 func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -1289,20 +1273,29 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	}
 	prev := m.Report.State
 	if !m.Report.ModResolve(pick, i.Member.User.ID, b.now()) {
-		b.followup(i, "That match isn't waiting for a mod any more.")
+		b.followup(i, AlreadyDecidedText(m, b.serverLabel(m.DecidedIn)))
 		return
 	}
-	if err := b.store.SaveReport(ctx, m); err != nil {
+	m.DecidedIn = g.GuildID
+	won, err := b.store.SaveReportIf(ctx, m, StateDisputed)
+	if err != nil {
 		b.followup(i, "Couldn't save that. Try again.")
 		return
 	}
-	log.Printf("mod %s settled match %d: %s", i.Member.User.ID, id, pick)
+	if !won {
+		if cur, err := b.store.Match(ctx, id); err == nil {
+			b.followup(i, AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn)))
+		}
+		return
+	}
+	log.Printf("mod %s settled match %d in %s: %s", i.Member.User.ID, id, g.GuildID, pick)
 	b.afterChange(ctx, m, prev)
 	what := "voided it"
 	if pick != StateVoid {
 		what = "kept " + claimText(m, m.Report.Outcome)
 	}
-	b.modLogMain(ctx, fmt.Sprintf("⚖️ %s settled the dispute of match `#%d` (%s vs %s): %s.", mention(i.Member.User.ID), id, mention(m.A), mention(m.B), what))
+	b.modLogAll(ctx, fmt.Sprintf("⚖️ %s settled the dispute of match `#%d` (%s vs %s) in %s: %s.", mention(i.Member.User.ID), id,
+		mention(m.A), mention(m.B), b.serverLabel(g.GuildID), what))
 }
 
 func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1312,11 +1305,13 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	id := optInt(opts, "match")
 	b.defer_(i, true)
-	b.previewCorrection(i, CorrVoid, id, "") // batch 17c: the effect first, Confirm applies it (correction.go)
+	b.previewCorrection(i, g, CorrVoid, id, "") // batch 17c: the effect first, Confirm applies it (correction.go)
 }
 
-// applyVoid voids match id for mod (after the preview's Confirm) and returns the answer for the mod.
-func (b *Bot) applyVoid(mod string, id int64) string {
+// applyVoid voids match id for mod, acting in guildID (after the preview's Confirm), and returns the answer for the
+// mod. head: the mod is a head mod (batch 21: needed for a match that is already final). The write only lands while
+// the match is still in the state read here (first decision wins).
+func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
@@ -1329,15 +1324,26 @@ func (b *Bot) applyVoid(mod string, id int64) string {
 		return OwnMatchText
 	}
 	prev := m.Report.State
+	if prev == StateFinal && !head {
+		return HeadModOnlyText
+	}
 	if !m.Report.Void(mod, b.now()) {
 		return VoidRefusedText
 	}
-	if err := b.store.SaveReport(ctx, m); err != nil {
+	m.DecidedIn = guildID
+	won, err := b.store.SaveReportIf(ctx, m, prev)
+	if err != nil {
 		return "Couldn't save that. Try again."
 	}
-	log.Printf("mod %s voided match %d", mod, id)
+	if !won {
+		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
+			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
+		}
+		return "That match changed meanwhile: nothing was voided. Run the command again."
+	}
+	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
 	b.afterChange(ctx, m, prev)
-	b.modLogMain(ctx, fmt.Sprintf("🚫 %s voided match `#%d` (%s vs %s).", mention(mod), id, mention(m.A), mention(m.B)))
+	b.modLogAll(ctx, fmt.Sprintf("🚫 %s voided match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
 	return fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id)
 }
 
@@ -1413,7 +1419,7 @@ func (b *Bot) tickMatch(id int64, now time.Time) {
 	}
 }
 
-// tickDisputes posts one reminder in the main mod queue for a dispute open longer than DisputeReminderAfter.
+// tickDisputes posts one reminder in the dispute's mod queues for a dispute open longer than DisputeReminderAfter.
 func (b *Bot) tickDisputes(now time.Time) {
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -1425,7 +1431,7 @@ func (b *Bot) tickDisputes(now time.Time) {
 		if m.ModqReminded || !m.Report.DisputeReminderDue(now) {
 			continue
 		}
-		for _, gid := range ModQueueGuilds(b.guildList()) {
+		for _, gid := range b.modQueueGuildsFor(ctx, m) {
 			if g := b.guild(gid); g != nil {
 				_, _ = b.sendTo(g.ModQueueChannel, fmt.Sprintf("⏰ Match `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
 					m.ID, mention(m.A), mention(m.B)), nil, nil)
@@ -1514,6 +1520,9 @@ func (b *Bot) pollLinks() {
 			continue
 		case "linked":
 			b.event(ctx, EventLinkDone, 0, r.GuildID)
+			if _, err := b.store.SetHomeIfNone(ctx, r.DiscordID, r.GuildID); err != nil { // batch 21: home = where they linked
+				log.Printf("home server of %s: %v", r.DiscordID, err)
+			}
 			b.giveLinkedRole(ctx, r.DiscordID) // batch 17a: linkedrole.go
 			if b.cfg().AnnounceLinks {
 				b.announceLink(ctx, r)
@@ -1890,11 +1899,8 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 	})
 }
 
-// onlyModsText: why a mod action was refused.
-func onlyModsText(g *GuildConfig) string {
-	if g != nil && !g.Main {
-		return "Battle results are handled by the mods of the main FFC server."
-	}
+// onlyModsText: why a mod action was refused (batch 21: mods of every approved server can act).
+func onlyModsText(_ *GuildConfig) string {
 	return "Only mods can do that."
 }
 

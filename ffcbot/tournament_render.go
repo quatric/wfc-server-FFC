@@ -36,7 +36,7 @@ func FormatLabel(f string) string {
 }
 
 // MatchLabel: the tournament line on a battle-report post. server (the tournament's server name, "" if unknown) is
-// shown because battle reports are posted in the main server too, while the bracket lives in its own server.
+// shown because battle reports are posted in other servers too, while the bracket lives in its own server.
 func MatchLabel(t *Tournament, m *TMatch, server string) string {
 	name := "**" + escapeName(t.Name) + "**"
 	if server != "" {

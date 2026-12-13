@@ -404,7 +404,7 @@ func TestProfileCard(t *testing.T) {
 func TestShortNote(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, BattleChannel: "B"}
 	// Batch 20: the 2-minute rule lives in /help Battles and reports; the steps point there.
-	if s := LinkStepsText(main, main, "Nate", "999100000123", false, ""); !strings.Contains(s, HelpRef(HelpBattles)) ||
+	if s := LinkStepsText(main, "Nate", "999100000123", false); !strings.Contains(s, HelpRef(HelpBattles)) ||
 		!strings.Contains(HelpTopic(main, HelpBattles), "**2+ minute** battles between **linked** players") {
 		t.Fatal(s)
 	}

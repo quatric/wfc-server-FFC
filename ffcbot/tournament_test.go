@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math/rand"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -387,50 +388,88 @@ func TestTournamentRatingRules(t *testing.T) {
 	}
 }
 
+// Batch 21: every approved server with a battle channel where a player is a member gets a copy; each player is
+// pinged only in their home server, and only when they are a member there; nobody twice.
 func TestPostTargets(t *testing.T) {
-	// Owner: battle reports show in the main server always, and in every offshoot where a player is a member.
 	guilds := []GuildConfig{
-		{GuildID: "off1", BattleChannel: "c1"}, {GuildID: "main", Main: true, BattleChannel: "cm"},
-		{GuildID: "off2", BattleChannel: "c2"}, {GuildID: "off3"}, // off3: no battle channel
+		{GuildID: "s1", BattleChannel: "c1"}, {GuildID: "s2", Main: true, BattleChannel: "cm"},
+		{GuildID: "s3", BattleChannel: "c3"}, {GuildID: "s4"}, // s4: no battle channel
 	}
-	members := map[string]bool{"off1:a": true, "off1:b": true, "off2:b": true, "off3:a": true}
+	members := map[string]bool{"s1:a": true, "s1:b": true, "s3:b": true, "s4:a": true}
 	member := func(g, u string) bool { return members[g+":"+u] }
-	got := PostTargets(guilds, member, "a", "b")
-	// Only the main copy pings; offshoot copies ping nobody.
-	if len(got) != 3 || got[0].GuildID != "main" || len(got[0].Mentions) != 2 ||
-		got[1].GuildID != "off1" || len(got[1].Mentions) != 0 ||
-		got[2].GuildID != "off2" || len(got[2].Mentions) != 0 {
+	homes := map[string]string{"a": "s1", "b": "s3"}
+	home := func(u string) string { return homes[u] }
+	got := PostTargets(guilds, member, home, "a", "b")
+	// s2 (the legacy main server) has neither player: no copy. a is pinged in s1, b in s3, never twice.
+	if len(got) != 2 || got[0].GuildID != "s1" || !reflect.DeepEqual(got[0].Mentions, []string{"a"}) ||
+		got[1].GuildID != "s3" || !reflect.DeepEqual(got[1].Mentions, []string{"b"}) {
 		t.Fatalf("%+v", got)
 	}
-	// Nobody in any offshoot: still posted in the main server (even if neither is a member there yet).
-	got = PostTargets(guilds, func(string, string) bool { return false }, "a", "b")
-	if len(got) != 1 || got[0].GuildID != "main" || len(got[0].Mentions) != 2 {
+	// Same home server: both pinged once in that copy, the other copies ping nobody.
+	homes["b"] = "s1"
+	got = PostTargets(guilds, member, home, "a", "b")
+	if len(got) != 2 || !reflect.DeepEqual(got[0].Mentions, []string{"a", "b"}) || len(got[1].Mentions) != 0 {
 		t.Fatalf("%+v", got)
 	}
-	// Main server without a battle channel yet: only offshoot copies.
-	guilds[1].BattleChannel = ""
-	if got = PostTargets(guilds, member, "a", "b"); len(got) != 2 || got[0].GuildID != "off1" {
+	// Nobody a member anywhere: no copy at all (the post is retried while it has none).
+	if got = PostTargets(guilds, func(string, string) bool { return false }, home, "a", "b"); len(got) != 0 {
 		t.Fatalf("%+v", got)
 	}
 }
 
-func TestMainOnlyModerationAndTournaments(t *testing.T) {
-	guilds := []GuildConfig{{GuildID: "off", ModQueueChannel: "q1"}, {GuildID: "main", Main: true, ModQueueChannel: "qm"}}
-	if g := ModQueueGuilds(guilds); len(g) != 1 || g[0] != "main" {
+// Batch 21: a home server the player isn't a member of pings nobody; the copies they can see still appear.
+func TestPostTargetsHomeNotMember(t *testing.T) {
+	guilds := []GuildConfig{{GuildID: "s1", BattleChannel: "c1"}, {GuildID: "s2", BattleChannel: "c2"}}
+	members := map[string]bool{"s2:a": true, "s2:b": true}
+	got := PostTargets(guilds, func(g, u string) bool { return members[g+":"+u] },
+		func(u string) string { return map[string]string{"a": "s1", "b": "s2"}[u] }, "a", "b")
+	if len(got) != 1 || got[0].GuildID != "s2" || !reflect.DeepEqual(got[0].Mentions, []string{"b"}) {
+		t.Fatalf("a's home is s1 (not a member): a must not be pinged anywhere: %+v", got)
+	}
+	// Each player pinged at most once over all copies.
+	count := map[string]int{}
+	for _, tg := range got {
+		for _, u := range tg.Mentions {
+			count[u]++
+		}
+	}
+	if count["a"] != 0 || count["b"] != 1 {
+		t.Fatal(count)
+	}
+}
+
+// Batch 21: disputes go to the players' home servers' mod queues (deduplicated); none of those has one = every queue.
+func TestModQueueGuildsHomes(t *testing.T) {
+	guilds := []GuildConfig{{GuildID: "s1", ModQueueChannel: "q1"}, {GuildID: "s2", Main: true, ModQueueChannel: "q2"},
+		{GuildID: "s3", ModQueueChannel: "q3"}, {GuildID: "s4"}}
+	if g := ModQueueGuilds(guilds, "s3", "s1"); !reflect.DeepEqual(g, []string{"s3", "s1"}) {
 		t.Fatal(g)
 	}
-	if g := ModQueueGuilds([]GuildConfig{{GuildID: "main", Main: true}}); len(g) != 0 {
-		t.Fatal("no mod queue channel yet", g)
+	if g := ModQueueGuilds(guilds, "s3", "s3"); !reflect.DeepEqual(g, []string{"s3"}) {
+		t.Fatal("dedup", g)
 	}
+	if g := ModQueueGuilds(guilds, "s4", "s4"); !reflect.DeepEqual(g, []string{"s1", "s2", "s3"}) {
+		t.Fatal("no home queue: every queue", g)
+	}
+	if g := ModQueueGuilds(guilds, "gone", ""); !reflect.DeepEqual(g, []string{"s1", "s2", "s3"}) {
+		t.Fatal("unknown homes: every queue", g)
+	}
+	if g := ModQueueGuilds([]GuildConfig{{GuildID: "s1"}}, "s1"); len(g) != 0 {
+		t.Fatal("no mod queue channel anywhere", g)
+	}
+}
+
+// Batch 21: mods of any approved server moderate; tournaments stay per server.
+func TestEqualModerationAndTournaments(t *testing.T) {
 	mod := &discordgo.Member{Roles: []string{"mods"}}
 	admin := &discordgo.Member{Permissions: discordgo.PermissionAdministrator}
 	manager := &discordgo.Member{Permissions: discordgo.PermissionManageGuild}
 	player := &discordgo.Member{}
 	main := &GuildConfig{Main: true, ModRole: "mods"}
 	off := &GuildConfig{ModRole: "mods"}
-	if !CanModerate(main, mod) || !CanModerate(main, admin) || CanModerate(off, mod) || CanModerate(off, admin) ||
-		CanModerate(main, player) {
-		t.Fatal("disputes, voids and history: main-server mods only")
+	if !CanModerate(main, mod) || !CanModerate(main, admin) || !CanModerate(off, mod) || !CanModerate(off, admin) ||
+		CanModerate(main, player) || CanModerate(off, player) || CanModerate(nil, mod) {
+		t.Fatal("disputes, voids and history: any approved server's mods")
 	}
 	if !CanRunTournament(off, mod) || !CanRunTournament(off, admin) || !CanRunTournament(off, manager) ||
 		!CanRunTournament(main, mod) || CanRunTournament(off, player) || CanRunTournament(nil, mod) {
@@ -439,12 +478,8 @@ func TestMainOnlyModerationAndTournaments(t *testing.T) {
 	if !CanSetup(manager) || !CanSetup(admin) || CanSetup(mod) {
 		t.Fatal("setup permission")
 	}
-	if onlyModsText(off) == onlyModsText(main) || !strings.Contains(onlyModsText(off), "main FFC server") {
-		t.Fatal("offshoot message")
-	}
-	if LinkHint(main, "https://discord.gg/x") != "" || !strings.Contains(LinkHint(off, "https://discord.gg/x"), "https://discord.gg/x") ||
-		!strings.Contains(LinkHint(off, ""), "main FFC server") {
-		t.Fatal("link hint")
+	if onlyModsText(off) != onlyModsText(main) || strings.Contains(onlyModsText(off), "main") {
+		t.Fatal("the same refusal everywhere")
 	}
 }
 
@@ -459,18 +494,21 @@ func TestMergeAndBoardScope(t *testing.T) {
 	if len(here) != 2 || here[0].DiscordID != "a" || here[1].DiscordID != "c" {
 		t.Fatal(here)
 	}
-	if !strings.Contains(SetupText(g), "main server") || !strings.Contains(SetupText(GuildConfig{}), "offshoot") {
+	// Batch 21: the same status line in every server; no main/offshoot wording.
+	if SetupText(g) != SetupText(GuildConfig{GuildID: "g", BattleChannel: "db", TournamentChannel: "tc", ModRole: "r1"}) ||
+		!strings.Contains(SetupText(g), "all approved servers are equal") || strings.Contains(SetupText(GuildConfig{}), "offshoot") ||
+		!strings.Contains(SetupText(GuildConfig{HeadModRole: "hm"}), "Head-mod role: <@&hm>") {
 		t.Fatal("setup text")
 	}
-	// Weekly post scope: global in the main server, server-only in offshoots, /setup overrides.
-	if g.EffectiveWeeklyScope() != ScopeGlobal || (GuildConfig{}).EffectiveWeeklyScope() != ScopeServer {
+	// Weekly post scope: global by default everywhere (batch 21), /setup overrides.
+	if g.EffectiveWeeklyScope() != ScopeGlobal || (GuildConfig{}).EffectiveWeeklyScope() != ScopeGlobal {
 		t.Fatal("weekly scope defaults")
 	}
 	if Merge(GuildConfig{Main: true}, GuildSettings{WeeklyScope: ScopeServer}).EffectiveWeeklyScope() != ScopeServer ||
 		Merge(GuildConfig{}, GuildSettings{WeeklyScope: ScopeGlobal}).EffectiveWeeklyScope() != ScopeGlobal {
 		t.Fatal("weekly scope override")
 	}
-	if !strings.Contains(SetupText(GuildConfig{}), "only this server's members") || !strings.Contains(SetupText(g), "everyone") {
+	if !strings.Contains(SetupText(GuildConfig{WeeklyScope: ScopeServer}), "only this server's members") || !strings.Contains(SetupText(GuildConfig{}), "everyone") {
 		t.Fatal("setup weekly line")
 	}
 }
