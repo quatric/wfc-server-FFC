@@ -29,6 +29,7 @@ type b31API struct {
 	profiles string
 	fail     map[uint32]func(w http.ResponseWriter)
 	unlinks  []map[string]any
+	delay    time.Duration // profiles answer after this
 }
 
 func (f *b31API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +39,10 @@ func (f *b31API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/api/ffc/bot/profiles":
+		f.mu.Lock()
+		d := f.delay
+		f.mu.Unlock()
+		time.Sleep(d)
 		answer(200, f.profiles)(w)
 	case "/api/ffc/bot/unlink":
 		var req map[string]any
@@ -425,5 +430,83 @@ func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
 		} else if out := sentText(calls); !strings.Contains(out, "Use `unlink` or `forget_me` on its own.") || len(u) != 0 {
 			t.Fatal(out, u)
 		}
+	}
+}
+
+func (f *b31API) setDelay(d time.Duration) {
+	f.mu.Lock()
+	f.delay = d
+	f.mu.Unlock()
+}
+
+// b31Autocomplete: an autocomplete request as Discord sends it, the option name focused with typed.
+func b31Autocomplete(t *testing.T, command, option, typed string) *discordgo.InteractionCreate {
+	t.Helper()
+	raw := `{"id":"a31","application_id":"app","type":4,"token":"atok","guild_id":"main","channel_id":"public",
+	"member":{"user":{"id":"` + b31Owner + `"},"roles":[],"permissions":"0"},
+	"data":{"id":"cmd","name":"` + command + `","type":1,"options":[{"type":3,"name":"` + option + `","value":"` + typed + `","focused":true}]}}`
+	var i discordgo.InteractionCreate
+	if err := json.Unmarshal([]byte(raw), &i); err != nil {
+		t.Fatal(err)
+	}
+	return &i
+}
+
+// Autocomplete gives the game server pickerTimeout (2 s), within Discord's 3 s: a slow server gets the last list
+// the player's autocomplete saw, else no suggestions; never a late answer.
+func TestBatch31AutocompleteSlowServer(t *testing.T) {
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	b, fd := b31Bot(t, api)
+	answerOf := func(i *discordgo.InteractionCreate) (string, time.Duration) {
+		start := time.Now()
+		b.onInteraction(b.s, i)
+		took := time.Since(start)
+		cb := callsTo(fd.take(), "POST", "/interactions/a31/atok/callback")
+		if len(cb) != 1 || !strings.Contains(cb[0].Body, `"type":8`) {
+			t.Fatal(cb)
+		}
+		return cb[0].Body, took
+	}
+	for _, c := range [][2]string{{"settings", "unlink"}, {"code", "ign"}} {
+		// Fast: the list, and it is remembered.
+		api.setDelay(0)
+		if body, _ := answerOf(b31Autocomplete(t, c[0], c[1], "")); !strings.Contains(body, "Toto") {
+			t.Fatal(c, body)
+		}
+		// Slow (past the 2 s): the remembered list, in time.
+		api.setDelay(2500 * time.Millisecond)
+		if body, took := answerOf(b31Autocomplete(t, c[0], c[1], "")); !strings.Contains(body, "Toto") || took > 2700*time.Millisecond {
+			t.Fatal(c, took, body)
+		}
+	}
+	// Nothing remembered: no suggestions, in time.
+	b.acProf = acProfileCache{}
+	if body, took := answerOf(b31Autocomplete(t, "settings", "unlink", "")); strings.Contains(body, "Toto") || took > 2700*time.Millisecond {
+		t.Fatal(took, body)
+	}
+	api.setDelay(0)
+}
+
+// The R-code pickers: past the 30 s cache, a failing game server gives the last list (up to acKeep old), not none.
+func TestBatch31RestoreReviewsStaleOnError(t *testing.T) {
+	b, _, fs := restoreTestBot(t)
+	fs.answers["/api/ffc/bot/restore_reviews"] = answer(500, `{"error":"database_error"}`)
+	pickerCache.mu.Lock()
+	prev, prevAt := pickerCache.reviews, pickerCache.reviewsAt
+	pickerCache.reviews, pickerCache.reviewsAt = []RestoreReview{{Ref: "R-7", ID: 7}}, time.Now().Add(-time.Minute)
+	pickerCache.mu.Unlock()
+	t.Cleanup(func() {
+		pickerCache.mu.Lock()
+		pickerCache.reviews, pickerCache.reviewsAt = prev, prevAt
+		pickerCache.mu.Unlock()
+	})
+	if rs, err := b.restoreReviewsCached(context.Background()); err != nil || len(rs) != 1 || rs[0].Ref != "R-7" {
+		t.Fatal(rs, err)
+	}
+	pickerCache.mu.Lock()
+	pickerCache.reviewsAt = time.Now().Add(-acKeep - time.Minute)
+	pickerCache.mu.Unlock()
+	if rs, err := b.restoreReviewsCached(context.Background()); err == nil || rs != nil {
+		t.Fatal(rs, err)
 	}
 }

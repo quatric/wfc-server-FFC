@@ -61,6 +61,8 @@ type Bot struct {
 	cdn *http.Client // batch 23: downloads of a mod's tier-list image (tierimage.go); nil = a client with a timeout
 
 	vivoEmoji atomic.Pointer[VivoIcons] // batch 25: the icon emojis of /vivo (vivo_emoji.go); nil = plain labels
+
+	acProf acProfileCache // batch 31: autocomplete's last answer per player (pickers.go)
 }
 
 type nameEntry struct {
@@ -2008,10 +2010,11 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 	var choices []*discordgo.ApplicationCommandOptionChoice
 	if i.Member != nil && i.Member.User != nil {
-		// Autocomplete can't be deferred: give the game server 2 s, then answer with no suggestions.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		// Autocomplete can't be deferred: give the game server pickerTimeout, then answer with the last list it gave
+		// (batch 31), else no suggestions.
+		ctx, cancel := context.WithTimeout(context.Background(), pickerTimeout)
 		defer cancel()
-		if ps, err := b.api.Profiles(ctx, i.Member.User.ID); err == nil {
+		if ps := b.autocompleteProfiles(ctx, i.Member.User.ID); len(ps) > 0 {
 			seen := map[string]bool{}
 			for _, p := range ps {
 				n := strings.TrimSpace(p.Name)

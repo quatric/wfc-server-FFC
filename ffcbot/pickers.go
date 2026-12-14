@@ -274,6 +274,12 @@ func (b *Bot) restoreReviewsCached(ctx context.Context) ([]RestoreReview, error)
 	pickerCache.mu.Unlock()
 	rs, err := b.api.RestoreReviews(ctx, restoreReviewsShown)
 	if err != nil {
+		// batch 31: a slow or failing game server: the last list (up to acKeep old) rather than none
+		pickerCache.mu.Lock()
+		defer pickerCache.mu.Unlock()
+		if pickerCache.reviews != nil && time.Since(pickerCache.reviewsAt) < acKeep {
+			return pickerCache.reviews, nil
+		}
 		return nil, err
 	}
 	pickerCache.mu.Lock()
@@ -453,10 +459,7 @@ func (b *Bot) tournamentChoices(ctx context.Context, g *GuildConfig, typed strin
 }
 
 func (b *Bot) unlinkChoices(ctx context.Context, user, typed string) []*discordgo.ApplicationCommandOptionChoice {
-	ps, err := b.api.Profiles(ctx, user)
-	if err != nil {
-		return nil
-	}
+	ps := b.autocompleteProfiles(ctx, user)
 	low := strings.ToLower(strings.ReplaceAll(typed, " ", ""))
 	var out []*discordgo.ApplicationCommandOptionChoice
 	for _, p := range ps {
@@ -473,6 +476,41 @@ func (b *Bot) unlinkChoices(ctx context.Context, user, typed string) []*discordg
 		out = append(out, choice(name, p.FriendCode))
 	}
 	return out
+}
+
+// acKeep: how old a cached autocomplete answer may be when the game server doesn't answer in time (batch 31).
+const acKeep = 10 * time.Minute
+
+// acProfileCache: each player's own linked profiles as autocomplete last got them (/code ign, /settings unlink).
+// The game server is asked every time (an unlink shows at once); when it doesn't answer within pickerTimeout the last
+// list (up to acKeep old) is offered instead of none (batch 31: Discord drops an autocomplete answer after 3 s).
+type acProfileCache struct {
+	mu sync.Mutex
+	m  map[string]acProfiles
+}
+
+type acProfiles struct {
+	ps []Profile
+	at time.Time
+}
+
+// autocompleteProfiles: user's linked profiles for autocomplete (ctx bounds the game server), nil when unknown.
+func (b *Bot) autocompleteProfiles(ctx context.Context, user string) []Profile {
+	ps, err := b.api.Profiles(ctx, user)
+	c := &b.acProf
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		if c.m == nil || len(c.m) > 5000 {
+			c.m = map[string]acProfiles{}
+		}
+		c.m[user] = acProfiles{ps: ps, at: time.Now()}
+		return ps
+	}
+	if e, ok := c.m[user]; ok && time.Since(e.at) < acKeep {
+		return e.ps
+	}
+	return nil
 }
 
 // pickedTournament: the tournament a "tournament" option names (its id, as the picker sends it) in this server;
