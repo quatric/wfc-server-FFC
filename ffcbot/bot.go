@@ -654,7 +654,8 @@ func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit i
 	if scope == ScopeServer {
 		title = "**This server's players**\n"
 	}
-	return title + LeaderboardPageOf(board, names, igns, 1, limit, "", 0, BoardView{Days: b.cfg().InactiveDays()}), nil
+	// batch 31: the weekly post has no page buttons, so no "page 1/2": "top 20 of N" and /leaderboard for the rest
+	return title + LeaderboardPageOf(board, names, igns, 1, limit, "", 0, BoardView{Days: b.cfg().InactiveDays(), Top: true}), nil
 }
 
 // visibleBoard: the leaderboard without banned players, players who chose to be hidden, and deleted (forgotten)

@@ -392,6 +392,7 @@ func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page,
 // rating of batch 14 was removed before it went live, batch 16).
 type BoardView struct {
 	Days int
+	Top  bool // batch 31: a post without page buttons (the weekly post): "top N of M" and where the rest is
 }
 
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
@@ -408,7 +409,10 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 	}
 	var b strings.Builder
 	b.WriteString("**FFC leaderboard** · rating · won–lost–drawn")
-	if pages > 1 {
+	switch {
+	case pages > 1 && v.Top:
+		fmt.Fprintf(&b, " · top %d of %d", per, len(board))
+	case pages > 1:
 		fmt.Fprintf(&b, " · page %d/%d", page, pages)
 	}
 	b.WriteString("\n")
@@ -427,7 +431,11 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 			b.WriteString("You're not on this board yet.\n")
 		}
 	}
-	b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".")
+	if pages > 1 && v.Top {
+		b.WriteString("-# Everyone: `/leaderboard`. Not listed? See " + HelpRef(HelpRating) + ".")
+	} else {
+		b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".")
+	}
 	return truncRunes(b.String(), 1990)
 }
 

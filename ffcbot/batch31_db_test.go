@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -61,4 +62,37 @@ func TestBatch31PromptsUpdatedInPlacePostgres(t *testing.T) {
 	b.onInteraction(b.s, b31Prompt(testMain, member(gone), "forget:"+gone+":yes"))
 	calls = fd.take()
 	checkUpdatedInPlace(t, calls, "Done: your games are unlinked", false)
+}
+
+// The weekly post has no page buttons: with more players than it shows, it says "top 20 of N" and points to
+// /leaderboard, never "page 1/2".
+func TestBatch31WeeklyPostNoPageTextPostgres(t *testing.T) {
+	b, rd, _, s := bot17b(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 14, 18, 30, 0, 0, time.UTC) // Monday 13:30 New York
+	b.now = func() time.Time { return now }
+	cfg := *b.cfg()
+	cfg.Guilds = []GuildConfig{{GuildID: testMain, Main: true, LeaderboardChannel: "lb"}}
+	h := 13
+	cfg.WeeklyPost = WeeklyPost{Enabled: true, Weekday: "Monday", Hour: &h, Zone: "America/New_York"}
+	cfg.WeeklyPost.loc, _ = time.LoadLocation("America/New_York")
+	cfg.WeeklyPost.hour = h
+	b.cfgp.Store(&cfg)
+	_ = s.SetMeta(ctx, "achievements_seeded", "1")
+	for k := 0; k < 25; k++ {
+		if _, err := s.pool.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, draws, battle_wins, battle_losses,
+			battle_draws, last_rated_at) VALUES ($1, $2, 10, 5, 5, 0, 10, 10, 0, $3)`, fmt.Sprint(900+k), 1000+k, now.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.weekly()
+	calls := callsTo(rd.take(), "POST", "/channels/lb/messages")
+	if len(calls) != 1 {
+		t.Fatal(calls)
+	}
+	body := calls[0].Body
+	if strings.Contains(body, "page ") || !strings.Contains(body, "top 20 of 25") || !strings.Contains(body, "Everyone: `/leaderboard`") ||
+		!strings.Contains(body, "20. ") || strings.Contains(body, "21. ") || strings.Contains(body, `"components":[{`) {
+		t.Fatal(body)
+	}
 }

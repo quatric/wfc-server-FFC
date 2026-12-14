@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -347,5 +348,24 @@ func TestBatch31ForgetConfirmUpdatesPrompt(t *testing.T) {
 	checkUpdatedInPlace(t, fd.take(), "Couldn't unlink all your games. Nothing else was deleted", true)
 	if !strings.Contains(lg.String(), "forget-me "+b31Owner+": unlink 1000000004: ok=false err=server API 500 database_error") {
 		t.Fatal(lg.String())
+	}
+}
+
+// LeaderboardPageOf with Top: "top N of M" and where the rest is; a board that fits on one page is unchanged.
+func TestBatch31BoardTop(t *testing.T) {
+	var board []*PlayerRating
+	for k := 0; k < 25; k++ {
+		board = append(board, &PlayerRating{DiscordID: fmt.Sprint(k), Rating: 1100 - float64(k)})
+	}
+	s := LeaderboardPageOf(board, nil, nil, 1, 20, "", 0, BoardView{Days: 14, Top: true})
+	if !strings.HasPrefix(s, "**FFC leaderboard** · rating · won–lost–drawn · top 20 of 25\n") || strings.Contains(s, "page") ||
+		!strings.HasSuffix(s, "-# Everyone: `/leaderboard`. Not listed? See "+HelpRef(HelpRating)+".") {
+		t.Fatal(s)
+	}
+	if s := LeaderboardPageOf(board[:5], nil, nil, 1, 20, "", 0, BoardView{Days: 14, Top: true}); s != LeaderboardPageOf(board[:5], nil, nil, 1, 20, "", 0, BoardView{Days: 14}) {
+		t.Fatal(s)
+	}
+	if s := LeaderboardPageOf(board, nil, nil, 1, 20, "", 0, BoardView{Days: 14}); !strings.Contains(s, " · page 1/2\n") {
+		t.Fatal(s)
 	}
 }
