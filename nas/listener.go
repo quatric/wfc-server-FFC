@@ -99,6 +99,14 @@ func (l *tlsListener) Accept() (net.Conn, error) {
 
 	pr, pw := io.Pipe()
 	go func() {
+		// A panic while reading an attacker-controlled TLS record (consoleTLSConn.Read) must not take the whole
+		// backend process down: this goroutine has no other recover. Fail the connection instead.
+		defer func() {
+			if r := recover(); r != nil {
+				logging.Error("NAS", "Recovered from panic in TLS read goroutine:", r)
+				_ = pw.CloseWithError(io.ErrUnexpectedEOF)
+			}
+		}()
 		r := bufio.NewReaderSize(&tlsConn, maxNASLineBytes)
 		if err := filterDuplicateHost(pw, r); err != nil {
 			_ = pw.CloseWithError(err)

@@ -660,6 +660,14 @@ func getInputFields(moduleName string, request StorageRequestCommon, table *Sake
 }
 
 func fillResponseValues(moduleName string, profileId uint32, table *SakeTable, records []database.SakeRecord, request StorageRequestCommon) (ArrayOfArrayOfRecordValue, Result) {
+	// The response holds len(records) * len(Fields) values. Fields is attacker-controlled and was uncapped: a 1 MiB
+	// SOAP body can carry ~40k field names, each producing a value per record (recordid/ownerid always do), which
+	// marshals to hundreds of MB and is copied again by the logging below - a memory DoS. A real client asks for a
+	// handful of fields; cap at the same bound as a stored record's field count.
+	if len(request.Fields.String) > MaxSakeFieldsPerRecord {
+		logging.Error(moduleName, "Too many requested fields:", aurora.Cyan(len(request.Fields.String)))
+		return ArrayOfArrayOfRecordValue{}, ResultFieldTypeInvalid
+	}
 	var response ArrayOfArrayOfRecordValue
 	for _, field := range request.Fields.String {
 		if field != "my_rating" || len(records) == 0 {

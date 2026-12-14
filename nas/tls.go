@@ -431,7 +431,10 @@ func (c *consoleTLSConn) Read(b []byte) (n int, err error) {
 		}
 
 		recordLength = binary.BigEndian.Uint16(buf[3:5])
-		if recordLength < 17 || (recordLength+5) > 0x1000 {
+		// Compute the bound in int, not uint16: recordLength+5 as uint16 wraps for recordLength in
+		// 0xFFFB..0xFFFF, letting an oversize record past this check and panicking buf[5:5+recordLength]
+		// (5+recordLength wraps too) in XORKeyStream below - an unrecovered crash of the whole backend.
+		if recordLength < 17 || int(recordLength)+5 > 0x1000 {
 			return 0, errors.New("invalid record length")
 		}
 
