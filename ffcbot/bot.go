@@ -552,8 +552,8 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		return
 	}
 	if len(targets) == 0 {
+		// Nothing linked, nothing changed: no role change and no mod-log line.
 		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, u.ID)
-		b.dropLinkedRole(ctx, u.ID) // as before: nothing linked, so no linked role
 		b.editReply(i, fmt.Sprintf("%s has no linked profile.", mention(u.ID)))
 		return
 	}

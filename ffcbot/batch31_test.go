@@ -194,3 +194,30 @@ func TestBatch31SettingsUnlink(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// Nothing linked: no unlink call, no linked-role removal and no mod-log line (fc907d4 did both).
+func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
+	api := &b31API{profiles: `{"profiles":[]}`}
+	b, fd := b31Bot(t, api)
+	kv := &memKV{m: map[string]string{metaLinkedRole + testMain: "r1"}}
+	b.ux.meta = kv
+	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
+	calls := fd.take()
+	if r := b31Reply(t, calls); r != "<@"+b31Owner+"> has no linked profile." || len(api.got()) != 0 {
+		t.Fatal(r)
+	}
+	for _, c := range calls {
+		if strings.Contains(c.Path, "/roles/") || strings.Contains(c.Path, "/channels/") {
+			t.Fatal("changed something:", sentText(calls))
+		}
+	}
+	// With a profile, the last one going takes the linked role (as before).
+	api = &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	b, fd = b31Bot(t, api)
+	b.ux.meta = kv
+	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
+	if out := sentText(fd.take()); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/"+b31Owner+"/roles/r1") ||
+		!strings.Contains(out, "unlinked 1 profile(s)") {
+		t.Fatal(out)
+	}
+}
