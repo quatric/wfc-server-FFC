@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -230,5 +233,77 @@ func TestBatch31DisplayNameEmptyID(t *testing.T) {
 	}
 	if c := fd.take(); len(c) != 0 {
 		t.Fatal(sentText(c))
+	}
+}
+
+// b31Log captures the standard logger's output for the rest of the test.
+type b31Log struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *b31Log) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *b31Log) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+func captureLog(t *testing.T) *b31Log {
+	t.Helper()
+	l := &b31Log{}
+	prev := log.Writer()
+	log.SetOutput(l)
+	t.Cleanup(func() { log.SetOutput(prev) })
+	return l
+}
+
+// Errors that were dropped without a trace are logged: modded results (auto result and the form's prefill), the
+// ✅ link post, /settings unlink.
+func TestBatch31DroppedErrorsLogged(t *testing.T) {
+	lg := captureLog(t)
+	b, fd, fs := restoreTestBot(t)
+	fs.answers["/api/ffc/bot/results"] = answer(500, `{"error":"database_error"}`)
+	m := &Match{ID: 77, A: "1", B: "2", APID: 11, BPID: 12, StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now()}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	b.applyModded(context.Background(), m)
+	if s := b.moddedSuggestion(m); s != "" {
+		t.Fatal(s)
+	}
+	if out := lg.String(); !strings.Contains(out, "modded results of match 77: server API 500 database_error") ||
+		!strings.Contains(out, "modded score suggestion for match 77: server API 500 database_error") {
+		t.Fatal(out)
+	}
+	// The link post: the profiles lookup fails, or the profile isn't theirs any more.
+	cfg := *b.cfg()
+	cfg.Guilds = append([]GuildConfig(nil), cfg.Guilds...)
+	cfg.Guilds[0].LinksChannel = "links"
+	b.cfgp.Store(&cfg)
+	fs.answers["/api/ffc/bot/profiles"] = answer(500, `{"error":"database_error"}`)
+	b.announceLink(context.Background(), LinkRequest{RequestID: 5, DiscordID: "1", GuildID: testMain, ProfileID: 11})
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
+	b.announceLink(context.Background(), LinkRequest{RequestID: 6, DiscordID: "1", GuildID: testMain, ProfileID: 11})
+	if out := lg.String(); !strings.Contains(out, "link announce of 1 (request 5): profiles: server API 500 database_error; not posted") ||
+		!strings.Contains(out, "link announce of 1 (request 6): profile 11 isn't linked to them any more; not posted") {
+		t.Fatal(out)
+	}
+	if c := fd.take(); len(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+	// /settings unlink: the user is told, and the log has the error.
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	b, fd = b31Bot(t, api)
+	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
+	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
+		t.Fatal(r)
+	}
+	if out := lg.String(); !strings.Contains(out, "unlink "+b31Owner+": profile 1000000004: ok=false err=server API 500 database_error") {
+		t.Fatal(out)
 	}
 }

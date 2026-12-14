@@ -896,7 +896,12 @@ func (b *Bot) applyModded(ctx context.Context, m *Match) {
 		return
 	}
 	rs, err := b.api.Results(ctx, m.APID, m.BPID, m.StartedAt.Add(-time.Minute), m.EndedAt.Add(3*time.Minute))
-	if err != nil || len(rs) == 0 {
+	if err != nil {
+		// batch 31: logged; the session stays open for the players' own report
+		log.Printf("modded results of match %d: %v", m.ID, err)
+		return
+	}
+	if len(rs) == 0 {
 		return
 	}
 	sc, ok := ModdedScore(rs, m.APID, m.BPID)
@@ -925,6 +930,7 @@ func (b *Bot) moddedSuggestion(m *Match) string {
 	defer cancel()
 	rs, err := b.api.Results(ctx, m.APID, m.BPID, m.StartedAt.Add(-time.Minute), m.EndedAt.Add(3*time.Minute))
 	if err != nil {
+		log.Printf("modded score suggestion for match %d: %v", m.ID, err) // batch 31; the form opens empty
 		return ""
 	}
 	if sc, ok := ModdedScore(rs, m.APID, m.BPID); ok {
@@ -1613,18 +1619,24 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 	}
 	ps, err := b.api.Profiles(ctx, r.DiscordID)
 	if err != nil {
+		log.Printf("link announce of %s (request %d): profiles: %v; not posted", r.DiscordID, r.RequestID, err) // batch 31
 		return
 	}
+	found := false
 	for _, p := range ps {
 		if p.ProfileID != r.ProfileID {
 			continue
 		}
+		found = true
 		text := fmt.Sprintf("✅ %s linked in-game name **%s**", mention(r.DiscordID), escapeName(p.Name))
 		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
 		}); err != nil {
 			log.Printf("link announce: %v", err)
 		}
+	}
+	if !found {
+		log.Printf("link announce of %s (request %d): profile %d isn't linked to them any more; not posted", r.DiscordID, r.RequestID, r.ProfileID)
 	}
 }
 
