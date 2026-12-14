@@ -510,3 +510,64 @@ func TestBatch31RestoreReviewsStaleOnError(t *testing.T) {
 		t.Fatal(rs, err)
 	}
 }
+
+// Double elimination, the E2E report "after forfeiting a player, the losers bracket still shows #4 carol vs ?": the
+// "?" is the loser of a winners set not played yet, and the walkover is applied when the dropped player's slot
+// becomes known (ResolveDoubleElim runs on every advance with the dropped set).
+func TestBatch31DoubleElimWalkoverWhenOpponentArrives(t *testing.T) {
+	find := func(ms []*TMatch, br string, round int, who string) *TMatch {
+		for _, m := range ms {
+			if m.Bracket == br && m.Round == round && (who == "" || m.A == who || m.B == who) {
+				return m
+			}
+		}
+		t.Fatalf("no %s%d match with %q", br, round, who)
+		return nil
+	}
+	play := func(m *TMatch, w string) {
+		l := m.A
+		if w == m.A {
+			l = m.B
+		}
+		m.State, m.Winner, m.Loser, m.DecidedBy = TMDone, w, l, "play"
+	}
+	seeds := []string{"alice", "bob", "carol", "dave"}
+	ms := NewDoubleElim(4, true)
+	dropped := map[string]bool{}
+	ResolveDoubleElim(ms, seeds, dropped)
+	play(find(ms, BracketWinners, 1, "bob"), "bob")
+	dropped["bob"] = true // the mod forfeits bob, who is waiting for the winners final
+	ResolveDoubleElim(ms, seeds, dropped)
+	l1 := find(ms, BracketLosers, 1, "carol")
+	other := find(ms, BracketWinners, 1, "alice")
+	if l1.State != TMWaiting || (l1.A != "" && l1.B != "") || other.State == TMDone {
+		t.Fatalf("carol should wait for the loser of alice vs dave: %+v / %+v", l1, other)
+	}
+	// alice beats dave: the winners final goes to alice by walkover, the losers round 1 opens (nobody dropped),
+	// and bob's losers slot is a walkover as soon as its other player is known.
+	play(other, "alice")
+	ResolveDoubleElim(ms, seeds, dropped)
+	if wf := find(ms, BracketWinners, 2, ""); wf.State != TMDone || wf.Winner != "alice" || !wf.Forfeit {
+		t.Fatalf("%+v", wf)
+	}
+	if l1.State != TMPlayable || !((l1.A == "dave" && l1.B == "carol") || (l1.A == "carol" && l1.B == "dave")) {
+		t.Fatalf("%+v", l1)
+	}
+	play(l1, "carol")
+	ResolveDoubleElim(ms, seeds, dropped)
+	if l2 := find(ms, BracketLosers, 2, ""); l2.State != TMDone || l2.Winner != "carol" || l2.Loser != "bob" || !l2.Forfeit {
+		t.Fatalf("%+v", l2)
+	}
+	if gf := find(ms, BracketFinal, 1, ""); gf.State != TMPlayable || gf.A != "alice" || gf.B != "carol" {
+		t.Fatalf("%+v", gf)
+	}
+	// A player forfeited before their first set: the set and the losers slot are walkovers at once.
+	ms = NewDoubleElim(4, true)
+	dropped = map[string]bool{"dave": true}
+	ResolveDoubleElim(ms, seeds, dropped)
+	play(find(ms, BracketWinners, 1, "bob"), "bob")
+	ResolveDoubleElim(ms, seeds, dropped)
+	if l := find(ms, BracketLosers, 1, "carol"); l.State != TMDone || l.Winner != "carol" || l.Loser != "dave" || !l.Forfeit {
+		t.Fatalf("%+v", l)
+	}
+}
