@@ -997,9 +997,16 @@ func (b *Bot) replayAndRender(ctx context.Context) {
 
 const transferPrefix = "xfer:"
 
+// TransferHeadModText: why a mod who isn't a head mod can't move an account (red team 2026-12-14).
+const TransferHeadModText = "Only a head mod can move a player's account to another Discord account."
+
 func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	if !b.isHeadMod(g, i.Member) { // red team 2026-12-14: a move hands one account's games and history to another
+		b.replyEphemeral(i, TransferHeadModText)
 		return
 	}
 	oldU, newU := optUser(b.s, opts, "old"), optUser(b.s, opts, "new")
@@ -1054,6 +1061,10 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	}
 	if mod != i.Member.User.ID {
 		b.replyEphemeral(i, "That button isn't yours.")
+		return
+	}
+	if !b.isHeadMod(g, i.Member) {
+		b.replyEphemeral(i, TransferHeadModText)
 		return
 	}
 	b.ackUpdate(i)

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -378,6 +379,9 @@ func escapeName(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\r' {
 			return ' '
+		}
+		if unicode.Is(unicode.Cf, r) { // red team 2026-12-14: bidi overrides / zero-width chars reorder or hide text
+			return -1
 		}
 		return r
 	}, s)
