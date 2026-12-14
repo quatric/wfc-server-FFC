@@ -295,7 +295,11 @@ func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profi
 	}
 	if fin, err := b.store.FinalOf(ctx, target); err == nil {
 		x := Extras(fin, target)
-		if t := ExtrasText(x, b.displayName(guildID, x.Rival)); t != "" {
+		rival := ""
+		if x.Rival != "" { // batch 31: no name lookup without a rival
+			rival = b.displayName(guildID, x.Rival)
+		}
+		if t := ExtrasText(x, rival); t != "" {
 			sb.WriteString("• " + strings.ReplaceAll(t, "\n", "\n• ") + "\n")
 		}
 	}

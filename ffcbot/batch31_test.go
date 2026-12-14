@@ -221,3 +221,14 @@ func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// displayName of "" asks Discord nothing.
+func TestBatch31DisplayNameEmptyID(t *testing.T) {
+	b, fd, _ := restoreTestBot(t)
+	if n := b.displayName(testMain, ""); n != "" {
+		t.Fatal(n)
+	}
+	if c := fd.take(); len(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+}

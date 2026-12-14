@@ -599,6 +599,9 @@ func (b *Bot) displayName(guildID, userID string) string {
 	if IsTombstone(userID) {
 		return "(deleted player)"
 	}
+	if userID == "" { // batch 31: no lookup ("GET /guilds/{g}/members/" with no id is List Members on Discord)
+		return ""
+	}
 	key := guildID + ":" + userID
 	b.namesMu.Lock()
 	if e, ok := b.names[key]; ok && b.now().Sub(e.at) < nameTTL {
