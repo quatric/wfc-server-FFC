@@ -501,6 +501,7 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
+		log.Printf("unlink %s: profiles: %v", user, err)
 		b.editReply(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
@@ -510,6 +511,7 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 		return
 	}
 	if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
+		log.Printf("unlink %s: profile %d: ok=%v err=%v", user, p.ProfileID, ok, err)
 		b.editReply(i, "Couldn't unlink that game. Try again in a minute.")
 		return
 	}
@@ -535,6 +537,7 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, u.ID)
 	if err != nil {
+		log.Printf("mod unlink-player %s: profiles: %v", u.ID, err)
 		b.editReply(i, "The game server didn't answer.")
 		return
 	}
@@ -548,21 +551,47 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.editReply(i, msg)
 		return
 	}
-	n := 0
+	if len(targets) == 0 {
+		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, u.ID)
+		b.dropLinkedRole(ctx, u.ID) // as before: nothing linked, so no linked role
+		b.editReply(i, fmt.Sprintf("%s has no linked profile.", mention(u.ID)))
+		return
+	}
+	// Batch 31: every failed unlink is logged and named in the reply (it was dropped, so a failure read as
+	// "Unlinked 0 profile(s)").
 	var gone []uint32
+	var failed []string
 	for _, p := range targets {
-		if ok, err := b.api.Unlink(ctx, i.Member.User.ID, p.ProfileID, true); err == nil && ok {
-			n++
+		ok, err := b.api.Unlink(ctx, i.Member.User.ID, p.ProfileID, true)
+		if err == nil && ok {
 			gone = append(gone, p.ProfileID)
+			continue
 		}
+		if err == nil {
+			err = errors.New("not unlinked (no such link any more)")
+		}
+		log.Printf("mod %s unlink-player %s: profile %d: %v", i.Member.User.ID, u.ID, p.ProfileID, err)
+		failed = append(failed, fmt.Sprintf("**%s** (%s)", escapeName(p.Name), fmtFC(p.FriendCode)))
 	}
-	if n == len(ps) {
-		b.dropLinkedRole(ctx, u.ID) // batch 17a: nothing linked any more
+	n := len(gone)
+	all := n == len(ps) // nothing linked any more
+	if all {
+		b.dropLinkedRole(ctx, u.ID) // batch 17a
 	}
-	b.lfbUnlinked(ctx, u.ID, gone, n == len(ps)) // batch 17: integration17.go
-	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
-	b.modLogAll(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s (in %s).", mention(i.Member.User.ID), n, mention(u.ID), b.serverLabel(g.GuildID)))
-	b.editReply(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))
+	if n > 0 {
+		b.lfbUnlinked(ctx, u.ID, gone, all) // batch 17: integration17.go
+	}
+	log.Printf("mod %s unlinked %d profile(s) of %s, %d failed", i.Member.User.ID, n, u.ID, len(failed))
+	line := fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s (in %s).", mention(i.Member.User.ID), n, mention(u.ID), b.serverLabel(g.GuildID))
+	if len(failed) > 0 {
+		line += fmt.Sprintf(" %d failed.", len(failed))
+	}
+	b.modLogAll(ctx, line)
+	text := fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID))
+	if len(failed) > 0 {
+		text += "\nCouldn't unlink: " + strings.Join(failed, ", ") + ". Try again in a minute."
+	}
+	b.editReply(i, text)
 }
 
 // displayName: server nickname, else global display name, else username. Cached for nameTTL.

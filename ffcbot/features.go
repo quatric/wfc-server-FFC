@@ -833,6 +833,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	}
 	for _, p := range ps {
 		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, true); err != nil || !ok {
+			log.Printf("forget-me %s: unlink %d: ok=%v err=%v", user, p.ProfileID, ok, err)
 			b.followup(i, "Couldn't unlink all your games. Nothing else was deleted; try again in a minute.")
 			return
 		}
@@ -1009,6 +1010,7 @@ func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	defer cancel()
 	clean, err := b.transferClean(ctx, newU.ID)
 	if err != nil {
+		log.Printf("transfer check %s: %v", newU.ID, err)
 		b.editReply(i, "The game server didn't answer, nothing was moved.")
 		return
 	}
@@ -1057,11 +1059,13 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	defer cancel()
 	clean, err := b.transferClean(ctx, newID)
 	if err != nil {
+		log.Printf("transfer check %s: %v", newID, err)
 		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
 		return
 	}
 	moved, err := b.api.Transfer(ctx, oldID, newID)
 	if err != nil {
+		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
 		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
 		return
 	}
