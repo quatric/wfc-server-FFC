@@ -20,7 +20,13 @@ type ServerAPI struct {
 }
 
 func NewServerAPI(base, key string) *ServerAPI {
-	return &ServerAPI{Base: base, Key: key, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	// A new connection per request (batch 33): the game server's port 80 listener (wwfc nas/listener.go) closes a
+	// connection after each answer without saying so. A request sent right after on the kept-alive connection was
+	// reset; Go retries that for GET but not POST, so unlink, transfer, link and restore actions failed now and then
+	// ("Couldn't unlink ... Try again in a minute"). Loopback, so a new connection costs nothing.
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DisableKeepAlives = true
+	return &ServerAPI{Base: base, Key: key, HTTP: &http.Client{Timeout: 10 * time.Second, Transport: tr}}
 }
 
 // APIError is a non-2xx answer; Code is the server's {"error": ...} string.
