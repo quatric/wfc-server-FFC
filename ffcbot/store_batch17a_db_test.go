@@ -178,7 +178,7 @@ func TestCapWarningsPostgres(t *testing.T) {
 	m := b17Match(t, s, 90, "111", "222", now)
 	_ = s.AddPost(ctx, Post{MatchID: 90, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p90"})
 	b.render(ctx, m)
-	if out := sentText(fd.take()); !strings.Contains(out, "Won't count for rating") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Note: **won't count for rating**") {
 		t.Fatal(out)
 	}
 	if b.dayIsToday(now) {
@@ -191,7 +191,7 @@ func TestCapWarningsPostgres(t *testing.T) {
 	o := b17Match(t, s, 91, "111", "333", now)
 	_ = s.AddPost(ctx, Post{MatchID: 91, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p91"})
 	b.render(ctx, o)
-	if out := sentText(fd.take()); strings.Contains(out, "Won't count") {
+	if out := sentText(fd.take()); strings.Contains(out, "won't count") {
 		t.Fatal(out)
 	}
 }

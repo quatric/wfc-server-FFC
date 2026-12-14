@@ -88,7 +88,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 		TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
 	desc := fmt.Sprintf("%s · Bo%d · %s", FormatLabel(t.Format), t.BestOf, state)
 	if t.Champion != "" {
-		desc += "\n🏆 Champion: **" + bracketName(names, t.Champion) + "**"
+		desc += "\n" + iconPrefix("ui_trophy") + "Champion: **" + bracketName(names, t.Champion) + "**"
 	}
 	if len(signedUp) > 0 {
 		var who []string
@@ -153,7 +153,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 	if stand != nil {
 		fields = append(fields, stand)
 	}
-	e := &discordgo.MessageEmbed{Title: truncRunes("🏟️ "+t.Name, 250), Description: desc, Fields: fields}
+	e := &discordgo.MessageEmbed{Title: truncRunes(t.Name, 250), Description: desc, Fields: fields}
 	if cut > 0 {
 		e.Footer = &discordgo.MessageEmbedFooter{Text: fmt.Sprintf("%d earlier round(s) not shown", cut)}
 	}

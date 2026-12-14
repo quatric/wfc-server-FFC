@@ -181,7 +181,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		case !ok:
 			b.replyEphemeral(i, "**"+escapeName(name)+"** isn't on the tier list.")
 		default:
-			b.modLogAll(ctx, fmt.Sprintf("🏷️ %s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
+			b.modLogAll(ctx, fmt.Sprintf("%s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
 				escapeName(v.Tier), b.serverLabel(g.GuildID)))
 			b.replyEphemeral(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.")
 		}
@@ -204,7 +204,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 	if created {
 		verb = "added"
 	}
-	line := fmt.Sprintf("🏷️ %s %s **%s** to tier **%s** on the tier list (in %s).", mention(mod), verb, escapeName(name), escapeName(tier),
+	line := fmt.Sprintf("%s %s **%s** to tier **%s** on the tier list (in %s).", mention(mod), verb, escapeName(name), escapeName(tier),
 		b.serverLabel(g.GuildID))
 	if !known {
 		line += " (" + tierNotInGame + ")"

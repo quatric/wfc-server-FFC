@@ -88,12 +88,12 @@ func StatusEmbed(st ServerStatus, err error) *discordgo.MessageEmbed {
 		Footer: &discordgo.MessageEmbedFooter{Text: "Checked every minute"}}
 	if err != nil {
 		e.Color = 0xb3261e
-		e.Description = "❌ The game server isn't answering right now."
+		e.Description = iconPrefix("ui_cross") + "The game server isn't answering right now."
 		return e
 	}
-	health := "✅ OK"
+	health := iconText("ui_check", "OK")
 	if !st.DB {
-		health, e.Color = "⚠️ database not answering", 0xc77700
+		health, e.Color = iconText("ui_warn", "database not answering"), 0xc77700
 	}
 	if !st.Partial {
 		health += " · up " + fmtUptime(st.UptimeS)

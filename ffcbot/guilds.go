@@ -135,7 +135,7 @@ func (b *Bot) isMember(guildID, userID string) bool {
 func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 	if g.SystemChannelID != "" {
 		_, _ = b.s.ChannelMessageSendComplex(g.SystemChannelID, &discordgo.MessageSend{
-			Content:         "👋 FFC BOT only runs in servers the FFC server owner has approved, so it's leaving this one. Ask the FFC team if you'd like it here.",
+			Content:         "FFC BOT only runs in servers the FFC server owner has approved, so it's leaving this one. Ask the FFC team if you'd like it here.",
 			AllowedMentions: noMentions(),
 		})
 	}
@@ -222,7 +222,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
-	b.modLog(ctx, g.GuildID, "⚙️ "+mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /mod setup.")
+	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /mod setup.")
 	b.editReply(i, text)
 }
 
@@ -285,10 +285,10 @@ func SetupText(g GuildConfig) string {
 func SetupWarnings(g GuildConfig) string {
 	var out []string
 	if g.ModQueueChannel == "" {
-		out = append(out, "⚠️ No mod queue channel: disputes of players at home here go to other servers. Set `modqueue_channel`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod queue channel: disputes of players at home here go to other servers. Set `modqueue_channel`.")
 	}
 	if g.LogChannel == "" {
-		out = append(out, "⚠️ No mod log channel: mod actions and bot alerts only go to the bot's journal. Set `log_channel`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel: mod actions and bot alerts only go to the bot's journal. Set `log_channel`.")
 	}
 	if len(out) == 0 {
 		return ""
@@ -321,7 +321,7 @@ func (b *Bot) reloadConfig() {
 	if err != nil {
 		log.Printf("config reload refused: %v", err)
 		ctx, cancel := b.ctx()
-		b.modLogAll(ctx, "⚠️ Config reload refused (the running config stays): "+truncRunes(err.Error(), 300))
+		b.modLogAll(ctx, iconPrefix("ui_warn")+"Config reload refused (the running config stays): "+truncRunes(err.Error(), 300))
 		cancel()
 		return
 	}
@@ -350,5 +350,5 @@ func (b *Bot) reloadConfig() {
 		}
 	}
 	log.Printf("config reloaded: %d server(s)", len(merged.Guilds))
-	b.modLogAll(ctx, fmt.Sprintf("🔄 Config reloaded: %d server(s).", len(merged.Guilds)))
+	b.modLogAll(ctx, fmt.Sprintf("Config reloaded: %d server(s).", len(merged.Guilds)))
 }

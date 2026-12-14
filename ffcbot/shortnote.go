@@ -14,17 +14,17 @@ import (
 // stored at all, so they can't be counted.
 
 // ShortNote: the one-line pointer (batch 20: the rule itself lives in /help Battles and reports).
-var ShortNote = "ℹ️ Missing a battle? See " + HelpRef(HelpBattles) + "."
+var ShortNote = "Missing a battle? See " + HelpRef(HelpBattles) + "."
 
 // shortWindow: how far back /profile counts short matches.
 const shortWindow = 30 * 24 * time.Hour
 
-// ShortCountText: "⏱️ 2 short matches (under 2 minutes) not posted in the last 30 days." ("" for none).
+// ShortCountText: "2 short matches (under 2 minutes) not posted in the last 30 days." ("" for none).
 func ShortCountText(n int) string {
 	if n <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("⏱️ %s (under 2 minutes) not posted in the last 30 days.", plural(n, "short match", "short matches"))
+	return iconPrefix("ui_timer") + fmt.Sprintf("%s (under 2 minutes) not posted in the last 30 days.", plural(n, "short match", "short matches"))
 }
 
 // shortLines: the /profile lines for player id (batch 20: the count only; the pointer is the card's footer).

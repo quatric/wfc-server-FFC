@@ -130,18 +130,18 @@ func OwnerCheckLine(o OwnerCheck) string {
 		if o.FriendAt != nil {
 			at = " " + ts(*o.FriendAt, "f")
 		}
-		return fmt.Sprintf("✅ check for %s: this console added the check code%s (strong: only this profile's console, after seeing the code)", who, at)
+		return iconPrefix("ui_check") + fmt.Sprintf("check for %s: this console added the check code%s (strong: only this profile's console, after seeing the code)", who, at)
 	case "connected":
 		old := ""
 		if o.PresentedOld {
 			old = "; its save asked for the typed friend code's profile"
 		}
-		return fmt.Sprintf("📶 check for %s: this console connected during the check, %d time(s)%s (weaker: any connect of this console counts, "+
+		return iconPrefix("ui_online") + fmt.Sprintf("check for %s: this console connected during the check, %d time(s)%s (weaker: any connect of this console counts, "+
 			"whoever is behind it)", who, o.LoginCount, old)
 	case "pending":
-		return fmt.Sprintf("⏳ check for %s open until %s, nothing seen yet", who, ts(o.ExpiresAt, "t"))
+		return iconPrefix("ui_timer") + fmt.Sprintf("check for %s open until %s, nothing seen yet", who, ts(o.ExpiresAt, "t"))
 	}
-	return fmt.Sprintf("⌛ check for %s expired: nothing seen", who)
+	return iconPrefix("ui_timer") + fmt.Sprintf("check for %s expired: nothing seen", who)
 }
 
 // checksFor: the checks of one candidate of review ref ("R-12"), newest first.
@@ -170,14 +170,14 @@ func RestoreCheckPublicText(ref int64, player string, st OwnerCheckStart) string
 func RestoreCheckStatusText(ref int64, player string, st OwnerCheckStart, o OwnerCheck) string {
 	switch o.State {
 	case "verified":
-		return fmt.Sprintf("✅ %s: the code for restore %s was added in the game. A mod takes it from here.", mention(player), refText(ref))
+		return iconPrefix("ui_check") + fmt.Sprintf("%s: the code for restore %s was added in the game. A mod takes it from here.", mention(player), refText(ref))
 	case "connected":
-		return RestoreCheckPublicText(ref, player, st) + "\n📶 Your console connected. If you can, add the code too and go online again " +
+		return RestoreCheckPublicText(ref, player, st) + "\n" + iconPrefix("ui_online") + "Your console connected. If you can, add the code too and go online again " +
 			"(a stronger check). A mod takes it from here."
 	case "pending":
 		return RestoreCheckPublicText(ref, player, st)
 	}
-	return fmt.Sprintf("⌛ %s: the check for restore %s ended without seeing your console. Ask the mod for a new one.", mention(player), refText(ref))
+	return iconPrefix("ui_timer") + fmt.Sprintf("%s: the check for restore %s ended without seeing your console. Ask the mod for a new one.", mention(player), refText(ref))
 }
 
 // restoreCheck: /restore check (the mod gate is the caller's).
@@ -215,7 +215,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		return
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
-	b.modLogAll(ctx, fmt.Sprintf("🔎 %s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
+	b.modLogAll(ctx, fmt.Sprintf("%s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
 	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/mod restore list` shows the result.\n"+
 		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID

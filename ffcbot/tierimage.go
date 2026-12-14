@@ -166,7 +166,7 @@ func (b *Bot) cmdTierImage(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 		case !ok:
 			b.replyEphemeral(i, "There is no tier-list image.")
 		default:
-			b.modLogAll(ctx, fmt.Sprintf("🖼️ %s removed the tier-list image (in %s).", mention(mod), b.serverLabel(g.GuildID)))
+			b.modLogAll(ctx, fmt.Sprintf("%s removed the tier-list image (in %s).", mention(mod), b.serverLabel(g.GuildID)))
 			b.replyEphemeral(i, "Removed the tier-list image. `/tierlist` has no picture until a mod sets one.")
 		}
 		return
@@ -192,7 +192,7 @@ func (b *Bot) cmdTierImage(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 		return
 	}
 	kind := strings.ToUpper(tierImageTypes[ct])
-	b.modLogAll(ctx, fmt.Sprintf("🖼️ %s set the tier-list image (%s, %s) (in %s). `/tierlist` shows it.", mention(mod), kind, sizeText(len(data)),
+	b.modLogAll(ctx, fmt.Sprintf("%s set the tier-list image (%s, %s) (in %s). `/tierlist` shows it.", mention(mod), kind, sizeText(len(data)),
 		b.serverLabel(g.GuildID)))
 	b.editReply(i, fmt.Sprintf("Saved the tier-list image (%s, %s). `/tierlist` shows it; `/mod tier-image remove:True` takes it off.",
 		kind, sizeText(len(data))))

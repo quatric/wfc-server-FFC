@@ -89,7 +89,7 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 	if prev != nil {
 		for id := range banned {
 			if !prev[id] {
-				b.modLogAll(ctx, fmt.Sprintf("🔨 %s has a banned game profile: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
+				b.modLogAll(ctx, fmt.Sprintf("%s has a banned game profile: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
 			}
 		}
 	}
@@ -235,7 +235,7 @@ func (b *Bot) healthFail(ctx context.Context, what string, err error) {
 	since := h.failingSince
 	h.mu.Unlock()
 	if alert {
-		b.modLogAll(ctx, fmt.Sprintf("⚠️ The %s has been failing since %s: battle reports are delayed. (%s)", what, ts(since, "t"), truncRunes(err.Error(), 200)))
+		b.modLogAll(ctx, iconPrefix("ui_warn")+fmt.Sprintf("Note: the %s has been failing since %s: battle reports are delayed. (%s)", what, ts(since, "t"), truncRunes(err.Error(), 200)))
 	}
 }
 
@@ -248,7 +248,7 @@ func (b *Bot) healthOK(ctx context.Context) {
 	h.failingSince, h.alerted, h.what = time.Time{}, false, ""
 	h.mu.Unlock()
 	if recovered {
-		b.modLogAll(ctx, "✅ The "+what+" is answering again; battle reports are back to normal.")
+		b.modLogAll(ctx, iconPrefix("ui_check")+"The "+what+" is answering again; battle reports are back to normal.")
 	}
 }
 
@@ -285,7 +285,7 @@ func (b *Bot) startupMessage() {
 	if _, err := b.store.Meta(ctx, "battle_cursor"); err != nil {
 		db = "NOT answering"
 	}
-	line := fmt.Sprintf("🤖 FFC BOT started %s · game API %s · database %s · %d server(s)", Version(), api, db, len(b.guildList()))
+	line := fmt.Sprintf("FFC BOT started %s · game API %s · database %s · %d server(s)", Version(), api, db, len(b.guildList()))
 	noQueue, noLog := 0, 0
 	for _, g := range b.guildList() {
 		if g.ModQueueChannel == "" {
@@ -377,7 +377,7 @@ func HelpIndex(mods bool) string {
 		"1. `/link` your game (once)",
 		"2. Battle a linked friend online",
 		"3. Select **Report score**: who won?",
-		"4. The other player selects ✅ **Agree**",
+		"4. The other player selects " + iconText("ui_check", "**Agree**"),
 	}
 	if mods {
 		lines = append(lines, "Mods: pick **For mods** below.")
@@ -403,7 +403,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• One **match** = every battle until one of you disconnects.",
 			"• Then a post appears in the battle channel. It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
 			"1. Select **Report score** and pick who won.",
-			"2. The other player selects ✅ **Agree**. Done!",
+			"2. The other player selects " + iconText("ui_check", "**Agree**") + ". Done!",
 			"• Your `/profile` lists matches waiting for your score.",
 			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
 	case HelpDeadlines:
@@ -418,20 +418,20 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Each match changes it once: more battle wins = you won. Same wins = a draw.",
 			fmt.Sprintf("• Daily limit: only your first **%d** matches vs the same player and **%d** in total change it. The day starts at 6 AM Eastern.", PairDailyRated, PlayerDailyRated),
 			"• Matches over the limit still count in your battle record. Your own `/profile` shows how many rated matches are left today.",
-			fmt.Sprintf("• 🆕 Your first **%d** rated matches move your rating faster.", ProvisionalN),
+			fmt.Sprintf("• Your first **%d** rated matches move your rating faster.", ProvisionalN),
 			fmt.Sprintf("• `/leaderboard`: after **%d** rated matches, with one in the last 30 days.", LeaderboardMinN)}, "\n")
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
 			fmt.Sprintf("• Earn XP: **36 XP** per hour you play (up to 4 h a day) and **%d XP** per rated match, win or lose.", XPMatch),
 			"• Your XP sets your **Level** (1–10) and its role.",
 			"• A season lasts 3 months. Then levels start again at 1; your rating stays.",
-			"• 🏅 Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
+			"• Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
 			"• Select **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes, until **Stop looking** or your next battle.",
 			"• Then pick a tier (or **Other…** to type one). Select **I want to battle** again to change it.",
-			"• 🔔 **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• After a match, select **🔁 Rematch?** on its post.",
+			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
+			"• After a match, select **Rematch?** on its post.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
@@ -854,7 +854,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
-	b.modLogAll(ctx, "🗑️ A player used /settings forget_me: profiles unlinked and bot data deleted.")
+	b.modLogAll(ctx, "A player used /settings forget_me: profiles unlinked and bot data deleted.")
 	b.editComponentMessage(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.", nil)
 	go b.rerenderMember(tomb)
 }
@@ -873,7 +873,7 @@ func (b *Bot) pace() {
 // rerenderMember edits every post that showed a member who is now the stand-in id (forget-me, batch 16 owner fix):
 // battle and mod-queue posts of their sessions, and the bracket, pairing and check-in posts of their tournaments,
 // so old posts no longer show their mention or name. One edit per editPace; each session under b.mu like any
-// other render. Posts the bot doesn't keep ids of (the ✅ link post, the champion announcement, the mod log) can't
+// other render. Posts the bot doesn't keep ids of (the link post, the champion announcement, the mod log) can't
 // be edited; mods delete those by hand when asked.
 func (b *Bot) rerenderMember(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
@@ -1018,7 +1018,7 @@ func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	}
 	undo := "It can be undone with the same command the other way round (" + mention(newU.ID) + " has no profile or match yet)."
 	if !clean {
-		undo = "⚠️ " + mention(newU.ID) + " already has profiles or matches: after this they are mixed, and an undo would move those too " +
+		undo = iconPrefix("ui_warn") + "Note: " + mention(newU.ID) + " already has profiles or matches: after this they are mixed, and an undo would move those too " +
 			"(ask an admin to sort it out by hand)."
 	}
 	b.editReplyComps(i, fmt.Sprintf("**Move everything of %s to %s?** Their linked profiles, matches, tournament entries, settings "+
@@ -1079,7 +1079,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	b.mu.Unlock()
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
-		b.modLogAll(ctx, fmt.Sprintf("🔁 %s moved %s's profile links (%d) to %s, but moving the bot history FAILED: check the logs.",
+		b.modLogAll(ctx, fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED: check the logs.",
 			mention(mod), mention(oldID), moved, mention(newID)))
 		b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
 		return
@@ -1098,7 +1098,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	if !clean {
 		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask an admin.", mention(newID))
 	}
-	b.modLogAll(ctx, fmt.Sprintf("🔁 %s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved, mention(newID),
+	b.modLogAll(ctx, fmt.Sprintf("%s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved, mention(newID),
 		b.serverLabel(g.GuildID), undo))
 	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated. %s",
 		moved, mention(oldID), mention(newID), undo))
@@ -1163,7 +1163,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)}}}); err != nil {
 		log.Printf("export: %v", err)
 	}
-	b.modLogAll(ctx, fmt.Sprintf("📤 %s exported the ratings and matches (in %s).", mention(i.Member.User.ID), b.serverLabel(g.GuildID)))
+	b.modLogAll(ctx, fmt.Sprintf("%s exported the ratings and matches (in %s).", mention(i.Member.User.ID), b.serverLabel(g.GuildID)))
 }
 
 // ---------------------------------------------------------------- /match create, /match set-score
@@ -1266,7 +1266,7 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	b.afterChange(ctx, m, prev)
 	b.mu.Unlock()
 	b.postMatch(ctx, m)
-	b.modLogAll(ctx, fmt.Sprintf("🛠️ %s entered match `#%d`: %s %d–%d %s (%s) in %s.", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
+	b.modLogAll(ctx, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s) in %s.", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
 		plural(dr, "draw", "draws"), b.serverLabel(g.GuildID)))
 	b.editReply(i, fmt.Sprintf("Entered match `#%d`: %s %d–%d %s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID)))
 }
@@ -1327,6 +1327,6 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 	b.afterChangeForce(ctx, m, prev, true)
 	b.mu.Unlock()
 	what := claimText(m, claim)
-	b.modLogAll(ctx, fmt.Sprintf("🛠️ %s set match `#%d` (%s vs %s) to %s in %s.", mention(mod), m.ID, mention(m.A), mention(m.B), what, b.serverLabel(guildID)))
+	b.modLogAll(ctx, fmt.Sprintf("%s set match `#%d` (%s vs %s) to %s in %s.", mention(mod), m.ID, mention(m.A), mention(m.B), what, b.serverLabel(guildID)))
 	return fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, what)
 }

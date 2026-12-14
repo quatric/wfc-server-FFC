@@ -102,13 +102,13 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 			Type: discordgo.ChannelTypeGuildPublicThread})
 		if err == nil {
 			b.stickyPosted(ch) // batch 19: a public thread leaves a "started a thread" line in the channel (sticky.go)
-			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("🧵 **%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
+			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("**%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
 				escapeName(t.Name), discordReason(perr), ch))
 		}
 	}
 	if err != nil {
 		b.block(t.ID, "nothread")
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:nothread", t.ID), fmt.Sprintf("🧵 **%s**: couldn't create a thread for the sets (%s), so pairings are posted in <#%s> as before. Give the bot **Create Private Threads** (or Create Public Threads) and **Send Messages in Threads** there.",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:nothread", t.ID), fmt.Sprintf("**%s**: couldn't create a thread for the sets (%s), so pairings are posted in <#%s> as before. Give the bot **Create Private Threads** (or Create Public Threads) and **Send Messages in Threads** there.",
 			escapeName(t.Name), discordReason(err), ch))
 		return b.sendTo(ch, text, comps, users)
 	}
@@ -119,7 +119,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 	}
 	msg, err := b.sendTo(th.ID, text, comps, users)
 	if err != nil {
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:threadpost", t.ID), fmt.Sprintf("🧵 **%s**: couldn't post in a set thread (%s), so pairings are posted in <#%s> as before. Give the bot **Send Messages in Threads** there.",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:threadpost", t.ID), fmt.Sprintf("**%s**: couldn't post in a set thread (%s), so pairings are posted in <#%s> as before. Give the bot **Send Messages in Threads** there.",
 			escapeName(t.Name), discordReason(err), ch))
 		if _, derr := b.s.ChannelDelete(th.ID); derr != nil {
 			log.Printf("thread %s: delete the empty thread: %v", th.ID, derr)
@@ -188,7 +188,7 @@ func (b *Bot) syncThread(ctx context.Context, t *Tournament, m *TMatch) {
 
 // SetDoneLine: the closing line of a set thread (no pings).
 func SetDoneLine(t *Tournament, m *TMatch) string {
-	return fmt.Sprintf("🏁 Match %d is decided (see above). This thread is closed; the bracket is in the tournament channel.", m.Key+1)
+	return iconPrefix("ui_lock") + fmt.Sprintf("Match %d is decided (see above). This thread is closed; the bracket is in the tournament channel.", m.Key+1)
 }
 
 // setChannel: where notes about set m go: its thread while it is open, else the tournament channel.
@@ -263,7 +263,7 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 	hoist, mentionable := false, false
 	r, err := b.s.GuildRoleCreate(t.GuildID, &discordgo.RoleParams{Name: name, Hoist: &hoist, Mentionable: &mentionable})
 	if err != nil {
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:role", t.ID), fmt.Sprintf("🏷️ **%s**: couldn't create the \"%s\" role (%s). Give the bot **Manage Roles** (and keep its role above that one), or set `tournament_role` to \"off\".",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:role", t.ID), fmt.Sprintf("**%s**: couldn't create the \"%s\" role (%s). Give the bot **Manage Roles** (and keep its role above that one), or set `tournament_role` to \"off\".",
 			escapeName(t.Name), escapeName(name), discordReason(err)))
 		return ""
 	}
@@ -318,7 +318,7 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 	}
 	for _, id := range add {
 		if err := b.s.GuildMemberRoleAdd(t.GuildID, id, role); err != nil {
-			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:roleadd", t.ID), fmt.Sprintf("🏷️ **%s**: couldn't give the tournament role (%s). Give the bot **Manage Roles** and keep its role above that one.",
+			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:roleadd", t.ID), fmt.Sprintf("**%s**: couldn't give the tournament role (%s). Give the bot **Manage Roles** and keep its role above that one.",
 				escapeName(t.Name), discordReason(err)))
 			continue
 		}

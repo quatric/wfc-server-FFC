@@ -270,7 +270,7 @@ func captureLog(t *testing.T) *b31Log {
 }
 
 // Errors that were dropped without a trace are logged: modded results (auto result and the form's prefill), the
-// ✅ link post, /settings unlink.
+// link post, /settings unlink.
 func TestBatch31DroppedErrorsLogged(t *testing.T) {
 	lg := captureLog(t)
 	b, fd, fs := restoreTestBot(t)

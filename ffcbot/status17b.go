@@ -13,7 +13,7 @@ import (
 // Status additions (batch 17b, owner):
 //   - The status embed (status.go) gets "Looking to battle: N" (the looking-for-battle board's entries, lfb.go).
 //   - `/setup status_channel_name:#x` (Manage Server, any approved server): a voice or text channel renamed to
-//     "🟢 N online" (Discord shows a text channel as "🟢-n-online"). Discord allows 2 renames of a channel per 10
+//     "N online" (Discord shows a text channel as "n-online"). Discord allows 2 renames of a channel per 10
 //     minutes, so the bot renames at most once per StatusRenameEvery, and only when the number changed; nothing
 //     while the game server doesn't answer (the old name stays).
 // Meta keys: status_name_channel:<guild>, status_name_last:<guild> (the name last set), status_name_at:<guild> (unix
@@ -23,10 +23,10 @@ import (
 const StatusRenameEvery = 10 * time.Minute
 
 // StatusChannelName: the channel name for n players online.
-func StatusChannelName(n int) string { return fmt.Sprintf("🟢 %d online", n) }
+func StatusChannelName(n int) string { return fmt.Sprintf("%d online", n) }
 
 var statusNameOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "status_channel_name",
-	Description:  "A channel renamed to \"🟢 N online\" (at most every 10 minutes)",
+	Description:  "A channel renamed to \"N online\" (at most every 10 minutes)",
 	ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildVoice, discordgo.ChannelTypeGuildText}}
 
 // statusEmbed17b adds "Looking to battle: N" to the status embed (not when the game server isn't answering).
@@ -92,6 +92,6 @@ func (b *Bot) statusNameSetup(g *GuildConfig, ch string) string {
 		return "Online-count channel: couldn't save that. Try again."
 	}
 	_ = b.store.SetMeta(ctx, "status_name_last:"+g.GuildID, "") // name the new channel at the next chance
-	return "Online-count channel: <#" + ch + "> is renamed to \"🟢 N online\" at most every 10 minutes, when the number changes " +
+	return "Online-count channel: <#" + ch + "> is renamed to \"N online\" at most every 10 minutes, when the number changes " +
 		"(I need Manage Channels there)."
 }

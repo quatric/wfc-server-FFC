@@ -216,7 +216,7 @@ func TestLFBBoardPostgres(t *testing.T) {
 	}
 }
 
-// A server with lfb.pings off (batch 21: pings are on by default everywhere): no pings and no 🔔 button; a player with
+// A server with lfb.pings off (batch 21: pings are on by default everywhere): no pings and no Battle pings button; a player with
 // several profiles picks one from a menu.
 func TestLFBOffshootAndPickPostgres(t *testing.T) {
 	b, rd, fs, s := bot17b(t)
@@ -421,7 +421,7 @@ func TestAchievementsPostgres(t *testing.T) {
 	}
 	// /profile shows them.
 	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
-	if out := sentText(rd.take()); !strings.Contains(out, "Badges: 🔗 Linked a friend code · 🎉 First match") {
+	if out := sentText(rd.take()); !strings.Contains(out, "Badges: Linked a friend code · First match") {
 		t.Fatal(out)
 	}
 	// Within the hour nothing runs; after it, a new player's first match is stored to announce. Idempotent.

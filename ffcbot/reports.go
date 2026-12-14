@@ -62,7 +62,7 @@ func WaitingText(ms []*Match, links map[int64]string) string {
 	if len(ms) == 1 {
 		word = "report"
 	}
-	return fmt.Sprintf("📝 You have %d %s waiting for your score: %s", len(ms), word, strings.Join(parts, " · "))
+	return fmt.Sprintf("You have %d %s waiting for your score: %s", len(ms), word, strings.Join(parts, " · "))
 }
 
 // waitingLine: WaitingText for player id, linking the posts in guildID (else their home server's, else any).
@@ -146,7 +146,7 @@ func (b *Bot) cmdReports(i *discordgo.InteractionCreate) {
 	if t == "" {
 		t = "Nothing is waiting for your score right now."
 	}
-	t += "\n" + ShortNote // batch 17a: shortnote.go
+	t += "\n" + iconPrefix("ui_info") + ShortNote // batch 17a: shortnote.go
 	comps := ReportButtons(mine)
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}

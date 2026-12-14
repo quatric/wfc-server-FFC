@@ -50,12 +50,12 @@ func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Tim
 		}
 		m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, DecidedNoShow
 		log.Printf("tournament %d: match %d no-show, %s advances", t.ID, m.Key+1, w)
-		b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s advances; %s didn't select Ready within %d minutes (no-show). Undo with `/mod tournament set-result`.",
+		b.modLog(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** match %d (%s): %s advances; %s didn't select Ready within %d minutes (no-show). Undo with `/mod tournament set-result`.",
 			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(w), mention(l), t.NoShowMinutes))
 		return true
 	case "flag":
 		m.NoShowFlagged = true
-		b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): neither %s nor %s selected Ready within %d minutes (double no-show). Not decided automatically: use `/mod tournament set-result` or `/mod tournament forfeit`.",
+		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** match %d (%s): neither %s nor %s selected Ready within %d minutes (double no-show). Not decided automatically: use `/mod tournament set-result` or `/mod tournament forfeit`.",
 			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes))
 		return true
 	}

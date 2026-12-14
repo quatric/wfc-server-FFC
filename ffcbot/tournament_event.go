@@ -75,7 +75,7 @@ func EventDescription(t *Tournament, ms []*TMatch, channel string) string {
 		}
 		lines = append(lines, "Sign up: the Sign up button in "+where+", or /tournament join. Link your game first (/link).")
 	}
-	lines = append(lines, strings.NewReplacer("**", "", "📍 ", "Stage: ").Replace(ProgressLine(t, ms)))
+	lines = append(lines, "Stage: "+strings.ReplaceAll(ProgressLine(t, ms), "**", ""))
 	return truncRunes(strings.Join(lines, "\n"), 1000)
 }
 
@@ -114,7 +114,7 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 		if err != nil {
 			e.Gone = true
 			_ = b.store.SaveTournamentEvent(ctx, e)
-			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:event", t.ID), fmt.Sprintf("📅 **%s**: no Discord event was made (%s). Give the bot **Manage Events** (Create Events) to get one for the next tournament.",
+			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:event", t.ID), fmt.Sprintf("**%s**: no Discord event was made (%s). Give the bot **Manage Events** (Create Events) to get one for the next tournament.",
 				escapeName(t.Name), discordReason(err)))
 			return
 		}
@@ -164,11 +164,11 @@ func (b *Bot) eventLine(ctx context.Context, t *Tournament) string {
 	case err != nil:
 		return ""
 	case e.EventID != "":
-		return fmt.Sprintf("\n📅 Discord event made for %s: members can select **Interested** for Discord's reminders.", WhenConfirm(EventStart(t, e)))
+		return fmt.Sprintf("\nDiscord event made for %s: members can select **Interested** for Discord's reminders.", WhenConfirm(EventStart(t, e)))
 	case e.Gone:
-		return "\n📅 No Discord event: the bot may not make events here (see the mod log)."
+		return "\nNo Discord event: the bot may not make events here (see the mod log)."
 	case EventStart(t, e).IsZero():
-		return "\n📅 No Discord event: give `starts_at` (or a sign-up deadline) to get one."
+		return "\nNo Discord event: give `starts_at` (or a sign-up deadline) to get one."
 	}
-	return "\n📅 No Discord event: the start is too close."
+	return "\nNo Discord event: the start is too close."
 }

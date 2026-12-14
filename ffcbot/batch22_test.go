@@ -116,10 +116,10 @@ func TestBatch22LFBTierText(t *testing.T) {
 	if got := LFBLine(e, "Nate"); got != "• **Nate** · `999100 000123` · since <t:1765569600:R>\n" {
 		t.Fatalf("%q", got)
 	}
-	if got := LFBPingText("Nate", "77", "A tier"); got != "🎮 **Nate** wants to battle (A tier)! <@&77> · friend code on the board" {
+	if got := LFBPingText("Nate", "77", "A tier"); got != "**Nate** wants to battle (A tier)! <@&77> · friend code on the board" {
 		t.Fatalf("%q", got)
 	}
-	if got := LFBPingText("Nate", "77", ""); got != "🎮 **Nate** wants to battle! <@&77> · friend code on the board" {
+	if got := LFBPingText("Nate", "77", ""); got != "**Nate** wants to battle! <@&77> · friend code on the board" {
 		t.Fatalf("%q", got)
 	}
 	// No user mention gets into the ping line, whatever the name or the typed tier.

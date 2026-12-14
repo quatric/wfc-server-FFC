@@ -37,22 +37,23 @@ const (
 
 // Badge is one achievement's look.
 type Badge struct {
-	ID, Emoji, Name string
+	ID, Name string
+	Icon     string // in-game UI icon key (ui_icons.go), "" = none
 }
 
 // Badges: every badge, in display order.
 var Badges = []Badge{
-	{BadgeFirstLink, "🔗", "Linked a friend code"},
-	{BadgeFirstMatch, "🎉", "First match"},
-	{BadgeMatches10, "🔟", "10 matches"},
-	{BadgeMatches50, "🎖️", "50 matches"},
-	{BadgeMatches100, "💯", "100 matches"},
-	{BadgeOpponents10, "🤝", "10 different opponents"},
-	{BadgeStreak5, "🔥", "5 wins in a row"},
-	{BadgeBeatNo1, "⚔️", "Beat the #1 player"},
-	{BadgeEveryWeek, "📅", "Played every week of a season"},
-	{BadgeFinalist, "🥈", "Tournament finalist"},
-	{BadgeChampion, "🏆", "Tournament champion"},
+	{BadgeFirstLink, "Linked a friend code", ""},
+	{BadgeFirstMatch, "First match", ""},
+	{BadgeMatches10, "10 matches", ""},
+	{BadgeMatches50, "50 matches", ""},
+	{BadgeMatches100, "100 matches", ""},
+	{BadgeOpponents10, "10 different opponents", ""},
+	{BadgeStreak5, "5 wins in a row", ""},
+	{BadgeBeatNo1, "Beat the #1 player", ""},
+	{BadgeEveryWeek, "Played every week of a season", ""},
+	{BadgeFinalist, "Tournament finalist", "ui_second"},
+	{BadgeChampion, "Tournament champion", "ui_trophy"},
 }
 
 // BadgeByID: the look of a stored badge id (ok=false for an unknown one).
@@ -350,12 +351,12 @@ func (b *Bot) achievementInputs(ctx context.Context) (AchInputs, error) {
 	return in, nil
 }
 
-// BadgesLine: "Badges: 🔗 Linked a friend code · 🎉 First match" in display order ("" without badges).
+// BadgesLine: "Badges: Linked a friend code · First match" in display order ("" without badges).
 func BadgesLine(have map[string]bool) string {
 	var parts []string
 	for _, bd := range Badges {
 		if have[bd.ID] {
-			parts = append(parts, bd.Emoji+" "+bd.Name)
+			parts = append(parts, iconText(bd.Icon, bd.Name))
 		}
 	}
 	if len(parts) == 0 {

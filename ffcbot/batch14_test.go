@@ -427,7 +427,7 @@ func TestStatusTexts(t *testing.T) {
 		t.Fatal(p)
 	}
 	raw, _ := json.Marshal(StatusEmbed(st, nil))
-	for _, want := range []string{`"Online","value":"5"`, `"In battle","value":"2"`, `"Rooms","value":"3"`, "9a1fda6", "✅ OK · up 3 d 4 h"} {
+	for _, want := range []string{`"Online","value":"5"`, `"In battle","value":"2"`, `"Rooms","value":"3"`, "9a1fda6", "OK · up 3 d 4 h"} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %s: %s", want, raw)
 		}

@@ -394,7 +394,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	if held, _ := s.RoleHolders(ctx, testOff); len(held) != 0 {
 		t.Fatal(held)
 	}
-	if !strings.Contains(sent17(calls), "📍 Sign-ups → 2 rounds → Finals → **Cancelled**") {
+	if !strings.Contains(sent17(calls), "Sign-ups → 2 rounds → Finals → **Cancelled**") {
 		t.Fatal("no progress line on the bracket post", sent17(calls))
 	}
 	// Export: the mod gets both files privately; a regular member is refused.
@@ -621,8 +621,8 @@ func TestModDashboardPostgres(t *testing.T) {
 	calls := rd.take()
 	out := sent17(calls)
 	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "Mod dashboard: <#dash>") ||
-		!strings.Contains(out, "**⚖️ Open disputes (1)**") || !strings.Contains(out, "`#31` <@1001> vs <@1002>") ||
-		!strings.Contains(out, "**🏟️ Double no-shows (1)**") || !strings.Contains(out, "**♻️ Restore R-codes (1)**") ||
+		!strings.Contains(out, "**Open disputes (1)**") || !strings.Contains(out, "`#31` <@1001> vs <@1002>") ||
+		!strings.Contains(out, "**Double no-shows (1)**") || !strings.Contains(out, "**Restore R-codes (1)**") ||
 		!strings.Contains(out, "**R-12** · 2 candidates") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) {
 		t.Fatal(out)
 	}
@@ -653,7 +653,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[1]))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "✅ Settled by <@"+testMod+">") || !strings.Contains(out, "settled the dispute of match `#31`") {
+	if out := sent17(calls); !strings.Contains(out, "Settled by <@"+testMod+">") || !strings.Contains(out, "settled the dispute of match `#31`") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 31); m.Report.State != StateFinal || m.Report.Outcome != sc(0, 2, 0) {
@@ -693,7 +693,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	b.refreshDashboard()
 	calls = rd.take()
 	if countCalls(calls, "PATCH", "/channels/dash/messages/") != 1 || countCalls(calls, "POST", "/channels/dash/messages") != 0 ||
-		!strings.Contains(sent17(calls), "**🏟️ Double no-shows (0)**") {
+		!strings.Contains(sent17(calls), "**Double no-shows (0)**") {
 		t.Fatal(sent17(calls))
 	}
 	b.dash.mu.Lock()

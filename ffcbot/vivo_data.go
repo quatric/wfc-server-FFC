@@ -307,6 +307,11 @@ func scaledPNG(path string, side int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return scalePNG(path, raw, side)
+}
+
+// scalePNG: scaledPNG of a PNG already read (path names it in errors).
+func scalePNG(path string, raw []byte, side int) ([]byte, error) {
 	src, err := png.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

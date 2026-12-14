@@ -12,7 +12,7 @@ import (
 )
 
 // Rematch button (batch 17b, owner). A finished battle post (final, any result) gets a **Rematch?** button. Only the
-// two players can press it; it posts "🔁 @A wants a rematch with @B!" in that post's channel. It pings the other
+// two players can press it; it posts "@A wants a rematch with @B!" in that post's channel. It pings the other
 // player only (never the one who pressed) and only in that player's home server (batch 21, replacing "battle
 // reports ping only in the main server"); other copies ping nobody. One per post: once pressed, that post's button
 // goes (table rematches). The button
@@ -26,7 +26,7 @@ const (
 // RematchButton: the button for match id.
 func RematchButton(id int64) discordgo.MessageComponent {
 	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Rematch?", Emoji: &discordgo.ComponentEmoji{Name: "🔁"}, Style: discordgo.SecondaryButton,
+		discordgo.Button{Label: "Rematch?", Style: discordgo.SecondaryButton,
 			CustomID: rematchPrefix + strconv.FormatInt(id, 10)},
 	}}
 }
@@ -49,7 +49,7 @@ func (b *Bot) withRematch(ctx context.Context, m *Match, guildID string, comps [
 
 // RematchText: the rematch post (the presser first).
 func RematchText(by, other string) string {
-	return fmt.Sprintf("🔁 %s wants a rematch with %s!", mention(by), mention(other))
+	return fmt.Sprintf("%s wants a rematch with %s!", mention(by), mention(other))
 }
 
 // onRematchButton: a player pressed Rematch? on a battle post.

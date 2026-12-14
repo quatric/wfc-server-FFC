@@ -35,6 +35,7 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, discordCall{r.Method, r.URL.Path, string(body)})
 	f.mu.Unlock()
+	noteDiscordEmoji(r, body) // emoji_policy_test.go
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
 		Body: io.NopCloser(strings.NewReader(`{"id":"1","channel_id":"c"}`)), Request: r}, nil
 }

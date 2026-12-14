@@ -34,13 +34,13 @@ func RatedOnDay(finals []*Match, id, day string, dayOf DayFunc, skip int64) DayC
 	return c
 }
 
-// CapsLeftText: "🎯 Rated matches left today: 17 (none left vs Tyra, Max)". names = display names of opponents.
+// CapsLeftText: "Rated matches left today: 17 (none left vs Tyra, Max)". names = display names of opponents.
 func CapsLeftText(c DayCount, names func(id string) string) string {
 	left := PlayerDailyRated - c.Total
 	if left < 0 {
 		left = 0
 	}
-	t := fmt.Sprintf("🎯 Rated matches left today: %d", left)
+	t := fmt.Sprintf("Rated matches left today: %d", left)
 	if left == 0 {
 		return t + " (new day at 6 AM Eastern)"
 	}
@@ -65,9 +65,9 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 func CapNote(a, b DayCount, bID string) string {
 	switch { // batch 20: the limits are explained in /help Rating only
 	case a.Pair[bID] >= PairDailyRated:
-		return "⚠️ **Won't count for rating**: you two reached today's limit (" + HelpRef(HelpRating) + ")."
+		return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two reached today's limit (" + HelpRef(HelpRating) + ")."
 	case a.Total >= PlayerDailyRated || b.Total >= PlayerDailyRated:
-		return "⚠️ **Won't count for rating**: one of you reached today's limit (" + HelpRef(HelpRating) + ")."
+		return iconPrefix("ui_warn") + "Note: **won't count for rating**: one of you reached today's limit (" + HelpRef(HelpRating) + ")."
 	}
 	return ""
 }

@@ -8,9 +8,12 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// The "Linked ✅" role (batch 17a, owner): per server, config "linked_role" (a name) in the guild entry. The bot
+// The "Linked" role (batch 17a, owner): per server, config "linked_role" (a name) in the guild entry. The bot
 // creates the role when it is missing (never mentionable, no permissions, not shown separately), keeps its id in
-// meta (linked_role_id:<guild>) and renames it in place when the name in the config changes. A member gets it after
+// meta (linked_role_id:<guild>) and renames it in place when the name in the config changes. Emoji policy
+// (2026-12-14, emoji_policy.go): the name is used without emoji, so a config that still says "Linked ✅" gives
+// "Linked" and the role the bot made under the old name is renamed in place, never made twice; a role of either name
+// that the bot has no id for (meta lost) is taken over when it is a plain one (no permissions, not managed). A member gets it after
 // a successful link (pollLinks) and from the sync below (players linked before, rejoins, /mod transfer's new
 // account); it goes on /unlink of their last profile, /mod unlink-player of all of them, /forget-me and a
 // /mod transfer away (removeMemberRoles). The bot has no member list (no privileged intents), so it only removes the
@@ -25,7 +28,7 @@ const (
 
 // ensureLinkedRole: the id of guild g's linked role, created or renamed as needed ("" when none is configured).
 func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, error) {
-	name := g.LinkedRole
+	name := linkedRoleName(g)
 	store := b.uxKV()
 	if name == "" || store == nil {
 		return "", nil
@@ -52,6 +55,18 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 		}
 		return r.ID, nil
 	}
+	if r := adoptableLinkedRole(roles, g.LinkedRole, name); r != nil {
+		if r.Name != name || r.Mentionable {
+			if _, err := b.s.GuildRoleEdit(g.GuildID, r.ID, &discordgo.RoleParams{Name: name, Mentionable: &off}); err != nil {
+				log.Printf("linked role %s in %s: %v", r.ID, g.GuildID, err)
+			}
+		}
+		if err := store.SetMeta(ctx, metaLinkedRole+g.GuildID, r.ID); err != nil {
+			return "", err
+		}
+		log.Printf("took over the existing linked role %q (%s) in %s", r.Name, r.ID, g.GuildID)
+		return r.ID, nil
+	}
 	var none int64
 	r, err := b.s.GuildRoleCreate(g.GuildID, &discordgo.RoleParams{Name: name, Hoist: &off, Mentionable: &off, Permissions: &none})
 	if err != nil {
@@ -62,6 +77,28 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 	}
 	log.Printf("created the linked role %q in %s", name, g.GuildID)
 	return r.ID, nil
+}
+
+// linkedRoleName: the linked role's name in guild g, without emoji ("Linked ✅" -> "Linked"; "" = none).
+func linkedRoleName(g GuildConfig) string { return stripEmoji(g.LinkedRole) }
+
+// adoptableLinkedRole: a role the bot has no id for but that is the linked role under the configured name, the
+// emoji-free name or the old emoji one ("Linked ✅"), preferring the emoji-free name; only a plain role (no
+// permissions, not managed by an integration), since every linked member gets it.
+func adoptableLinkedRole(roles []*discordgo.Role, configured, name string) *discordgo.Role {
+	var found *discordgo.Role
+	for _, r := range roles {
+		if r == nil || r.Managed || r.Permissions != 0 || name == "" {
+			continue
+		}
+		switch {
+		case r.Name == name:
+			return r
+		case found == nil && (r.Name == configured || stripEmoji(r.Name) == name):
+			found = r
+		}
+	}
+	return found
 }
 
 // giveLinkedRole: user gets the linked role in every server that has one and where they are a member.

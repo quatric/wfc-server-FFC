@@ -76,15 +76,15 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 func TestLinkStepsText(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
 	s := LinkStepsText(main, "Nate", "999100000123", true)
-	if !strings.Contains(s, "✅ message in <#L>") || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "999100 000123") {
+	if !strings.Contains(s, "link message in <#L>") || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "999100 000123") {
 		t.Fatal(s)
 	}
-	if s := LinkStepsText(main, "Nate", "1", false); strings.Contains(s, "✅") || !strings.Contains(s, "/profile") {
-		t.Fatal("announce_links off still promises the ✅ message:", s)
+	if s := LinkStepsText(main, "Nate", "1", false); strings.Contains(s, "link message") || !strings.Contains(s, "/profile") {
+		t.Fatal("announce_links off still promises the link message:", s)
 	}
 	off := &GuildConfig{GuildID: "o"}
 	s = LinkStepsText(off, "Nate", "1", true)
-	if strings.Contains(s, "<#") || strings.Contains(s, "✅") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "in the battle channel") {
+	if strings.Contains(s, "<#") || strings.Contains(s, "link message") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "in the battle channel") {
 		t.Fatal(s)
 	}
 	if linkWhere(off) != "/link" || linkWhere(main) != "/link in <#L>" {
@@ -95,7 +95,7 @@ func TestLinkStepsText(t *testing.T) {
 // Batch 16: /setup warns when a server has no mod log or mod queue channel (batch 21: every server, not just main).
 func TestSetupWarnings(t *testing.T) {
 	for _, g := range []GuildConfig{{Main: true}, {}} {
-		if s := SetupWarnings(g); !strings.Contains(s, "No mod queue channel") || !strings.Contains(s, "No mod log channel") {
+		if s := SetupWarnings(g); !strings.Contains(s, "Note: no mod queue channel") || !strings.Contains(s, "Note: no mod log channel") {
 			t.Fatal(s)
 		}
 	}
@@ -322,7 +322,7 @@ func TestReportMismatchFlow(t *testing.T) {
 	if r.State != StateFinal || r.Outcome != sc(3, 2, 0) || r.FinalBy != "players" {
 		t.Fatalf("%+v", r)
 	}
-	// ✅ Agree = answering with the other player's claim.
+	// Agree = answering with the other player's claim.
 	r = newReport()
 	r.Answer(ClaimA, sc(1, 2, 1), t0)
 	if !r.Answer(ClaimB, r.ClaimA, t0.Add(time.Hour)) || r.State != StateFinal || r.Outcome != sc(1, 2, 1) {
@@ -369,13 +369,13 @@ func TestReportMismatchFlow(t *testing.T) {
 	}
 }
 
-// Batch 16: the post shows both answers on a mismatch, and ✅ Agree buttons with the other player's score.
+// Batch 16: the post shows both answers on a mismatch, and Agree buttons with the other player's score.
 func TestRenderMismatchAndAgree(t *testing.T) {
 	m := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Report: Report{State: StatePending, EndedAt: t0}}
 	m.Report.Answer(ClaimA, sc(3, 2, 1), t0)
 	row := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow)
 	if len(row.Components) != 3 || row.Components[0].(discordgo.Button).CustomID != "rep:7:agreea" ||
-		row.Components[0].(discordgo.Button).Label != "✅ Agree: Nate 3–2 Tyra (1 draw)" {
+		row.Components[0].(discordgo.Button).Label != "Agree: Nate 3–2 Tyra (1 draw)" {
 		t.Fatal(row.Components)
 	}
 	m.Report.Answer(ClaimB, ClaimDNF, t0.Add(time.Minute))
@@ -385,7 +385,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	}
 	row = BattleButtons(m, "Nate", strings.Repeat("T", 50))[0].(discordgo.ActionsRow)
 	if len(row.Components) != 4 || row.Components[1].(discordgo.Button).CustomID != "rep:7:agreeb" ||
-		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✅ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
+		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
 		t.Fatal(row.Components)
 	}
 	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {
@@ -412,7 +412,7 @@ func TestWaitingReports(t *testing.T) {
 		t.Fatal("final")
 	}
 	ms := []*Match{{ID: 12}, {ID: 13}}
-	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "📝 You have 2 reports waiting for your score: [#12](https://discord.com/channels/g/c/m) · #13" {
+	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "You have 2 reports waiting for your score: [#12](https://discord.com/channels/g/c/m) · #13" {
 		t.Fatal(s)
 	}
 	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 report waiting") {

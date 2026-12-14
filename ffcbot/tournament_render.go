@@ -42,7 +42,7 @@ func MatchLabel(t *Tournament, m *TMatch, server string) string {
 	if server != "" {
 		name += " (" + escapeName(server) + ")"
 	}
-	return fmt.Sprintf("🏟️ Tournament match: %s · %s · match %d (Bo%d)", name, RoundLabel(m), m.Key+1, t.BestOf)
+	return fmt.Sprintf("Tournament match: %s · %s · match %d (Bo%d)", name, RoundLabel(m), m.Key+1, t.BestOf)
 }
 
 // codeName: a display name for a code block (no backticks, fixed width).
@@ -80,9 +80,9 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 		rated = "ratings don't change"
 	}
 	state := map[string]string{TStateSignup: "sign-ups open", TStateRunning: "running", TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
-	head := fmt.Sprintf("🏟️ **%s** · %s · Bo%d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
+	head := fmt.Sprintf("**%s** · %s · Bo%d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
 	if t.Champion != "" {
-		head += "\n🏆 Champion: " + mention(t.Champion)
+		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
 	}
 	var blocks []string
 	cur, label := []string{}, ""
@@ -148,20 +148,20 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 
 // PairingText: the post that tells two players to play their set.
 func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
-	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
+	head := fmt.Sprintf("**%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
 	if m.State == TMDone {
 		if m.Forfeit && m.DecidedBy == DecidedNoShow {
-			return fmt.Sprintf("%s\n✅ %s advances: %s didn't select **Ready** within %d minutes (no-show). A mod can change it (`/mod tournament set-result`).",
-				head, mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
+			return fmt.Sprintf("%s\n%s%s advances: %s didn't select **Ready** within %d minutes (no-show). A mod can change it (`/mod tournament set-result`).",
+				head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
 		}
 		if m.Forfeit {
-			return fmt.Sprintf("%s\n✅ %s advances: %s forfeited", head, mention(m.Winner), mention(m.Loser))
+			return fmt.Sprintf("%s\n%s%s advances: %s forfeited", head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser))
 		}
 		w, l, ww, lw := m.A, m.B, m.AWins, m.BWins
 		if m.Winner == m.B {
 			w, l, ww, lw = m.B, m.A, m.BWins, m.AWins
 		}
-		return fmt.Sprintf("%s\n✅ %s beat %s %d–%d", head, mention(w), mention(l), ww, lw)
+		return fmt.Sprintf("%s\n%s%s beat %s %d–%d", head, iconPrefix("ui_check"), mention(w), mention(l), ww, lw)
 	}
 	line := fmt.Sprintf("%s vs %s · best of %d", mention(m.A), mention(m.B), t.BestOf)
 	if !m.Deadline.IsZero() {
@@ -178,9 +178,9 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	switch {
 	case m.RemindHour:
-		line += "\n⏰ Under an hour left (" + ts(m.Deadline, "R") + ")."
+		line += "\n" + iconPrefix("ui_timer") + "Under an hour left (" + ts(m.Deadline, "R") + ")."
 	case m.RemindHalf:
-		line += "\n⏰ Half the time is gone. Deadline " + ts(m.Deadline, "R") + "."
+		line += "\n" + iconPrefix("ui_timer") + "Half the time is gone. Deadline " + ts(m.Deadline, "R") + "."
 	}
 	ready := ""
 	switch {
@@ -193,9 +193,9 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	switch {
 	case m.NoShowFlagged:
-		ready += fmt.Sprintf("\n⏰ Neither player selected **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
+		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Neither player selected **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
 	case t.NoShowMinutes > 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
-		ready += fmt.Sprintf("\n⏰ Select **Ready** by %s, or a ready opponent wins the set (no-show).",
+		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Select **Ready** by %s, or a ready opponent wins the set (no-show).",
 			ts(NoShowAt(m, t.NoShowMinutes), "t"))
 	}
 	progress := ""
@@ -227,7 +227,7 @@ func CheckInText(t *Tournament, ps []TPlayer) string {
 			out = append(out, mention(p.ID))
 		}
 	}
-	text := fmt.Sprintf("🏟️ **%s** check-in", escapeName(t.Name))
+	text := fmt.Sprintf("**%s** check-in", escapeName(t.Name))
 	if t.State == TStateCheckIn {
 		text += ": select **Check in** by " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + ") to play, or you're left out."
 	} else {

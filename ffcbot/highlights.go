@@ -115,16 +115,16 @@ func WeeklyStats(ms []*Match, newPlayers []string, badges []Achievement, keep fu
 func HighlightsEmbed(w WeekStats) *discordgo.MessageEmbed {
 	var lines []string
 	if w.ActiveN > 0 {
-		lines = append(lines, fmt.Sprintf("🏃 **Most active:** %s · %s", mention(w.Active), plural(w.ActiveN, "match", "matches")))
+		lines = append(lines, fmt.Sprintf("**Most active:** %s · %s", mention(w.Active), plural(w.ActiveN, "match", "matches")))
 	}
 	if w.UpsetGap > 0 {
-		lines = append(lines, fmt.Sprintf("😮 **Biggest upset:** %s beat %s (rated %d higher)", mention(w.UpsetW), mention(w.UpsetL), w.UpsetGap))
+		lines = append(lines, fmt.Sprintf("**Biggest upset:** %s beat %s (rated %d higher)", mention(w.UpsetW), mention(w.UpsetL), w.UpsetGap))
 	}
 	if w.StreakN > 0 {
-		lines = append(lines, fmt.Sprintf("🔥 **Longest win streak:** %s · %d wins in a row", mention(w.Streak), w.StreakN))
+		lines = append(lines, fmt.Sprintf("**Longest win streak:** %s · %d wins in a row", mention(w.Streak), w.StreakN))
 	}
 	if len(w.NewPlayers) > 0 {
-		lines = append(lines, "👋 **New players:** "+mentionList(w.NewPlayers))
+		lines = append(lines, "**New players:** "+mentionList(w.NewPlayers))
 	}
 	if len(w.NewBadgeOrder) > 0 {
 		var parts []string
@@ -136,12 +136,12 @@ func HighlightsEmbed(w WeekStats) *discordgo.MessageEmbed {
 			var bs []string
 			for _, badge := range w.NewBadges[id] {
 				if bd, ok := BadgeByID(badge); ok {
-					bs = append(bs, bd.Emoji+" "+bd.Name)
+					bs = append(bs, iconText(bd.Icon, bd.Name))
 				}
 			}
 			parts = append(parts, mention(id)+": "+strings.Join(bs, ", "))
 		}
-		lines = append(lines, "🎖️ **New badges:**\n"+strings.Join(parts, "\n"))
+		lines = append(lines, "**New badges:**\n"+strings.Join(parts, "\n"))
 	}
 	if len(lines) == 0 {
 		return nil

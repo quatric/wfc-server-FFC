@@ -244,7 +244,7 @@ const integrityMaxRows = 5
 // IntegrityText: the mod-log post (mentions render as names and never ping there).
 func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "🔎 **Weekly integrity summary** · sessions started %s – %s (%d) · counts only, nothing was changed\n",
+	fmt.Fprintf(&sb, "**Weekly integrity summary** · sessions started %s – %s (%d) · counts only, nothing was changed\n",
 		ts(from, "d"), ts(to, "d"), r.Sessions)
 	section := func(title string, rows []IntegrityRow, line func(IntegrityRow) string) {
 		if len(rows) == 0 {

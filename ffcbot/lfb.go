@@ -15,7 +15,7 @@ import (
 
 // "Looking for battle" board (batch 17b, owner). `/setup lfb_channel:#x` posts ONE message there (batch 19: not pinned;
 // it is kept the channel's last message, sticky.go) with the buttons **I want to battle**, **Stop looking** and, in
-// servers that ping, **🔔 Battle pings**. The message lists everyone looking right now (every server's players: the list
+// servers that ping, **Battle pings**. The message lists everyone looking right now (every server's players: the list
 // is global, the names are this server's), with the friend code of the linked profile they picked and how long they
 // have been waiting (a Discord relative time, which counts up by itself), and "N online" from the status poll
 // (status.go).
@@ -24,7 +24,7 @@ import (
 //   - The message is edited in place, at most once per lfbDebounce and only when its text changes; a deleted board
 //     is posted again.
 //   - Pings: an opt-in role (lfb.ping_role, default "Battle pings"; created when missing, never mentionable, members
-//     toggle it with the 🔔 button). When someone STARTS looking, the board's channel gets one short message that
+//     toggle it with the Battle pings button). When someone STARTS looking, the board's channel gets one short message that
 //     pings that role, at most once per LFBPingEvery (15 minutes) per server, and only in servers that ping
 //     (lfb.pings; batch 21: default on in every server) and where the role exists. Nobody else is
 //     pinged, and the bot never DMs.
@@ -57,11 +57,11 @@ const (
 // answering.
 func LFBBoardText(es []LFBEntry, names map[string]string, online int) string {
 	var sb strings.Builder
-	sb.WriteString("## 🎮 Looking for a battle\n")
+	sb.WriteString("## Looking for a battle\n")
 	if online >= 0 {
-		fmt.Fprintf(&sb, "🟢 **%d online** in the game right now\n", online)
+		fmt.Fprintf(&sb, "%s**%d online** in the game right now\n", iconPrefix("ui_online"), online)
 	} else {
-		sb.WriteString("⚪ Online count unavailable right now\n")
+		sb.WriteString("Online count unavailable right now\n")
 	}
 	if len(es) == 0 {
 		sb.WriteString("Nobody is looking. Select **I want to battle** to be the first!\n")
@@ -100,14 +100,14 @@ func LFBLine(e LFBEntry, display string) string {
 	return fmt.Sprintf("• **%s** · `%s`%s · since %s\n", name, fmtFC(e.FriendCode), wants, ts(e.Since, "R"))
 }
 
-// LFBButtons: the board's buttons (the 🔔 toggle only where the server pings).
+// LFBButtons: the board's buttons (the Battle pings toggle only where the server pings).
 func LFBButtons(pings bool) []discordgo.MessageComponent {
 	row := []discordgo.MessageComponent{
 		discordgo.Button{Label: "I want to battle", Style: discordgo.SuccessButton, CustomID: lfbPrefix + "on"},
 		discordgo.Button{Label: "Stop looking", Style: discordgo.SecondaryButton, CustomID: lfbPrefix + "off"},
 	}
 	if pings {
-		row = append(row, discordgo.Button{Label: "🔔 Battle pings", Style: discordgo.SecondaryButton, CustomID: lfbPrefix + "ping"})
+		row = append(row, discordgo.Button{Label: "Battle pings", Style: discordgo.SecondaryButton, CustomID: lfbPrefix + "ping"})
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
@@ -119,7 +119,7 @@ func LFBPingText(name, roleID, tier string) string {
 	if tier != "" {
 		t = " (" + escapeName(tier) + ")"
 	}
-	return fmt.Sprintf("🎮 **%s** wants to battle%s! <@&%s> · friend code on the board", escapeName(name), t, roleID)
+	return fmt.Sprintf("**%s** wants to battle%s! <@&%s> · friend code on the board", escapeName(name), t, roleID)
 }
 
 // LFBTierText: the stored tier of a tier_labels entry ("A" -> "A tier").
@@ -337,7 +337,7 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	line := "Looking-for-battle board: <#" + ch + ">"
 	if b.cfg().LFBPings(g) {
 		if role := b.lfbRole(ctx, g.GuildID, true); role != "" {
-			line += " · pings <@&" + role + "> (opt-in with 🔔, at most every 15 minutes; I need **Mention All Roles** there)"
+			line += " · pings <@&" + role + "> (opt-in with **Battle pings**, at most every 15 minutes; I need **Mention All Roles** there)"
 		} else {
 			line += " · pings: couldn't create the \"" + escapeName(b.cfg().LFBPingRole()) + "\" role (I need Manage Roles)"
 		}
@@ -509,10 +509,10 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 			}
 		}
 		var err error
-		text := "🔔 Battle pings **on**: you get pinged here when someone starts looking. Select it again to turn them off."
+		text := "Battle pings **on**: you get pinged here when someone starts looking. Select it again to turn them off."
 		if has {
 			err = b.s.GuildMemberRoleRemove(g.GuildID, user, role)
-			text = "🔕 Battle pings **off**."
+			text = "Battle pings **off**."
 		} else {
 			err = b.s.GuildMemberRoleAdd(g.GuildID, user, role)
 		}
@@ -622,6 +622,6 @@ func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile, tier string) s
 	if tier != "" {
 		wants = ", wants: " + escapeName(tier)
 	}
-	return fmt.Sprintf("✅ You're on the board with **%s** (`%s`%s) for %d minutes.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
+	return iconPrefix("ui_check") + fmt.Sprintf("You're on the board with **%s** (`%s`%s) for %d minutes.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
 		escapeName(p.Name), fmtFC(p.FriendCode), wants, int(LFBFor/time.Minute))
 }

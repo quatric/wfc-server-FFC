@@ -8,7 +8,7 @@ import (
 
 // Batch 17a config keys (player UX and onboarding; all optional):
 //
-//	"guilds": [{..., "linked_role": "Linked ✅"}]   per server: a role every linked member gets (created when
+//	"guilds": [{..., "linked_role": "Linked"}]   per server: a role every linked member gets (created when
 //	                                                missing, never mentionable; linkedrole.go)
 type Batch17A struct{}
 

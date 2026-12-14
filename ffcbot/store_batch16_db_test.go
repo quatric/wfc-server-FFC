@@ -442,7 +442,7 @@ func modalSubmit(guild string, m *discordgo.Member, id int64, mine, theirs, draw
 }
 
 // Batch 16: a mismatching answer gets a private Fix mine / Send to mods prompt instead of a dispute; Send to mods
-// disputes it; ✅ Agree makes it count.
+// disputes it; Agree makes it count.
 func TestMismatchPromptPostgres(t *testing.T) {
 	b, fd, _, s := dbBot(t)
 	ctx := context.Background()
@@ -478,7 +478,7 @@ func TestMismatchPromptPostgres(t *testing.T) {
 	if got, _ := s.Match(ctx, 21); got.Report.State != StateDisputed || !strings.Contains(out, "/channels/mq/messages") {
 		t.Fatal(got.Report.State, out)
 	}
-	// ✅ Agree: one press by the other player.
+	// Agree: one press by the other player.
 	b.onInteraction(b.s, modalSubmit(testMain, member("222"), 22, "1", "2", "1"))
 	fd.take()
 	b.onInteraction(b.s, button(testMain, member("222"), "rep:22:agreeb"))

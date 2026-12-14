@@ -128,7 +128,7 @@ func indexOf(calls []discordCall, method, path string) int {
 	return -1
 }
 
-// A ✅ link announcement in the panel's channel moves the panel after the quiet time: the new copy first, then the
+// A link announcement in the panel's channel moves the panel after the quiet time: the new copy first, then the
 // old one deleted; the stored id follows; no pin, no pings.
 func TestStickyPanelMovesAfterLinkAnnouncement(t *testing.T) {
 	b, sd, kv, clk := stickyPanelBot(t)

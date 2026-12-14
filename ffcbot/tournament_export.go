@@ -18,7 +18,7 @@ import (
 // Tournament progress line and export (batch 17c, owner-approved).
 //
 // The bracket post (the tournament's announcement in its channel) and /tournament bracket show where the event is:
-// "📍 Sign-ups → Check-in → **Round 2 of 4** → Finals" (Check-in only when the tournament has one; double
+// "Sign-ups → Check-in → **Round 2 of 4** → Finals" (Check-in only when the tournament has one; double
 // elimination: the winners-bracket rounds, then "Losers bracket" while only losers sets are left, then Finals;
 // Swiss and round robin: the rounds, then Final standings). /tournament-admin export sends the bracket and results
 // privately to the mod as a JSON and a CSV file.
@@ -99,7 +99,7 @@ func ProgressLine(t *Tournament, ms []*TMatch) string {
 			parts[k] = "**" + s.name + "**"
 		}
 	}
-	return "📍 " + strings.Join(parts, " → ")
+	return strings.Join(parts, " → ")
 }
 
 // withProgress puts the progress line under the first line of a bracket text (kept under 2000 characters).
@@ -185,7 +185,7 @@ func BuildExport(t *Tournament, ps []TPlayer, ms []*TMatch, st []Standing, names
 		e.Tournament.SwissRounds = t.SwissRounds
 	}
 	e.Tournament.StartedAt, e.Tournament.FinishedAt, e.Tournament.Champion = optTime(t.StartedAt), optTime(t.FinishedAt), t.Champion
-	e.Tournament.Progress = strings.NewReplacer("**", "", "📍 ", "").Replace(ProgressLine(t, ms))
+	e.Tournament.Progress = strings.ReplaceAll(ProgressLine(t, ms), "**", "")
 	name := func(id string) string {
 		switch {
 		case id == "":

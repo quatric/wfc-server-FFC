@@ -561,7 +561,7 @@ func TestRender(t *testing.T) {
 	}
 	mt.Report = Report{State: StateFinal, Outcome: sc(3, 2, 1)}
 	mt.Rated, mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = true, 16, -16, 1032, 984
-	want := "🏆 <@111> won 3–2 vs <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"
+	want := "<@111> won 3–2 vs <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"
 	if s := BattleText(mt); s != want {
 		t.Fatalf("%q", s)
 	}
@@ -570,22 +570,22 @@ func TestRender(t *testing.T) {
 	}
 	mt.Report.Outcome = sc(1, 4, 0) // B won: B first
 	mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = -16, 16, 984, 1016
-	if s := BattleText(mt); s != "🏆 <@222> won 4–1 vs <@111> · <@222> 1016 (+16) · <@111> 984 (−16) · `#7`" {
+	if s := BattleText(mt); s != "<@222> won 4–1 vs <@111> · <@222> 1016 (+16) · <@111> 984 (−16) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	mt.Report.Outcome = sc(2, 2, 1)
 	mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = 0, 0, 1000, 1000
-	if s := BattleText(mt); s != "🤝 <@111> 2–2 <@222> (1 draw) · <@111> 1000 (±0) · <@222> 1000 (±0) · `#7`" {
+	if s := BattleText(mt); s != "<@111> drew 2–2 vs <@222> (1 draw) · <@111> 1000 (±0) · <@222> 1000 (±0) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	mt.Report.Outcome = sc(0, 0, 2)
-	if s := BattleText(mt); !strings.HasPrefix(s, "🤝 <@111> 0–0 <@222> (2 draws)") {
+	if s := BattleText(mt); !strings.HasPrefix(s, "<@111> drew 0–0 vs <@222> (2 draws)") {
 		t.Fatal(s)
 	}
 	mt.Report.Outcome = sc(3, 2, 1)
 	mt.Rated, mt.Capped = false, true
 	mt.CapKind = CapPair
-	if s := BattleText(mt); s != "🏆 <@111> won 3–2 vs <@222> (1 draw) (didn't count for rating: you two reached today's limit) · `#7`" {
+	if s := BattleText(mt); s != "<@111> won 3–2 vs <@222> (1 draw) (didn't count for rating: you two reached today's limit) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	mt.Report = Report{State: StateFinal, Outcome: ClaimDNF}
@@ -593,7 +593,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateWaiting, ClaimB: sc(0, 2, 0), FirstAt: t0}
-	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✅ **Agree**") {
+	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select **Agree**") {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}

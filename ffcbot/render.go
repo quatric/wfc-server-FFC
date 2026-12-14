@@ -77,21 +77,21 @@ func BattleText(m *Match) string {
 	ref := fmt.Sprintf(" · `#%d`", m.ID)
 	r := m.Report
 	// Batch 20: the head line carries the match number; the next line is the action; why comes last, if at all.
-	head := fmt.Sprintf("⚔️ **%s** · %s · %s%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS), ref)
+	head := iconPrefix("ui_vs") + fmt.Sprintf("**%s** · %s · %s%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS), ref)
 	switch r.State {
 	case StatePending:
 		t := head + "\nSelect **Report score**: who won more battles?"
 		if m.Reminder == ReminderStale {
-			t += "\n⏳ No score yet. This match stops counting " + ts(r.ExpiresAt(), "R") + "."
+			t += "\n" + iconPrefix("ui_timer") + "No score yet. This match stops counting " + ts(r.ExpiresAt(), "R") + "."
 		}
 		return t
 	case StateWaiting:
 		if r.Mismatch() {
-			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select ✅ **Agree** or **Report score** to fix yours. "+
+			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select "+iconText("ui_check", "**Agree**")+" or **Report score** to fix yours. "+
 				"Else a mod decides %s.", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
 				ts(r.FirstAt.Add(r.Window()), "R"))
 			if m.Reminder == ReminderWindow {
-				t += "\n⏳ About 6 h left to agree."
+				t += "\n" + iconPrefix("ui_timer") + "About 6 h left to agree."
 			}
 			return t
 		}
@@ -99,33 +99,33 @@ func BattleText(m *Match) string {
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		t := fmt.Sprintf("%s\n%s reported %s.\n%s: select ✅ **Agree**, or **Report score** if it's wrong. It counts %s otherwise.", head,
+		t := fmt.Sprintf("%s\n%s reported %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. It counts %s otherwise.", head,
 			mention(who), claimText(m, claim), mention(silent), ts(r.FirstAt.Add(r.Window()), "R"))
 		if m.Reminder == ReminderWindow {
 			name := "the other player"
 			if m.ReminderNamed {
 				name = mention(silent)
 			}
-			t += "\n⏳ Counts in about 6 h unless " + name + " disagrees."
+			t += "\n" + iconPrefix("ui_timer") + "Counts in about 6 h unless " + name + " disagrees."
 		}
 		return t
 	case StateDisputed:
 		if r.DisputedBy != "" {
-			return "⚠️ " + vs + " · " + mention(r.DisputedBy) + " disputes the automatic score: a mod decides" + ref
+			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " disputes the automatic score: a mod decides" + ref
 		}
-		return "⚠️ " + vs + " · the scores differ: a mod decides" + ref
+		return iconPrefix("ui_warn") + vs + " · the scores differ: a mod decides" + ref
 	case StateExpired:
-		return "⌛ " + vs + " · no score in time: doesn't count" + ref
+		return iconPrefix("ui_timer") + vs + " · no score in time: doesn't count" + ref
 	case StateVoid:
-		return "🚫 " + vs + " · cancelled by a mod: doesn't count" + ref
+		return iconPrefix("ui_cross") + vs + " · cancelled by a mod: doesn't count" + ref
 	case StateSkipped:
 		if m.SkipReason == "banned" {
-			return "⏭️ " + vs + " · not posted (a player is banned)" + ref
+			return vs + " · not posted (a player is banned)" + ref
 		}
-		return "⏭️ " + vs + " · under 2 minutes, not posted" + ref
+		return vs + " · under 2 minutes, not posted" + ref
 	case StateFinal:
 		if r.Outcome == ClaimDNF {
-			return "➖ " + vs + " · didn't finish · no rating change" + ref
+			return vs + " · didn't finish · no rating change" + ref
 		}
 		sc, ok := ParseClaim(r.Outcome)
 		if !ok {
@@ -133,21 +133,21 @@ func BattleText(m *Match) string {
 		}
 		t := FinalLine(m, sc) + ref
 		if r.FinalBy == FinalByModded {
-			t += "\n🎮 Score filled in by your games."
+			t += "\nScore filled in by your games."
 			if !m.AutoWindowDone {
 				t += " Wrong? Select **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
 			}
 		}
 		if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
-			t += "\n🛠️ Entered by a mod."
+			t += "\nEntered by a mod."
 		}
 		return t
 	}
 	return vs + ref
 }
 
-// FinalLine: "🏆 @W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more
-// battle wins), "🤝 @A 2–2 @B (1 draw) · @A … · @B …" for a drawn one. Not rated (batch 16: plain words): a tournament
+// FinalLine: "@W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more
+// battle wins), "@A drew 2–2 vs @B (1 draw) · @A … · @B …" for a drawn one. Not rated (batch 16: plain words): a tournament
 // set, a daily cap (which one: CapKind), or the replay that hasn't run yet (it is retried every minute).
 func FinalLine(m *Match, sc Score) string {
 	draws := ""
@@ -160,9 +160,9 @@ func FinalLine(m *Match, sc Score) string {
 	}
 	var line string
 	if ww == lw {
-		line = fmt.Sprintf("🤝 %s %d–%d %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws)
+		line = iconPrefix("ui_draw") + fmt.Sprintf("%s drew %d–%d vs %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws)
 	} else {
-		line = fmt.Sprintf("🏆 %s won %d–%d vs %s%s", mention(w), ww, lw, mention(l), draws)
+		line = iconPrefix("ui_win") + fmt.Sprintf("%s won %d–%d vs %s%s", mention(w), ww, lw, mention(l), draws)
 	}
 	if !m.Rated {
 		switch {
@@ -176,7 +176,7 @@ func FinalLine(m *Match, sc Score) string {
 	return line + fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(w), Shown(rw), signed(dw), mention(l), Shown(rl), signed(dl))
 }
 
-// BattleButtons: the post's buttons. nameA/nameB (display names in that server) label the ✅ Agree buttons (batch 16):
+// BattleButtons: the post's buttons. nameA/nameB (display names in that server) label the Agree buttons (batch 16):
 // once a player reported, the other can agree with that score in one press ("agreea" = agree with A's answer, only
 // B can press it; "agreeb" the other way round).
 // CapText: why a final match didn't count for rating (a daily limit), in plain words.
@@ -205,10 +205,10 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	r := m.Report
 	both := r.ClaimA != ClaimNone && r.ClaimB != ClaimNone
 	if r.ClaimA != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Emoji: uiButtonEmoji("ui_check"), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
 	}
 	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Emoji: uiButtonEmoji("ui_check"), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
 	}
 	row = append(row,
 		discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"},
@@ -216,8 +216,8 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
-// AgreeLabel: "✅ Agree: Nate 3–2 Tyra" (the claim in the A/B frame, plain names); with both answers on the post,
-// "✅ Agree with Tyra: Nate 2–3 Tyra" says whose answer it is. At most 80 characters (Discord's limit).
+// AgreeLabel: "Agree: Nate 3–2 Tyra" (the claim in the A/B frame, plain names); with both answers on the post,
+// "Agree with Tyra: Nate 2–3 Tyra" says whose answer it is. At most 80 characters (Discord's limit).
 func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
 	what := "didn't finish"
 	nameA, nameB, by = truncRunes(nameA, 20), truncRunes(nameB, 20), truncRunes(by, 20)
@@ -228,9 +228,9 @@ func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
 		}
 	}
 	if both {
-		return label("✅ Agree with " + by + ": " + what)
+		return label("Agree with " + by + ": " + what)
 	}
-	return label("✅ Agree: " + what)
+	return label("Agree: " + what)
 }
 
 // Score form (Discord modal): custom ids, so the submit handler can find the match and the three boxes.
@@ -311,9 +311,9 @@ func ModQueueTextIn(m *Match, where string) string {
 	case StateDisputed:
 		return base + "\nPick which report to use:"
 	case StateFinal:
-		return base + "\n✅ Settled by " + modOf(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
+		return base + "\n" + iconPrefix("ui_check") + "Settled by " + modOf(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
 	case StateVoid:
-		return base + "\n🚫 Voided by " + mention(m.Report.VoidedBy) + in
+		return base + "\n" + iconPrefix("ui_cross") + "Voided by " + mention(m.Report.VoidedBy) + in
 	}
 	return base
 }

@@ -1134,6 +1134,26 @@ opt-in roles; no emoji in the new or changed texts; "Select" for buttons.
   listed, none deleted, no pings, idempotent second run; the dashboard sticky in #mod), TestCommandList (9 + 1 and
   every group), the batch 18 create_channels tests for the three channels.
 
+## No Unicode emoji; in-game UI icons (owner, 2026-12-14)
+
+Owner: "No emojis, they are cringe. Use only in game elements". The bot's text (messages, embeds, buttons, select
+options, role and channel names, the mod log) has no Unicode emoji; the quotes in the older sections above show the
+text as it was then. Where an emoji carried meaning, the words now carry it ("Note: ..." for a warning, "Agree",
+"Champion:", "(new)" on the leaderboard, "@A drew 2–2 vs @B"); decoration is gone.
+
+- **Game icons only.** The /vivo stat and element icons stay (vivo_emoji.go). `ui_icons.go` adds named in-game UI
+  icons (ui_check, ui_cross, ui_warn, ui_info, ui_trophy, ui_crown, ui_first, ui_second, ui_third, ui_win, ui_lose,
+  ui_draw, ui_vs, ui_timer, ui_star, ui_up, ui_down, ui_friend, ui_online, ui_lock, ui_restore). Each works on its
+  own: a `data/ui/<key>.png` is uploaded at start as the application emoji `ffc_<key>` and shown in front of its
+  text; without art the text reads the same, with nothing in front. `data/ui` holds only its README for now.
+- **Linked role.** The role is "Linked"; a config that still says "Linked ✅" is used without the emoji. The role the
+  bot made under the old name is renamed in place through the API (by its stored id); if the id is lost, a plain role
+  (no permissions, not managed) named "Linked" or "Linked ✅" is taken over instead of making a second one.
+- **Status channel name**: "N online".
+- Kept (plain symbols, not emoji): · — – → ↑ ↓ ↳ • … ≈ − ± ★, the bars ━ ▰ ▱ ▾ and the ◀ ▶ pager buttons.
+- `emoji_policy_test.go` fails on any emoji in a string or rune literal of the bot, in the shipped data, or in any
+  request the tests send to the fake Discord.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

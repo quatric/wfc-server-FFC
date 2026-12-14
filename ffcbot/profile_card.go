@@ -85,7 +85,7 @@ func (c ProfileCard) Headline() string {
 		fmt.Fprintf(&rating, "**Rating %d** · not on the leaderboard yet", c.Rating)
 	}
 	if c.Rated < ProvisionalN {
-		fmt.Fprintf(&rating, "\n🆕 Provisional (%d/%d matches)", c.Rated, ProvisionalN)
+		fmt.Fprintf(&rating, "\nProvisional (%d/%d matches)", c.Rated, ProvisionalN)
 	}
 	fmt.Fprintf(&rating, "\n%s won · %s won", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
 	parts := []string{level.String(), rating.String()}

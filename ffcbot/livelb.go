@@ -78,7 +78,7 @@ func (b *Bot) liveOneLocked(ctx context.Context, g GuildConfig, force bool) {
 	if msgID != "" && !force && !LiveDue(last, text, now) {
 		return
 	}
-	shown := "📊 **Live leaderboard** · updated " + ts(now, "R") + "\n" + text
+	shown := "**Live leaderboard** · updated " + ts(now, "R") + "\n" + text
 	if msgID != "" {
 		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &shown, Components: &comps,
 			AllowedMentions: noMentions()})

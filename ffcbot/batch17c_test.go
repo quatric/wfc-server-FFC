@@ -377,17 +377,17 @@ func TestBatch17cConfigAndStillIn(t *testing.T) {
 
 func TestProgressLine(t *testing.T) {
 	tr := &Tournament{ID: 7, Name: "Winter Cup", Format: FormatDoubleElim, BestOf: 3, State: TStateSignup, CheckInMinutes: 15}
-	if got := ProgressLine(tr, nil); got != "📍 **Sign-ups** → Check-in → Rounds → Finals" {
+	if got := ProgressLine(tr, nil); got != "**Sign-ups** → Check-in → Rounds → Finals" {
 		t.Fatal(got)
 	}
 	tr.State = TStateCheckIn
-	if got := ProgressLine(tr, nil); got != "📍 Sign-ups → **Check-in** → Rounds → Finals" {
+	if got := ProgressLine(tr, nil); got != "Sign-ups → **Check-in** → Rounds → Finals" {
 		t.Fatal(got)
 	}
 	ms := NewDoubleElim(8, false)
 	ResolveDoubleElim(ms, []string{"1", "2", "3", "4", "5", "6", "7", "8"}, nil)
 	tr.State = TStateRunning
-	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → **Round 1 of 3** → Finals" {
+	if got := ProgressLine(tr, ms); got != "Sign-ups → Check-in → **Round 1 of 3** → Finals" {
 		t.Fatal(got)
 	}
 	for _, m := range ms {
@@ -395,7 +395,7 @@ func TestProgressLine(t *testing.T) {
 			m.State, m.Winner = TMDone, m.A
 		}
 	}
-	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → 3 rounds → **Losers bracket** → Finals" {
+	if got := ProgressLine(tr, ms); got != "Sign-ups → Check-in → 3 rounds → **Losers bracket** → Finals" {
 		t.Fatal(got)
 	}
 	for _, m := range ms {
@@ -406,25 +406,25 @@ func TestProgressLine(t *testing.T) {
 			m.A, m.B, m.State = "1", "5", TMPlayable
 		}
 	}
-	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → 3 rounds → **Finals**" {
+	if got := ProgressLine(tr, ms); got != "Sign-ups → Check-in → 3 rounds → **Finals**" {
 		t.Fatal(got)
 	}
 	tr.State = TStateFinished
-	if got := ProgressLine(tr, ms); got != "📍 Sign-ups → Check-in → 3 rounds → Finals → **Finished**" {
+	if got := ProgressLine(tr, ms); got != "Sign-ups → Check-in → 3 rounds → Finals → **Finished**" {
 		t.Fatal(got)
 	}
 	sw := &Tournament{Format: FormatSwiss, State: TStateRunning, Round: 2, SwissRounds: 4}
-	if got := ProgressLine(sw, nil); got != "📍 Sign-ups → **Round 2 of 4** → Final standings" {
+	if got := ProgressLine(sw, nil); got != "Sign-ups → **Round 2 of 4** → Final standings" {
 		t.Fatal(got)
 	}
 	sw.State = TStateCancelled
-	if got := ProgressLine(sw, nil); got != "📍 Sign-ups → 4 rounds → Final standings → **Cancelled**" {
+	if got := ProgressLine(sw, nil); got != "Sign-ups → 4 rounds → Final standings → **Cancelled**" {
 		t.Fatal(got)
 	}
-	if got := withProgress("head\n```\nx\n```", "📍 p"); got != "head\n📍 p\n```\nx\n```" {
+	if got := withProgress("head\n```\nx\n```", "p"); got != "head\np\n```\nx\n```" {
 		t.Fatal(got)
 	}
-	if got := withProgress("head", "📍 p"); got != "head\n📍 p" {
+	if got := withProgress("head", "p"); got != "head\np" {
 		t.Fatal(got)
 	}
 }
@@ -490,7 +490,7 @@ func TestDashboardTexts(t *testing.T) {
 	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
 	var d DashData
 	d.Now = now
-	if got := DashboardText(d); !strings.Contains(got, "**⚖️ Open disputes (0)**\nNone.") || strings.Contains(got, "Integrity") || len(DashboardButtons(d)) != 0 {
+	if got := DashboardText(d); !strings.Contains(got, "**Open disputes (0)**\nNone.") || strings.Contains(got, "Integrity") || len(DashboardButtons(d)) != 0 {
 		t.Fatal(got)
 	}
 	for k := 0; k < 30; k++ {
@@ -506,8 +506,8 @@ func TestDashboardTexts(t *testing.T) {
 	d.ReviewsErr = true
 	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
 	text := DashboardText(d)
-	for _, want := range []string{"**⚖️ Open disputes (30)**", "… and 20 more", "· ⏰ over 48 h", "**⏳ Tournament sets waiting on mods (2)**",
-		"**Cup** match 3 · <@1> vs <@2> · tied 2–2", "**🏟️ Double no-shows (1)**", "The game server didn't answer", "2 busy pairs · 1 report burst"} {
+	for _, want := range []string{"**Open disputes (30)**", "… and 20 more", "· over 48 h", "**Tournament sets waiting on mods (2)**",
+		"**Cup** match 3 · <@1> vs <@2> · tied 2–2", "**Double no-shows (1)**", "The game server didn't answer", "2 busy pairs · 1 report burst"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
 		}

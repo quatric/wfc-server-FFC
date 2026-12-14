@@ -75,7 +75,7 @@ func TestAlreadyDecidedAndQueuePost(t *testing.T) {
 	if s := AlreadyDecidedText(m, "**Offshoot**"); !strings.Contains(s, "Already decided by <@77> in **Offshoot**") || !strings.Contains(s, "final") {
 		t.Fatal(s)
 	}
-	if s := ModQueueTextIn(m, "**Offshoot**"); !strings.Contains(s, "✅ Settled by <@77> in **Offshoot**") {
+	if s := ModQueueTextIn(m, "**Offshoot**"); !strings.Contains(s, "Settled by <@77> in **Offshoot**") {
 		t.Fatal(s)
 	}
 	if cs := ModQueueButtons(m, "A", "B"); len(cs) != 1 || !buttonsDisabled(cs) {

@@ -105,7 +105,7 @@ func integrityCounts(r IntegrityReport) string {
 // DashboardText: the dashboard message (without the "updated" time, which DashboardMessage adds).
 func DashboardText(d DashData) string {
 	var b strings.Builder
-	b.WriteString("🛡️ **Mod dashboard** · the buttons open each item privately")
+	b.WriteString("**Mod dashboard** · the buttons open each item privately")
 	section := func(title string, n int, lines []string, empty string) {
 		fmt.Fprintf(&b, "\n\n**%s (%d)**", title, n)
 		if n == 0 {
@@ -124,15 +124,15 @@ func DashboardText(d DashData) string {
 	for _, m := range d.Disputes {
 		l := fmt.Sprintf("`#%d` %s vs %s · disputed %s", m.ID, mention(m.A), mention(m.B), ts(m.Report.DisputedAt, "R"))
 		if !m.Report.DisputedAt.IsZero() && d.Now.Sub(m.Report.DisputedAt) >= 48*time.Hour {
-			l += " · ⏰ over 48 h"
+			l += " · " + iconText("ui_timer", "over 48 h")
 		}
 		if m.Report.DisputedBy != "" {
 			l += " · modded result"
 		}
 		ls = append(ls, l)
 	}
-	section("⚖️ Open disputes", len(d.Disputes), ls, "None.")
-	for _, kind := range []struct{ kind, title string }{{"wait", "⏳ Tournament sets waiting on mods"}, {"noshow", "🏟️ Double no-shows"}} {
+	section("Open disputes", len(d.Disputes), ls, "None.")
+	for _, kind := range []struct{ kind, title string }{{"wait", iconText("ui_timer", "Tournament sets waiting on mods")}, {"noshow", "Double no-shows"}} {
 		ls = nil
 		for _, s := range d.Sets {
 			if s.Kind == kind.kind {
@@ -149,9 +149,9 @@ func DashboardText(d DashData) string {
 	if d.ReviewsErr {
 		empty = "The game server didn't answer; shown at the next refresh."
 	}
-	section("♻️ Restore R-codes", len(d.Reviews), ls, empty)
+	section(iconText("ui_restore", "Restore R-codes"), len(d.Reviews), ls, empty)
 	if d.Integrity != nil {
-		b.WriteString("\n\n**🔎 Integrity (last 7 days)**\n")
+		b.WriteString("\n\n**Integrity (last 7 days)**\n")
 		if c := integrityCounts(*d.Integrity); c != "" {
 			b.WriteString(c)
 		} else {

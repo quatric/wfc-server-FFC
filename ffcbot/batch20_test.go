@@ -174,7 +174,7 @@ func TestBatch20Select(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(HelpIndex(false), "3. Select **Report score**") || !strings.Contains(HelpIndex(false), "selects ✅ **Agree**") {
+	if !strings.Contains(HelpIndex(false), "3. Select **Report score**") || !strings.Contains(HelpIndex(false), "selects **Agree**") {
 		t.Error(HelpIndex(false))
 	}
 }

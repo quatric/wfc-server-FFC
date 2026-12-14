@@ -9,7 +9,7 @@ import (
 //   - The looking-for-battle board (17b) lists linked players only: an entry goes when the profile it shows is
 //     unlinked (/unlink, /mod unlink-player), and the board is refreshed after /forget-me and /mod transfer (the
 //     store hook drops the old account's entry; without a refresh its name would stay up to 30 minutes).
-//   - The "Linked ✅" role (17a) follows a /mod transfer at once (the old account loses it in removeMemberRoles; the
+//   - The "Linked" role (17a) follows a /mod transfer at once (the old account loses it in removeMemberRoles; the
 //     new one no longer waits for the 15-minute sync).
 
 // lfbUnlinked drops user's looking-for-battle entry when the profile it shows is in gone, or when none = nothing is

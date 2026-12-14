@@ -143,11 +143,12 @@ func TestLinkedRole(t *testing.T) {
 	b.cfgp.Store(&cfg)
 	ctx := context.Background()
 	rd.set("GET /guilds/main/roles", `[]`)
-	rd.set("POST /guilds/main/roles", `{"id":"r1","name":"Linked ✅"}`)
+	rd.set("POST /guilds/main/roles", `{"id":"r1","name":"Linked"}`)
 	rd.set("GET /guilds/main/members/1", `{"user":{"id":"1"},"roles":[]}`)
 	b.giveLinkedRole(ctx, "1")
 	out := sentText(rd.take())
-	if !strings.Contains(out, `POST /api/v9/guilds/main/roles {"name":"Linked ✅","hoist":false,"permissions":"0","mentionable":false}`) ||
+	// Emoji policy: a config that still says "Linked ✅" makes the role "Linked".
+	if !strings.Contains(out, `POST /api/v9/guilds/main/roles {"name":"Linked","hoist":false,"permissions":"0","mentionable":false}`) ||
 		!strings.Contains(out, "PUT /api/v9/guilds/main/members/1/roles/r1") || strings.Contains(out, "/guilds/off/") {
 		t.Fatal(out)
 	}
@@ -209,7 +210,7 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 // turns); the mods topic is offered to and answered for mods only.
 func TestHelpCard(t *testing.T) {
 	idx := HelpIndex(false)
-	for _, step := range []string{"1. `/link`", "2. Battle", "3. Select **Report score**", "4. The other player selects ✅ **Agree**"} {
+	for _, step := range []string{"1. `/link`", "2. Battle", "3. Select **Report score**", "4. The other player selects **Agree**"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
 		}
@@ -337,7 +338,7 @@ func TestQuickClaim(t *testing.T) {
 		row.Components[3].(discordgo.Button).Label != "Didn't finish" {
 		t.Fatal(text, row)
 	}
-	// Same winner, different counts: the private note says so and points at ✅ Agree.
+	// Same winner, different counts: the private note says so and points at Agree.
 	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(3, 1, 0), "<@222>", t0); !strings.Contains(s, "Same winner") || !strings.Contains(s, "Agree") {
 		t.Fatal(s)
 	}
@@ -390,7 +391,7 @@ func TestProfileCard(t *testing.T) {
 		t.Fatal(h)
 	}
 	c.Rated, c.Place, c.MatchesWon, c.BattlesWon = 3, 0, 1, 1
-	if h := c.Headline(); !strings.Contains(h, "🆕 Provisional (3/10 matches)") || !strings.Contains(h, "not on the leaderboard yet") ||
+	if h := c.Headline(); !strings.Contains(h, "Provisional (3/10 matches)") || !strings.Contains(h, "not on the leaderboard yet") ||
 		!strings.Contains(h, "1 match won · 1 battle won") {
 		t.Fatal(h)
 	}
@@ -408,7 +409,7 @@ func TestShortNote(t *testing.T) {
 		!strings.Contains(HelpTopic(main, HelpBattles), "**2+ minute** battles between **linked** players") {
 		t.Fatal(s)
 	}
-	if ShortCountText(0) != "" || ShortCountText(1) != "⏱️ 1 short match (under 2 minutes) not posted in the last 30 days." ||
+	if ShortCountText(0) != "" || ShortCountText(1) != "1 short match (under 2 minutes) not posted in the last 30 days." ||
 		!strings.Contains(ShortCountText(3), "3 short matches") {
 		t.Fatal(ShortCountText(1))
 	}
@@ -433,14 +434,14 @@ func TestCapWarnings(t *testing.T) {
 		t.Fatal(c)
 	}
 	name := func(id string) string { return map[string]string{"y": "Tyra", "z": "Max"}[id] }
-	if s := CapsLeftText(c, name); s != "🎯 Rated matches left today: 16 (none left vs Tyra)" {
+	if s := CapsLeftText(c, name); s != "Rated matches left today: 16 (none left vs Tyra)" {
 		t.Fatal(s)
 	}
 	if s := CapsLeftText(DayCount{Total: 25}, name); !strings.Contains(s, "left today: 0") {
 		t.Fatal(s)
 	}
 	cy := RatedOnDay(finals, "y", day(t0), day, 0)
-	if s := CapNote(c, cy, "y"); !strings.HasPrefix(s, "⚠️ **Won't count for rating**: you two reached today's limit") || !strings.Contains(s, HelpRef(HelpRating)) {
+	if s := CapNote(c, cy, "y"); !strings.HasPrefix(s, "Note: **won't count for rating**: you two reached today's limit") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
 	if s := CapNote(c, RatedOnDay(finals, "z", day(t0), day, 0), "z"); s != "" {
@@ -477,8 +478,8 @@ func TestBoardV2(t *testing.T) {
 	}
 	d := BoardData{Board: board, Names: names, Days: 30}
 	s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "p30")
-	if !strings.Contains(s, "page 1/3") || !strings.Contains(s, "1. Np00 · 1500 · 0–0–0 🆕") || !strings.Contains(s, "6. Np05 · 1495 · 5–0–0\n") ||
-		!strings.Contains(s, "You are #31.") || !strings.Contains(s, "🆕 = new: under 10 rated matches") || strings.Contains(s, "21. ") {
+	if !strings.Contains(s, "page 1/3") || !strings.Contains(s, "1. Np00 · 1500 · 0–0–0 (new)") || !strings.Contains(s, "6. Np05 · 1495 · 5–0–0\n") ||
+		!strings.Contains(s, "You are #31.") || !strings.Contains(s, "-# (new) = under 10 rated matches") || strings.Contains(s, "21. ") {
 		t.Fatal(s)
 	}
 	d.Levels, d.Active = levels, active

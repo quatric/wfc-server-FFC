@@ -98,17 +98,17 @@ func SeasonRecap(in RecapInputs, keep func(id string) bool) []RecapLine {
 		}
 		switch {
 		case in.Champions[id] != "":
-			l.Best = "🏆 won " + escapeName(in.Champions[id])
+			l.Best = iconPrefix("ui_trophy") + "won " + escapeName(in.Champions[id])
 		case in.Finalists[id] != "":
-			l.Best = "🥈 finalist in " + escapeName(in.Finalists[id])
+			l.Best = iconPrefix("ui_second") + "finalist in " + escapeName(in.Finalists[id])
 		case a.upset > 0:
-			l.Best = fmt.Sprintf("😮 beat a player rated %d higher", a.upset)
+			l.Best = fmt.Sprintf("beat a player rated %d higher", a.upset)
 		case a.best >= 3:
-			l.Best = fmt.Sprintf("🔥 %d wins in a row", a.best)
+			l.Best = fmt.Sprintf("%d wins in a row", a.best)
 		case a.battlesWon > 0:
-			l.Best = "⚔️ " + plural(a.battlesWon, "battle won", "battles won")
+			l.Best = plural(a.battlesWon, "battle won", "battles won")
 		default:
-			l.Best = "🎮 played this season"
+			l.Best = "played this season"
 		}
 		out = append(out, l)
 	}
@@ -127,7 +127,7 @@ func SeasonRecap(in RecapInputs, keep func(id string) bool) []RecapLine {
 // RecapMessage: the recap post: a title line and the players in embeds (Discord: at most 10 embeds, 4096 characters
 // each and 6000 in all), the rest as "…and N more players".
 func RecapMessage(season int, lines []RecapLine, names map[string]string) *discordgo.MessageSend {
-	head := fmt.Sprintf("📜 **Season %d recap** · everyone who played. Thanks for playing!", season)
+	head := fmt.Sprintf("**Season %d recap** · everyone who played. Thanks for playing!", season)
 	if len(lines) == 0 {
 		return &discordgo.MessageSend{Content: head + "\nNobody played a match this season.", AllowedMentions: noMentions()}
 	}

@@ -251,7 +251,7 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 			return
 		}
 		log.Printf("mod %s dismissed restore review %s", mod, refText(ref))
-		b.modLogAll(ctx, fmt.Sprintf("🗃️ %s dismissed restore review `%s` in %s (nothing restored).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
+		b.modLogAll(ctx, fmt.Sprintf("%s dismissed restore review `%s` in %s (nothing restored).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 		b.editReply(i, fmt.Sprintf("Dismissed %s: nothing was restored. If the player still needs their old code, they can ask again.", refText(ref)))
 	case "check":
 		b.restoreCheck(i, ref, opts)
@@ -327,7 +327,7 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s resolved restore review %s onto profile %d (request %d)", mod, refText(ref), pid, res.RequestID)
-		b.modLogAll(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s` in %s: the old friend code was restored (undo: `/mod restore undo ref:%s`).",
+		b.modLogAll(ctx, iconPrefix("ui_restore")+fmt.Sprintf("%s resolved restore review `%s` in %s: the old friend code was restored (undo: `/mod restore undo ref:%s`).",
 			mention(mod), refText(ref), b.serverLabel(g.GuildID), refText(ref)))
 		text = fmt.Sprintf("Resolved %s: profile `%d` now has the friend code %s. The player just connects again. Undo: `/mod restore undo ref:%s`.",
 			refText(ref), pid, fmtFC(res.FriendCode), refText(ref))
@@ -342,7 +342,7 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s undid the restore of review %s", mod, refText(ref))
-		b.modLogAll(ctx, fmt.Sprintf("↩️ %s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
+		b.modLogAll(ctx, iconPrefix("ui_restore")+fmt.Sprintf("%s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 		text = fmt.Sprintf("Undone: the restore of %s is reversed; that profile has its throwaway friend code again.", refText(ref))
 	}
 	b.replaceComponentMessage(i, text)

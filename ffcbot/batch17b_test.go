@@ -137,7 +137,7 @@ func TestComputeAchievements(t *testing.T) {
 	if b, _ := BadgeByID(BadgeBeatNo1); b.Name != "Beat the #1 player" {
 		t.Fatal(b)
 	}
-	if l := BadgesLine(map[string]bool{BadgeChampion: true, BadgeFirstMatch: true}); l != "Badges: 🎉 First match · 🏆 Tournament champion" {
+	if l := BadgesLine(map[string]bool{BadgeChampion: true, BadgeFirstMatch: true}); l != "Badges: First match · Tournament champion" {
 		t.Fatal(l)
 	}
 }
@@ -186,7 +186,7 @@ func TestWeeklyHighlights(t *testing.T) {
 	}
 	e := HighlightsEmbed(w)
 	for _, want := range []string{"<@high> · 4 matches", "<@low> beat <@high> (rated 200 higher)", "<@low> · 2 wins in a row",
-		"New players:** <@new1>", "<@low>: 🎉 First match, 🔥 5 wins in a row"} {
+		"New players:** <@new1>", "<@low>: First match, 5 wins in a row"} {
 		if !strings.Contains(e.Description, want) {
 			t.Fatalf("%q missing: %s", want, e.Description)
 		}
@@ -216,11 +216,11 @@ func TestSeasonRecap(t *testing.T) {
 	for _, l := range lines {
 		got[l.ID] = l
 	}
-	if len(lines) != 5 || lines[0].ID != "c" || got["c"].Level != 5 || got["c"].Matches != 3 || got["c"].Best != "🔥 3 wins in a row" {
+	if len(lines) != 5 || lines[0].ID != "c" || got["c"].Level != 5 || got["c"].Matches != 3 || got["c"].Best != "3 wins in a row" {
 		t.Fatal(lines)
 	}
-	if got["a"].Best != "😮 beat a player rated 100 higher" || got["d"].Best != "🏆 won Winter \\*Cup\\*" ||
-		got["b"].Best != "🥈 finalist in Winter \\*Cup\\*" || got["e"].Best != "🎮 played this season" || got["e"].Level != 1 {
+	if got["a"].Best != "beat a player rated 100 higher" || got["d"].Best != "won Winter \\*Cup\\*" ||
+		got["b"].Best != "finalist in Winter \\*Cup\\*" || got["e"].Best != "played this season" || got["e"].Level != 1 {
 		t.Fatal(got)
 	}
 	if _, ok := got["champ"]; ok {
@@ -231,7 +231,7 @@ func TestSeasonRecap(t *testing.T) {
 	names := map[string]string{}
 	for k := 0; k < 300; k++ {
 		id := strconv.Itoa(k)
-		many = append(many, RecapLine{ID: id, Level: 3, Matches: 12, Best: "🔥 4 wins in a row"})
+		many = append(many, RecapLine{ID: id, Level: 3, Matches: 12, Best: "4 wins in a row"})
 		names[id] = strings.Repeat("N", 20)
 	}
 	msg := RecapMessage(2, many, names)

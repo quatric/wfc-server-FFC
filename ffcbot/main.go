@@ -76,6 +76,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		b.prepareVivoEmojis(ctx)
+		b.prepareUIIcons(ctx) // in-game UI icons with art (ui_icons.go)
 	}()
 	go b.loop(pollBattlesEvery, b.pollBattles)
 	go b.loop(pollLinksEvery, b.pollLinks)

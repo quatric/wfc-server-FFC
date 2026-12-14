@@ -56,7 +56,7 @@ func LinkModal(prev string) *discordgo.InteractionResponseData {
 }
 
 // cmdLink: /link friend_code shows the read-back card. It works in any channel (owner: no "please use /link in
-// #links"); the answer is private wherever it is used, and the public ✅ still goes to the links channel when one
+// #links"); the answer is private wherever it is used, and the public link post still goes to the links channel when one
 // is set (announceLink).
 func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	text, comps, _ := ReadBack(optString(opts, "friend_code"))
