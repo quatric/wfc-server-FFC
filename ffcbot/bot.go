@@ -966,6 +966,38 @@ func (b *Bot) followup(i *discordgo.InteractionCreate, text string) {
 	}
 }
 
+// updateComponentMessage answers a button by updating the message it is on (UpdateMessage): text, and comps in
+// place of its buttons (none: removed), so a prompt's buttons can't be pressed again (batch 31).
+func (b *Bot) updateComponentMessage(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	if comps == nil {
+		comps = []discordgo.MessageComponent{}
+	}
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage,
+		Data: &discordgo.InteractionResponseData{Content: text, Components: comps, AllowedMentions: noMentions()}}); err != nil {
+		log.Printf("update message: %v", err)
+	}
+}
+
+// editComponentMessage edits the message a button was on, after updateComponentMessage: text, and comps as its
+// buttons (none: removed).
+func (b *Bot) editComponentMessage(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	if comps == nil {
+		comps = []discordgo.MessageComponent{}
+	}
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps,
+		AllowedMentions: noMentions()}); err != nil {
+		log.Printf("edit message: %v", err)
+	}
+}
+
+// promptButtons: the buttons of the message a button was on (to put back when the action can be tried again).
+func promptButtons(i *discordgo.InteractionCreate) []discordgo.MessageComponent {
+	if i.Message == nil {
+		return nil
+	}
+	return i.Message.Components
+}
+
 func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}); err != nil {
 		log.Printf("ack: %v", err)
@@ -1025,7 +1057,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		}
 		return
 	case "mods": // batch 16: "Send to mods" from the private mismatch prompt
-		b.ackUpdate(i)
+		b.updateComponentMessage(i, "Sending it to the mods…", nil) // batch 31: the prompt's buttons go at once
 		b.escalate(ctx, i, id, side)
 		return
 	}
@@ -1128,19 +1160,22 @@ func (b *Bot) escalate(ctx context.Context, i *discordgo.InteractionCreate, id i
 	defer b.mu.Unlock()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
+		log.Printf("send to mods %d: %v", id, err)
+		b.editComponentMessage(i, "Couldn't send that. Try again.", promptButtons(i))
 		return
 	}
 	prev := m.Report.State
 	if !m.Report.Escalate(side, b.now()) {
-		b.followup(i, "Nothing to send: the answers match now, or it's already decided.")
+		b.editComponentMessage(i, "Nothing to send: the answers match now, or it's already decided.", nil)
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
-		b.followup(i, "Couldn't save that. Try again.")
+		log.Printf("send to mods %d: %v", id, err)
+		b.editComponentMessage(i, "Couldn't save that. Try again.", promptButtons(i))
 		return
 	}
 	b.afterChange(ctx, m, prev)
-	b.followup(i, "Sent to the mods. You'll see their decision on the post.")
+	b.editComponentMessage(i, "Sent to the mods. You'll see their decision on the post.", nil)
 }
 
 // onScoreSubmit: the score form came back. Validate, then record the claim in the session's A/B frame.

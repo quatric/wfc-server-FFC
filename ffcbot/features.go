@@ -823,18 +823,19 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		b.replyEphemeral(i, "That button isn't yours.")
 		return
 	}
-	b.ackUpdate(i)
+	b.updateComponentMessage(i, "Deleting your data…", nil) // batch 31: the button goes at once
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
-		b.followup(i, "The game server didn't answer. Nothing was deleted; try again in a minute.")
+		log.Printf("forget-me %s: profiles: %v", user, err)
+		b.editComponentMessage(i, "The game server didn't answer. Nothing was deleted; try again in a minute.", promptButtons(i))
 		return
 	}
 	for _, p := range ps {
 		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, true); err != nil || !ok {
 			log.Printf("forget-me %s: unlink %d: ok=%v err=%v", user, p.ProfileID, ok, err)
-			b.followup(i, "Couldn't unlink all your games. Nothing else was deleted; try again in a minute.")
+			b.editComponentMessage(i, "Couldn't unlink all your games. Nothing else was deleted; try again in a minute.", promptButtons(i))
 			return
 		}
 	}
@@ -848,12 +849,12 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	b.mu.Unlock()
 	if err != nil {
 		log.Printf("forget %s: %v", user, err)
-		b.followup(i, "Your games are unlinked, but deleting the rest failed. Please tell a mod.")
+		b.editComponentMessage(i, "Your games are unlinked, but deleting the rest failed. Please tell a mod.", nil)
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
 	b.modLogAll(ctx, "🗑️ A player used /settings forget_me: profiles unlinked and bot data deleted.")
-	b.followup(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.")
+	b.editComponentMessage(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.", nil)
 	go b.rerenderMember(tomb)
 }
 

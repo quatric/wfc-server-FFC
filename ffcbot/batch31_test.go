@@ -307,3 +307,45 @@ func TestBatch31DroppedErrorsLogged(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// b31Prompt: a button press on a private prompt whose message carries that button.
+func b31Prompt(guild string, m *discordgo.Member, customID string) *discordgo.InteractionCreate {
+	i := button(guild, m, customID)
+	i.Message = &discordgo.Message{ID: "prompt", Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: "x", Style: discordgo.DangerButton, CustomID: customID}}}}}
+	return i
+}
+
+// checkUpdatedInPlace: the button was answered with UpdateMessage (type 7) without buttons, the outcome edits that
+// message, and nothing is sent as a new followup.
+func checkUpdatedInPlace(t *testing.T, calls []discordCall, outcome string, buttonsBack bool) {
+	t.Helper()
+	out := sentText(calls)
+	cb := callsTo(calls, "POST", "/interactions/i2/tok2/callback")
+	if len(cb) != 1 || !strings.Contains(cb[0].Body, `"type":7`) || !strings.Contains(cb[0].Body, `"components":[]`) {
+		t.Fatal("not updated in place:", out)
+	}
+	if len(callsTo(calls, "POST", "/webhooks/app/tok2")) != 0 {
+		t.Fatal("a followup:", out)
+	}
+	ed := callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original")
+	if len(ed) == 0 || !strings.Contains(ed[len(ed)-1].Body, outcome) {
+		t.Fatal(out)
+	}
+	if last := ed[len(ed)-1].Body; strings.Contains(last, `"components":[]`) == buttonsBack {
+		t.Fatal("buttons:", last)
+	}
+}
+
+// forget_me confirm: the button goes at once; a failure that can be retried puts it back.
+func TestBatch31ForgetConfirmUpdatesPrompt(t *testing.T) {
+	lg := captureLog(t)
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	b, fd := b31Bot(t, api)
+	b.onInteraction(b.s, b31Prompt(testMain, member(b31Owner), "forget:"+b31Owner+":yes"))
+	checkUpdatedInPlace(t, fd.take(), "Couldn't unlink all your games. Nothing else was deleted", true)
+	if !strings.Contains(lg.String(), "forget-me "+b31Owner+": unlink 1000000004: ok=false err=server API 500 database_error") {
+		t.Fatal(lg.String())
+	}
+}
