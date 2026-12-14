@@ -465,7 +465,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"**Every approved server (all equal)**",
 			"• Disputes: select a mod-queue button. The first decision wins; it shows in every server and every mod log.",
 			"• A mod's own match is decided by another mod.",
-			"• `/mod match create|set-score|void` (preview first: select **Confirm**). Changing a FINAL result: head mods only.",
+			"• `/mod match create` enters a result at once; `set-score|void` preview first (select **Confirm**). FINAL results: head mods only.",
 			"• `/mod unlink-player|transfer|export|stats|error-edit|error-list`",
 			"• `/mod tier-set|tier-remove`: vivosaur tiers (shown on `/vivo`). Tiers come from the config's `tier_labels`. A name not in the game's list is saved, and flagged.",
 			"• `/mod tier-image image:<file>`: the picture `/tierlist` shows (PNG, JPEG, WEBP or GIF, up to 8 MB); `remove:True` takes it off.",

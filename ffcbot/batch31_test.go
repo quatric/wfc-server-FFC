@@ -369,3 +369,13 @@ func TestBatch31BoardTop(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// /help mods says what /mod match create does: it enters the result at once (no preview); set-score and void
+// preview first.
+func TestBatch31HelpModsMatchCreate(t *testing.T) {
+	s := HelpTopic(nil, HelpMods)
+	if !strings.Contains(s, "`/mod match create` enters a result at once; `set-score|void` preview first (select **Confirm**)") ||
+		strings.Contains(s, "create|set-score") {
+		t.Fatal(s)
+	}
+}
