@@ -1120,6 +1120,10 @@ opt-in roles; no emoji in the new or changed texts; "Select" for buttons.
   subcommands (13 entries; at most 25 options at every level). Default permission Manage Messages; setup still
   needs Manage Server (CanSetup). A group interaction is rewritten to the old command's shape first, so handlers,
   cooldowns and autocomplete are unchanged.
+  Batch 31: /mod stays at Manage Messages. Discord's default permission is per command (not per subcommand) and
+  needs all of its bits, so it can't say "Manage Messages or Manage Server": an admin with Manage Server but not
+  Manage Messages (and not Administrator) doesn't see /mod; /help mods tells them to allow /mod for their role under
+  Server Settings > Integrations, or to add Manage Messages. No default would put /mod in every player's list.
 - Removed commands disappear through the bulk overwrite. Every text naming them now names the new place (panel,
   help, rules post, error texts, data policy, tournament and restore texts, the mod log).
 - **Database**: no schema change; consolidate rewrites guild_settings and the meta keys it already used.

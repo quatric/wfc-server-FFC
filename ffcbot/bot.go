@@ -87,6 +87,12 @@ func (b *Bot) ctx() (context.Context, context.CancelFunc) {
 // Server). That is only what Discord SHOWS: server admins can change it under Server Settings > Integrations, and
 // the bot's own checks (CanModerate, CanRunTournament, CanSetup) stay the real gate. Every server gets this exact
 // list by a bulk overwrite (onGuildCreate, reloadConfig), so commands removed here disappear from Discord.
+//
+// Batch 31: /mod (with the setup group since batch 29) stays at Manage Messages. Discord's default_member_permissions
+// needs ALL of its bits and is per command, not per subcommand, so "Manage Messages or Manage Server" can't be said:
+// Manage Server would hide /mod from mods who only have Manage Messages (the many), no default would show it to every
+// player. Administrators and the owner always see it; an admin with Manage Server but not Manage Messages (the few)
+// is told how to get it in /help mods (allow /mod under Server Settings > Integrations, or Manage Messages).
 var (
 	permModOnly   int64 = discordgo.PermissionManageMessages
 	permSetupOnly int64 = discordgo.PermissionManageGuild

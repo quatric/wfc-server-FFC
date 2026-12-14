@@ -379,3 +379,25 @@ func TestBatch31HelpModsMatchCreate(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// /mod stays at Manage Messages (Discord can't say "or Manage Server"); an admin with Manage Server only can read
+// /help mods, which says how to see /mod.
+func TestBatch31ModVisibility(t *testing.T) {
+	var mod *discordgo.ApplicationCommand
+	for _, c := range commands {
+		if c.Name == "mod" {
+			mod = c
+		}
+	}
+	if mod == nil || mod.DefaultMemberPermissions == nil || *mod.DefaultMemberPermissions != discordgo.PermissionManageMessages {
+		t.Fatal(mod)
+	}
+	b, fd, _ := restoreTestBot(t)
+	adm := member("5")
+	adm.Permissions = discordgo.PermissionManageGuild
+	b.onInteraction(b.s, slash(testMain, adm, "help", strOpt("topic", HelpMods)))
+	if out := sentText(fd.take()); !strings.Contains(out, "No `/mod`? It shows with Manage Messages; or allow it") ||
+		!strings.Contains(out, "Server Settings › Integrations") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+}
