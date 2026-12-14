@@ -344,19 +344,26 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "h2h":
 			b.cmdH2H(i, g, d.Options)
 		case "settings": // batch 29: unlink (was /unlink) and forget_me (was /forget-me), each on its own
-			unlink, forget := optString(d.Options, "unlink"), false
-			if v, ok := optBool(d.Options, "forget_me"); ok {
+			// batch 31: forget_me:False is the same as not giving it (it isn't a second option next to unlink)
+			opts := make([]*discordgo.ApplicationCommandInteractionDataOption, 0, len(d.Options))
+			for _, o := range d.Options {
+				if !(o.Name == "forget_me" && o.Type == discordgo.ApplicationCommandOptionBoolean && !o.BoolValue()) {
+					opts = append(opts, o)
+				}
+			}
+			unlink, forget := optString(opts, "unlink"), false
+			if v, ok := optBool(opts, "forget_me"); ok {
 				forget = v
 			}
 			switch {
-			case (unlink != "" || forget) && len(d.Options) > 1:
+			case (unlink != "" || forget) && len(opts) > 1:
 				b.replyEphemeral(i, "Use `unlink` or `forget_me` on its own.")
 			case unlink != "":
 				b.cmdUnlink(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "friend_code", Type: discordgo.ApplicationCommandOptionString, Value: unlink}})
 			case forget:
 				b.cmdForgetMe(i)
 			default:
-				b.cmdSettings(i, d.Options)
+				b.cmdSettings(i, opts)
 			}
 		case "forget-me":
 			b.cmdForgetMe(i)

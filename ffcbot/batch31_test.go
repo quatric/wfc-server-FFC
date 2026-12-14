@@ -401,3 +401,29 @@ func TestBatch31ModVisibility(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// /settings unlink:X forget_me:False unlinks (False is the same as not giving forget_me); with forget_me:True it is
+// still refused (each on its own).
+func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	b, fd := b31Bot(t, api)
+	for _, v := range []bool{false, true} {
+		raw := fmt.Sprintf(`{"id":"i31","application_id":"app","type":2,"token":"tok","guild_id":"main","channel_id":"public",
+		"member":{"user":{"id":"%s"},"roles":[],"permissions":"0"},
+		"data":{"id":"cmd","name":"settings","type":1,"options":[{"type":3,"name":"unlink","value":"1234 5678 9012"},{"type":5,"name":"forget_me","value":%v}]}}`, b31Owner, v)
+		var i discordgo.InteractionCreate
+		if err := json.Unmarshal([]byte(raw), &i); err != nil {
+			t.Fatal(err)
+		}
+		b.onInteraction(b.s, &i)
+		calls := fd.take()
+		u := api.got()
+		if !v {
+			if r := b31Reply(t, calls); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 {
+				t.Fatal(r, u)
+			}
+		} else if out := sentText(calls); !strings.Contains(out, "Use `unlink` or `forget_me` on its own.") || len(u) != 0 {
+			t.Fatal(out, u)
+		}
+	}
+}
