@@ -299,7 +299,7 @@ func (b *Bot) lfbPublish(ctx context.Context, g *GuildConfig, ch, text string, p
 			return
 		}
 	}
-	msg, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()})
+	msg, err := b.s.ChannelMessageSendComplex(ch, silent(&discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("lfb board post in %s: %v", g.GuildID, err)
 		return

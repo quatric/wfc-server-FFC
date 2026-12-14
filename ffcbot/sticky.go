@@ -259,7 +259,7 @@ func (b *Bot) movePanel(ctx context.Context, r stickyRef) {
 	if cur, _ := kv.Meta(ctx, metaPanelMsg+r.guildID); cur != r.msgID {
 		return // re-posted meanwhile (/setup or the deleted-panel check)
 	}
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, PanelMessage(b.panelStatusLine()))
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(PanelMessage(b.panelStatusLine())))
 	if err != nil {
 		log.Printf("sticky: panel post in %s: %v", r.guildID, err)
 		return
@@ -291,8 +291,8 @@ func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
 		return
 	}
 	text, pings := b.lfbText(g, es, online), b.cfg().LFBPings(g)
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, &discordgo.MessageSend{Content: text, Components: LFBButtons(pings),
-		AllowedMentions: noMentions()})
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: LFBButtons(pings),
+		AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: lfb board post in %s: %v", r.guildID, err)
 		return
@@ -326,7 +326,7 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 	d := b.dashData(ctx, g)
 	text, comps := DashboardText(d), DashboardButtons(d)
 	full := text + "\nUpdated " + ts(b.now(), "R") + "."
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
 		return

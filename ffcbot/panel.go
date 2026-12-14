@@ -153,7 +153,7 @@ func (b *Bot) setupPanel(g *GuildConfig, ch string) string {
 
 // postPanel posts the panel in ch and stores its id. Returns a problem text, "" when it was posted.
 func (b *Bot) postPanel(ctx context.Context, guildID, ch string) string {
-	msg, err := b.s.ChannelMessageSendComplex(ch, PanelMessage(b.panelStatusLine()))
+	msg, err := b.s.ChannelMessageSendComplex(ch, silent(PanelMessage(b.panelStatusLine())))
 	if err != nil {
 		log.Printf("panel post in %s: %v", guildID, err)
 		return "Couldn't post the panel in <#" + ch + "> (can I send messages there?)."

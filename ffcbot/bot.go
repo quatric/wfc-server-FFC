@@ -230,6 +230,14 @@ func optInt(opts []*discordgo.ApplicationCommandInteractionDataOption, name stri
 	return 0
 }
 
+// silent sends m as a Discord "silent" message: it shows up, but nobody's notification settings fire for it.
+// Used for the messages the bot keeps at the bottom of a channel (board, panel, dashboard): each move is a new
+// message, and without this every move notified people who get notified for all messages in that channel.
+func silent(m *discordgo.MessageSend) *discordgo.MessageSend {
+	m.Flags |= discordgo.MessageFlagsSuppressNotifications
+	return m
+}
+
 func noMentions() *discordgo.MessageAllowedMentions {
 	return &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 }

@@ -44,6 +44,10 @@ func TestStickyBoardMovesAfterPingPostgres(t *testing.T) {
 	if len(callsTo(calls, "PATCH", "/channels/lfbch/messages/"+old)) != 1 || len(callsTo(calls, "POST", "/channels/lfbch/messages")) != 1 {
 		t.Fatal(sentText(calls))
 	}
+	// batch 32: the role ping is a normal message (it must notify the role); the board moves below are silent.
+	if ping := callsTo(calls, "POST", "/channels/lfbch/messages")[0].Body; strings.Contains(ping, `"flags"`) {
+		t.Fatal("the role ping is silent:", ping)
+	}
 	clk.add(61 * time.Second)
 	b.stickyDue()
 	calls = sd.take()
@@ -54,6 +58,9 @@ func TestStickyBoardMovesAfterPingPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	body := posts[0].Body
+	if !strings.Contains(body, `"flags":4096`) {
+		t.Fatal("the board move isn't a silent message:", body)
+	}
 	for _, want := range []string{"1 player looking", "123456 789012", "7 online", "lfb:on", "lfb:ping", "wants: A tier"} {
 		if !strings.Contains(body, want) {
 			t.Fatal(want, body)
