@@ -436,6 +436,9 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - `ffc_country_daily` (only with `countryDB`, an OFFLINE .mmdb file such as DB-IP Lite read once at start by
   ffccollect/mmdb.go): logins per day per country (`ZZ` = unknown). The login IP is looked up in memory and never
   stored here; the privacy page says so only while it is on.
+- `ffc_online_samples` (batch 37): every 15 minutes (row time = the quarter hour, UTC), the `/api/ffc/online`
+  counters: `online`, `matchmaking` (QR2 sessions: searching / hosting / in a match), `in_battle`, `modded`, `vanilla`.
+  Counts only; the primary key on `sampled_at` serves time-range reads. A restart inside a quarter keeps the first row.
 - `GET /api/ffc/admin/stats_daily?days=N` (moderator, default 14, max 120): snapshots, downloads, restore funnel,
   country totals and searches per day (counts by outcome, median wait, median wait of matched searches).
 - ffcbot `bot_events` (its own database): link_started/done/expired, report_posted/answered, final, disputed,

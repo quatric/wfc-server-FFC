@@ -16,6 +16,8 @@ import (
 //   ffc_daily_snapshot   per server day: distinct players, peak online, battle sessions, logins, disk use and
 //                        the newest backup's age. Updated through the day, final after the day's reset.
 //   ffc_country_daily    per server day and country: logins (only with <countryDB>).
+//   ffc_online_samples   every 15 minutes (batch 37): players online, in matchmaking and in a battle, and the
+//                        modded/vanilla split, the same counters as GET /api/ffc/online. Counts only.
 //   ffc_battles.who_left which side ended the battle (host, guest, both, unknown); the column is added with the
 //                        ffc_play.go tables, ffcplay fills it only with stats on.
 
@@ -64,6 +66,15 @@ CREATE TABLE IF NOT EXISTS public.ffc_daily_snapshot (
 	newest_backup_age_h real,
 	created_at timestamp without time zone NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'),
 	updated_at timestamp without time zone NOT NULL DEFAULT (now() AT TIME ZONE 'UTC')
+);
+
+CREATE TABLE IF NOT EXISTS public.ffc_online_samples (
+	sampled_at timestamp without time zone PRIMARY KEY,
+	online integer NOT NULL DEFAULT 0,
+	matchmaking integer NOT NULL DEFAULT 0,
+	in_battle integer NOT NULL DEFAULT 0,
+	modded integer NOT NULL DEFAULT 0,
+	vanilla integer NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS public.ffc_country_daily (
@@ -341,3 +352,45 @@ func (c *Connection) StatsSince(fromDay, fromTime time.Time) (StatsDaily, error)
 }
 
 func dayText(day time.Time) string { return day.UTC().Format("2006-01-02") }
+
+// OnlineSample is one 15-minute sample of the /api/ffc/online counters (batch 37).
+type OnlineSample struct {
+	At          time.Time `json:"at"`
+	Online      int       `json:"online"`
+	Matchmaking int       `json:"matchmaking"`
+	InBattle    int       `json:"in_battle"`
+	Modded      int       `json:"modded"`
+	Vanilla     int       `json:"vanilla"`
+}
+
+// InsertOnlineSample stores one sample; a second sample for the same time (a restart inside the quarter hour) is
+// ignored. The primary key (sampled_at) is the index time-range reads use.
+func (c *Connection) InsertOnlineSample(s OnlineSample) error {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, `INSERT INTO ffc_online_samples (sampled_at, online, matchmaking, in_battle, modded, vanilla)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (sampled_at) DO NOTHING`,
+		s.At.UTC(), s.Online, s.Matchmaking, s.InBattle, s.Modded, s.Vanilla)
+	return err
+}
+
+// OnlineSamples: the samples in [from, to), oldest first (at most limit).
+func (c *Connection) OnlineSamples(from, to time.Time, limit int) ([]OnlineSample, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT sampled_at, online, matchmaking, in_battle, modded, vanilla FROM ffc_online_samples
+		WHERE sampled_at >= $1 AND sampled_at < $2 ORDER BY sampled_at LIMIT $3`, from.UTC(), to.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OnlineSample{}
+	for rows.Next() {
+		var s OnlineSample
+		if err := rows.Scan(&s.At, &s.Online, &s.Matchmaking, &s.InBattle, &s.Modded, &s.Vanilla); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

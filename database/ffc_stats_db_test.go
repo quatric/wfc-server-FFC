@@ -25,6 +25,7 @@ func TestFFCStatsPostgres(t *testing.T) {
 		for _, q := range []string{`DELETE FROM ffc_searches WHERE profile_id BETWEEN 900000401 AND 900000409`,
 			`DELETE FROM ffc_downloads WHERE day >= '2031-01-01'`, `DELETE FROM ffc_restore_funnel WHERE day >= '2031-01-01'`,
 			`DELETE FROM ffc_daily_snapshot WHERE day >= '2031-01-01'`, `DELETE FROM ffc_country_daily WHERE day >= '2031-01-01'`,
+			`DELETE FROM ffc_online_samples WHERE sampled_at >= '2031-01-01'`,
 			`DELETE FROM ffc_playtime_daily WHERE profile_id BETWEEN 900000401 AND 900000409`,
 			`DELETE FROM ffc_battles WHERE host_pid BETWEEN 900000401 AND 900000409`} {
 			db.pool.Exec(db.ctx, q) //nolint:errcheck
@@ -123,5 +124,36 @@ func TestFFCStatsPostgres(t *testing.T) {
 	if len(st.Searches) != 2 || st.Searches[0].Outcome != SearchMatched || st.Searches[0].OpponentPID == nil || *st.Searches[0].OpponentPID != 900000402 ||
 		st.Searches[0].MType == nil || st.Searches[1].MType != nil || st.Searches[1].WaitMS != 60000 {
 		t.Fatalf("%+v", st.Searches)
+	}
+}
+
+// Batch 37: the 15-minute online samples (ffc_online_samples): one row per quarter hour, a repeat is ignored.
+func TestFFCOnlineSamplesPostgres(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	addr := os.Getenv("FFC_TEST_PG_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1"
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
+	defer db.Close()
+	db.UpdateTables()
+	clean := func() { db.pool.Exec(db.ctx, `DELETE FROM ffc_online_samples WHERE sampled_at >= '2031-01-01'`) } //nolint:errcheck
+	clean()
+	defer clean()
+	at := time.Date(2031, 1, 5, 12, 15, 0, 0, time.UTC)
+	for _, s := range []OnlineSample{{At: at, Online: 5, Matchmaking: 2, InBattle: 2, Modded: 1, Vanilla: 1},
+		{At: at, Online: 9}, {At: at.Add(15 * time.Minute), Online: 3}} {
+		if err := db.InsertOnlineSample(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.OnlineSamples(at.Add(-time.Hour), at.Add(time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got[0].At.Equal(at) || got[0].Online != 5 || got[0].InBattle != 2 || got[1].Online != 3 {
+		t.Fatalf("%+v", got)
 	}
 }

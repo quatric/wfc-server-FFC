@@ -48,7 +48,18 @@ type Options struct {
 	Countries             Countries
 }
 
+// OnlineCounts are the /api/ffc/online counters (api/ffc_online.go), sampled every sampleEvery (batch 37).
+type OnlineCounts struct {
+	Online, Matchmaking, InBattle, Modded, Vanilla int
+}
+
+// sampleStore is the optional part of Store for the online samples (database.Connection has it).
+type sampleStore interface {
+	InsertOnlineSample(s database.OnlineSample) error
+}
+
 const (
+	sampleEvery    = 15 * time.Minute
 	flushEvery     = time.Minute
 	derivedEvery   = time.Hour
 	queueSize      = 1024
@@ -77,6 +88,8 @@ type collector struct {
 	stop    chan struct{}
 	done    chan struct{}
 	online  func() int
+	counts  func() OnlineCounts // batch 37: the /api/ffc/online counters, sampled every sampleEvery
+	sampled time.Time           // the quarter hour last sampled
 
 	salts       map[time.Time][32]byte
 	downloads   map[dlKey]*dlAgg
@@ -140,6 +153,13 @@ func (cl *collector) configure(enabled bool, store Store, opts Options) {
 func SetOnline(f func() int) {
 	c.mu.Lock()
 	c.online = f
+	c.mu.Unlock()
+}
+
+// SetOnlineCounts registers the /api/ffc/online counters, stored every 15 minutes (ffc_online_samples).
+func SetOnlineCounts(f func() OnlineCounts) {
+	c.mu.Lock()
+	c.counts = f
 	c.mu.Unlock()
 }
 
@@ -209,11 +229,17 @@ func (cl *collector) ticker() {
 // previous day right after a reset.
 func (cl *collector) tick() {
 	cl.mu.Lock()
-	online := cl.online
+	online, counts := cl.online, cl.counts
+	quarter := cl.now().UTC().Truncate(sampleEvery)
+	wantSample := counts != nil && cl.enabled && quarter.After(cl.sampled)
 	cl.mu.Unlock()
 	n := -1
 	if online != nil {
 		n = online() // outside our lock: the callback takes gpcm's own mutex
+	}
+	var sample OnlineCounts
+	if wantSample {
+		sample = counts() // outside our lock too (gpcm and qr2 mutexes)
 	}
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
@@ -224,6 +250,18 @@ func (cl *collector) tick() {
 	today := cl.day(now)
 	if n >= 0 {
 		cl.notePeak(today, n)
+	}
+	if wantSample && quarter.After(cl.sampled) {
+		cl.sampled = quarter
+		row := database.OnlineSample{At: quarter, Online: sample.Online, Matchmaking: sample.Matchmaking, InBattle: sample.InBattle,
+			Modded: sample.Modded, Vanilla: sample.Vanilla}
+		cl.enqueue(func(st Store) {
+			if ss, ok := st.(sampleStore); ok {
+				if err := ss.InsertOnlineSample(row); err != nil {
+					logging.Error("FFCSTATS", "Online sample write failed:", err)
+				}
+			}
+		})
 	}
 	cl.flushLocked()
 	if !today.Equal(cl.curDay) {

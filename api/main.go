@@ -5,6 +5,7 @@ import (
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffcbonus"
+	"wwfc/ffccollect"
 	"wwfc/ffcstats"
 )
 
@@ -71,6 +72,11 @@ func StartServer(reload bool) {
 	ffcbonus.NewsSource = ffcNews   // #76 in-game news (ffc_news.go)
 	ffcbonus.BadgeSource = ffcBadge // #78 Plaza ghost badges (ffc_badge.go)
 	ffcstats.Names = ffcLbNames     // #52 leaderboard names (ffc_lbnames.go)
+	// Batch 37: the dashboard stores these counters every 15 minutes (ffc_online_samples; only with <ffcStats>).
+	ffccollect.SetOnlineCounts(func() ffccollect.OnlineCounts {
+		c, _ := ffcOnlineNow()
+		return ffccollect.OnlineCounts{Online: c.Online, Matchmaking: c.Matchmaking, InBattle: c.InBattle, Modded: c.Modded, Vanilla: c.Vanilla}
+	})
 
 	db.RegisterEvents(config, registeredEventTypes)
 }

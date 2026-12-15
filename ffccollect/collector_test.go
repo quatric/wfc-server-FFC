@@ -19,6 +19,14 @@ type fakeStore struct {
 	peak      map[string]int
 	derived   map[string]database.SnapshotDerived
 	countArgs [][3]time.Time
+	samples   []database.OnlineSample
+}
+
+func (f *fakeStore) InsertOnlineSample(x database.OnlineSample) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.samples = append(f.samples, x)
+	return nil
 }
 
 func newFake() *fakeStore {
@@ -247,5 +255,40 @@ func TestDisabledHooksAreNoOps(t *testing.T) {
 	}
 	if backupAgeHours("", "x", t0) != nil || backupAgeHours(t.TempDir(), "wwfc-*", t0) != nil {
 		t.Fatal("backup age without files")
+	}
+}
+
+// Batch 37 (data review "Online counts"): the /api/ffc/online counters are stored once per quarter hour, at the
+// quarter's start time, however many minute ticks fall inside it; nothing without a counter or with stats off.
+func TestOnlineSamplesEvery15Minutes(t *testing.T) {
+	st := newFake()
+	cl, now := newTest(st, Options{WorkDir: t.TempDir()})
+	n := 0
+	cl.counts = func() OnlineCounts {
+		n++
+		return OnlineCounts{Online: 4, Matchmaking: 2, InBattle: 2, Modded: 1, Vanilla: 1}
+	}
+	*now = time.Date(2026, 12, 7, 15, 7, 0, 0, time.UTC)
+	for i := 0; i < 40; i++ { // 15:07 .. 15:46, one tick a minute
+		cl.tick()
+		*now = now.Add(time.Minute)
+	}
+	drain(cl)
+	want := []time.Time{time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC), time.Date(2026, 12, 7, 15, 15, 0, 0, time.UTC),
+		time.Date(2026, 12, 7, 15, 30, 0, 0, time.UTC), time.Date(2026, 12, 7, 15, 45, 0, 0, time.UTC)}
+	if len(st.samples) != len(want) || n != len(want) {
+		t.Fatalf("samples %+v (counter read %d times), want one per quarter hour", st.samples, n)
+	}
+	for i, s := range st.samples {
+		if !s.At.Equal(want[i]) || s.Online != 4 || s.Matchmaking != 2 || s.InBattle != 2 || s.Modded != 1 || s.Vanilla != 1 {
+			t.Fatalf("sample %d: %+v", i, s)
+		}
+	}
+	cl.enabled = false
+	*now = now.Add(time.Hour)
+	cl.tick()
+	drain(cl)
+	if len(st.samples) != len(want) {
+		t.Fatal("sampled with stats off")
 	}
 }
