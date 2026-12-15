@@ -1349,6 +1349,9 @@ func (b *Bot) afterChangeForce(ctx context.Context, m *Match, prev string, force
 			b.event(ctx, EventVoided, m.ID, "")
 		}
 	}
+	if m.Report.State == StateFinal && (m.Report.State != prev || force) {
+		b.calibEvent(ctx, m) // batch 38 item 5: (games, duration) of a final session
+	}
 	if force || m.Report.State == StateFinal || m.Report.State == StateVoid || prev == StateFinal {
 		changed := b.replay(ctx)
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
