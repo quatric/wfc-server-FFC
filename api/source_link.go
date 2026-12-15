@@ -89,7 +89,8 @@ func withSourceFooter(page string) string {
 }
 
 // sourceRequestURL is where players ask for the source when the repository is private (config.xml
-// <sourceURL>request</sourceURL>, owner 2026-12-12: the repository stays private, the pages offer the source on
+// <sourceURL>request</sourceURL>, owner 2026-12-12, while the repository was private; batch 37: it is public, the default
+// link is used again - "request" is kept as an option): the pages offer the source on
 // request instead of linking a repository players can't open).
 const sourceRequestURL = "https://discord.gg/Qrtjxj4"
 

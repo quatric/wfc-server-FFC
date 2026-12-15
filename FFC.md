@@ -518,3 +518,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   (`/api/groups`) and bot API answers and their OPTIONS preflights carry none.
 - IPv6: the public `/api/ffc/*` limit, the admin failed-auth limit and the bot failed-key limit count an IPv6 client by
   its /64 (as the restore and patch limiters already did). The host has no IPv6 today.
+- Source footer (AGPL): the repository is public and update.sh only deploys commits that are on it, so the owner
+  approved the default GitHub link. No code change: in the live `/opt/wfc/config.xml` delete the line
+  `<sourceURL>request</sourceURL>` (absent = `https://github.com/totomam/wfc-server-FFC`; or set it to that URL),
+  then restart. The footer then links `https://github.com/totomam/wfc-server-FFC/tree/<running commit>` (the commit
+  comes from the binary's build info; update.sh builds from the git checkout, so it is set).
