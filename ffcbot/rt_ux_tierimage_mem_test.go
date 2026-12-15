@@ -136,7 +136,9 @@ func TestRTUXTierListImageMemoryPostgres(t *testing.T) {
 	if dd.files.Load() != 1 || dd.byURL.Load() != users-1 {
 		t.Fatalf("expected 1 upload and %d answers by URL, got %d and %d", users-1, dd.files.Load(), dd.byURL.Load())
 	}
-	if grow > 40<<20 {
+	// The race detector's shadow memory inflates the heap (32 MB here becomes about 40 MB), so the bound only holds
+	// in a normal build.
+	if !raceBuild && grow > 40<<20 {
 		t.Errorf("%d members running /tierlist at once grow the heap by %d MB (MemoryMax is 64 MB for the whole process)", users, grow>>20)
 	}
 	// Later calls: no upload.

@@ -172,7 +172,9 @@ func TestPairNeverLimited(t *testing.T) {
 }
 
 // NET-09: once the map is full, a new IP must not cost a full-map scan. 100,000 distinct sources (twice maxKeys)
-// must average under 10 us per Allow call.
+// must average under 100 us per Allow call. A scan of maxKeys buckets per call costs milliseconds; the old 10 us
+// bound was close to the real cost (about 11 us measured on a 1-vCPU host while other packages' tests ran), so the
+// test failed on load alone.
 func TestAllowManyDistinctIPsFast(t *testing.T) {
 	Reset()
 	defer Reset()
@@ -191,8 +193,8 @@ func TestAllowManyDistinctIPsFast(t *testing.T) {
 		}
 		Allow(QR2Packet, ip)
 	}
-	if per := time.Since(start) / n; per > 10*time.Microsecond {
-		t.Fatalf("%v per Allow with %d distinct IPs (want < 10us)", per, n)
+	if per := time.Since(start) / n; per > 100*time.Microsecond {
+		t.Fatalf("%v per Allow with %d distinct IPs (want < 100us)", per, n)
 	}
 	if k := Keys(); k > maxKeys {
 		t.Fatalf("%d buckets kept, maxKeys %d", k, maxKeys)
