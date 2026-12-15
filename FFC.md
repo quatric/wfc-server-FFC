@@ -464,3 +464,6 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   for the PvE record (the modded ROM's matchmaking timeout turned into a CPU battle), and the existing `pve_result`
   (now also stored, not only sent to webhooks). The ROM's decision to offer PvE is not visible to the server; an
   "offered" count is the Battle with Anyone searches that ended without a match (`ffc_searches`).
+- Team Plaza activity: `ffc_downloads` kind `plaza`, item = the Sake operation (CreateRecord, UpdateRecord,
+  SearchForRecords, GetSpecificRecords, GetRandomRecords, RateRecord, ...): requests per server day by authenticated FFC
+  players and `unique_players` (profile ids hashed in memory). Event-team windows (`ffc_plaza_events`) are not split out.

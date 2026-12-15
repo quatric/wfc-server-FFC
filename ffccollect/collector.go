@@ -416,6 +416,9 @@ const (
 	// The player is the requester's address (IPv6 by /64), hashed with the day's salt in memory like every other
 	// player id here: only the day's distinct count is stored, never the address.
 	KindPatch = "patch"
+	// KindPlaza (batch 37): Team Plaza (Sake) requests of FFC per day, item = the Sake operation (CreateRecord,
+	// SearchForRecords, GetSpecificRecords, RateRecord, ...), player = the profile id (hashed in memory).
+	KindPlaza = "plaza"
 )
 
 // Download: one served download of item (kind above). player is the request's player id (DWC userid), only used

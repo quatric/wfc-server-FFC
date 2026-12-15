@@ -9,6 +9,7 @@ import (
 	"strings"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffccollect"
 	"wwfc/logging"
 
 	"github.com/jackc/pgx/v4"
@@ -238,6 +239,7 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 			logging.Error(moduleName, "Failed to get request identity:", aurora.Cyan(result))
 			response.Body.setResultTag(xmlName, result)
 		} else {
+			countPlaza(gameInfo, soap.Body.Data.XMLName.Local, profileId)
 			response.Body = handler(moduleName, profileId, gameInfo, soap.Body.Data)
 		}
 	} else {
@@ -777,4 +779,17 @@ var sakeStoredRecordFields = func(gameID int, ownerID int32, tableID string, rec
 		return nil, err
 	}
 	return records[0].Fields, nil
+}
+
+// plazaCount is ffccollect.Download (a test replaces it); a no-op unless <ffcStats><enabled>.
+var plazaCount = ffccollect.Download
+
+// countPlaza (batch 37, data review "Team Plaza activity"): one FFC Sake request of an authenticated player, per
+// server day and operation, with distinct players (ffc_downloads kind plaza). Other games are not counted. op is the
+// name of a known operation (the handler map), never request text.
+func countPlaza(gameInfo common.GameInfo, op string, profileId uint32) {
+	if gameInfo.Name != pveGameName {
+		return
+	}
+	plazaCount(ffccollect.KindPlaza, op, []byte(strconv.FormatUint(uint64(profileId), 10)))
 }
