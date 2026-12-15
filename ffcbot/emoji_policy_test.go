@@ -28,14 +28,16 @@ import (
 )
 
 func TestEmojiRunes(t *testing.T) {
-	for _, s := range []string{"✅", "❌", "⚠️", "⚠", "✔", "✖", "✓", "🏆", "👑", "⏰", "⏳", "⌛", "⏱", "⏭", "⚔", "⚖",
+	for _, s := range []string{"✅", "❌", "⚠️", "⚠", "✔", "✖", "☑", "✗", "🏆", "👑", "⏰", "⏳", "⌛", "⏱", "⏭", "⚔", "⚖",
 		"1️⃣", "#⃣", "🇫🇷", "🔟", "👍🏽", "👨‍👩‍👧", "ℹ", "↩", "⭐", "⬆", "◀️", "▶️", "️", "🟢", "⚪", "🗓", "♻"} {
 		if !hasEmoji(s) {
 			t.Errorf("%q (%U) not seen as emoji", s, []rune(s))
 		}
 	}
 	for _, s := range []string{"·", "—", "–", "→", "↑", "↓", "↳", "•", "«", "»", "…", "≈", "−", "±", "★", "☆", "━", "─",
-		"│", "▰", "▱", "▾", "◀", "▶", "›", "”", "#1", "<:ffc_lp:123>", "Bo3 3–2"} {
+		"│", "▰", "▱", "▾", "◀", "▶", "›", "”", "#1", "<:ffc_lp:123>", "Bo3 3–2",
+		"✓", "✓ **Agree**"} { // U+2713, the plain check mark: allowed by the owner (2026-12-15), only that code point
+
 		if hasEmoji(s) {
 			t.Errorf("%q (%U) seen as emoji", s, []rune(s))
 		}

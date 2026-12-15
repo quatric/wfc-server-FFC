@@ -22,11 +22,33 @@ import (
 //go:embed data/ui
 var uiArt embed.FS
 
-// uiIconKeys: every UI icon key, in upload order.
+// uiIconKeys: every UI icon key, in upload order. ui_check is a text glyph (uiTextIcons), never uploaded. The Win,
+// Draw and Lose banners are not inline icons (unreadable at 22 px): they are the result cards' thumbnails
+// (uiBannerKeys, result_card.go).
 var uiIconKeys = []string{
 	"ui_check", "ui_cross", "ui_warn", "ui_info", "ui_trophy", "ui_crown", "ui_first", "ui_second", "ui_third",
-	"ui_win", "ui_lose", "ui_draw", "ui_vs", "ui_timer", "ui_star", "ui_up", "ui_down", "ui_friend", "ui_online",
-	"ui_lock", "ui_restore",
+	"ui_vs", "ui_timer", "ui_star", "ui_up", "ui_down", "ui_friend", "ui_online", "ui_lock", "ui_restore", "ui_new",
+}
+
+// uiTextIcons: keys shown as a plain text glyph instead of an uploaded picture (owner, 2026-12-15: a plain check
+// mark, U+2713, the one non-ASCII mark allowed by the emoji policy). Always present; no upload.
+var uiTextIcons = map[string]string{"ui_check": "\u2713"}
+
+// uiBannerKeys: the result-card banners (data/ui/<key>.png, 160 px wide), uploaded as-is as the application emoji
+// "ffc_<key>" and used only through their CDN URL (uiBannerURL), never inline.
+var uiBannerKeys = []string{"card_win", "card_draw"}
+
+// uiBannerSet: banner key -> application emoji id, for the banners that are uploaded (nil = none).
+var uiBannerSet atomic.Pointer[map[string]string]
+
+// uiBannerURL: the CDN URL of key's uploaded banner ("https://cdn.discordapp.com/emojis/<id>.png"), "" without it.
+func uiBannerURL(key string) string {
+	if p := uiBannerSet.Load(); p != nil {
+		if id := (*p)[key]; id != "" {
+			return "https://cdn.discordapp.com/emojis/" + id + ".png"
+		}
+	}
+	return ""
 }
 
 // uiIconSet: key -> "<:ffc_ui_check:id>" for the icons that are uploaded (nil = none). Package-level because the
@@ -35,6 +57,9 @@ var uiIconSet atomic.Pointer[map[string]string]
 
 // uiIcon: the application-emoji text of key, or "" when that icon isn't uploaded (or the key is unknown).
 func uiIcon(key string) string {
+	if g, ok := uiTextIcons[key]; ok {
+		return g
+	}
 	if p := uiIconSet.Load(); p != nil {
 		return (*p)[key]
 	}
@@ -50,6 +75,16 @@ func iconText(key, text string) string {
 		return ic + " " + text
 	}
 	return text
+}
+
+// uiButtonLabel: a button label with key's text glyph in front ("✓ Agree"); Discord's button emoji must be a real
+// emoji, so a text icon goes into the label. Uploaded icons go in the Emoji field instead (uiButtonEmoji): the
+// label is left as is for them. At most 80 characters (label).
+func uiButtonLabel(key, text string) string {
+	if g, ok := uiTextIcons[key]; ok {
+		return label(g + " " + text)
+	}
+	return label(text)
 }
 
 // uiButtonEmoji: key's icon for a button (Discord puts it before the label), nil without it.
@@ -83,8 +118,12 @@ func uiIconPNG(key string) []byte {
 func (b *Bot) prepareUIIcons(ctx context.Context) {
 	appID := b.cfg().AppID
 	var want []string
-	for _, k := range uiIconKeys {
-		if uiIconArt(k) != nil {
+	banner := map[string]bool{}
+	for _, k := range uiBannerKeys {
+		banner[k] = true
+	}
+	for _, k := range append(append([]string{}, uiIconKeys...), uiBannerKeys...) {
+		if _, text := uiTextIcons[k]; !text && uiIconArt(k) != nil {
 			want = append(want, k)
 		}
 	}
@@ -102,13 +141,16 @@ func (b *Bot) prepareUIIcons(ctx context.Context) {
 			have[e.Name] = e.ID
 		}
 	}
-	icons := map[string]string{}
+	icons, banners := map[string]string{}, map[string]string{}
 	created := 0
 	for _, k := range want {
 		name := "ffc_" + k
 		id := have[name]
 		if id == "" {
-			img, err := scalePNG(k, uiIconArt(k), 128)
+			img, err := uiIconArt(k), error(nil)
+			if !banner[k] { // banners go up as they are (160 px wide); icons scaled up to 128 px by whole pixels
+				img, err = scalePNG(k, img, 128)
+			}
 			if err == nil {
 				var e *discordgo.Emoji
 				e, err = b.s.ApplicationEmojiCreate(appID, &discordgo.EmojiParams{Name: name,
@@ -126,10 +168,15 @@ func (b *Bot) prepareUIIcons(ctx context.Context) {
 			}
 			created++
 		}
-		icons[k] = "<:" + name + ":" + id + ">"
+		if banner[k] {
+			banners[k] = id
+		} else {
+			icons[k] = "<:" + name + ":" + id + ">"
+		}
 	}
 	uiIconSet.Store(&icons)
-	log.Printf("ui icons: %d of %d ready (%d created)", len(icons), len(want), created)
+	uiBannerSet.Store(&banners)
+	log.Printf("ui icons: %d of %d ready (%d created)", len(icons)+len(banners), len(want), created)
 }
 
 // iconPrefix: key's icon and a space, to put before a line; "" without the icon.

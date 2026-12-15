@@ -375,7 +375,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	m.Report.Answer(ClaimA, sc(3, 2, 1), t0)
 	row := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow)
 	if len(row.Components) != 3 || row.Components[0].(discordgo.Button).CustomID != "rep:7:agreea" ||
-		row.Components[0].(discordgo.Button).Label != "Agree: Nate 3–2 Tyra (1 draw)" {
+		row.Components[0].(discordgo.Button).Label != "✓ Agree: Nate 3–2 Tyra (1 draw)" {
 		t.Fatal(row.Components)
 	}
 	m.Report.Answer(ClaimB, ClaimDNF, t0.Add(time.Minute))
@@ -385,7 +385,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	}
 	row = BattleButtons(m, "Nate", strings.Repeat("T", 50))[0].(discordgo.ActionsRow)
 	if len(row.Components) != 4 || row.Components[1].(discordgo.Button).CustomID != "rep:7:agreeb" ||
-		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
+		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✓ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
 		t.Fatal(row.Components)
 	}
 	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {

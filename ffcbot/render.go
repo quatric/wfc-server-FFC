@@ -160,9 +160,9 @@ func FinalLine(m *Match, sc Score) string {
 	}
 	var line string
 	if ww == lw {
-		line = iconPrefix("ui_draw") + fmt.Sprintf("%s drew %d–%d vs %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws)
+		line = fmt.Sprintf("%s drew %d–%d vs %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws)
 	} else {
-		line = iconPrefix("ui_win") + fmt.Sprintf("%s won %d–%d vs %s%s", mention(w), ww, lw, mention(l), draws)
+		line = fmt.Sprintf("%s won %d–%d vs %s%s", mention(w), ww, lw, mention(l), draws)
 	}
 	if !m.Rated {
 		switch {
@@ -205,10 +205,10 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	r := m.Report
 	both := r.ClaimA != ClaimNone && r.ClaimB != ClaimNone
 	if r.ClaimA != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Emoji: uiButtonEmoji("ui_check"), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
 	}
 	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Emoji: uiButtonEmoji("ui_check"), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
 	}
 	row = append(row,
 		discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"},
@@ -216,8 +216,9 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
-// AgreeLabel: "Agree: Nate 3–2 Tyra" (the claim in the A/B frame, plain names); with both answers on the post,
-// "Agree with Tyra: Nate 2–3 Tyra" says whose answer it is. At most 80 characters (Discord's limit).
+// AgreeLabel: "✓ Agree: Nate 3–2 Tyra" (the claim in the A/B frame, plain names); with both answers on the post,
+// "✓ Agree with Tyra: Nate 2–3 Tyra" says whose answer it is. The check mark is part of the label (a button's emoji
+// must be a real emoji). At most 80 characters (Discord's limit), the check mark included.
 func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
 	what := "didn't finish"
 	nameA, nameB, by = truncRunes(nameA, 20), truncRunes(nameB, 20), truncRunes(by, 20)
@@ -228,9 +229,9 @@ func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
 		}
 	}
 	if both {
-		return label("Agree with " + by + ": " + what)
+		return uiButtonLabel("ui_check", "Agree with "+by+": "+what)
 	}
-	return label("Agree: " + what)
+	return uiButtonLabel("ui_check", "Agree: "+what)
 }
 
 // Score form (Discord modal): custom ids, so the submit handler can find the match and the three boxes.

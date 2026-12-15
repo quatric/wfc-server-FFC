@@ -22,18 +22,26 @@ func setUIIcons(t *testing.T, m map[string]string) {
 	t.Cleanup(func() { uiIconSet.Store(nil) })
 }
 
-// Each key works on its own; a missing icon leaves the text as it reads without it (no stray space).
+// Each key works on its own; a missing icon leaves the text as it reads without it (no stray space). ui_check is
+// the plain check mark ✓ (U+2713), always there, never an upload and never a button emoji.
 func TestUIIconsPerKey(t *testing.T) {
-	if uiIcon("ui_check") != "" || iconText("ui_check", "Agree") != "Agree" || iconPrefix("ui_warn") != "" || uiButtonEmoji("ui_check") != nil {
+	if uiIcon("ui_vs") != "" || iconText("ui_vs", "Agree") != "Agree" || iconPrefix("ui_warn") != "" || uiButtonEmoji("ui_vs") != nil {
 		t.Fatal("icons without uploads")
 	}
-	setUIIcons(t, map[string]string{"ui_check": "<:ffc_ui_check:11>"})
-	if iconText("ui_check", "Agree") != "<:ffc_ui_check:11> Agree" || iconText("ui_warn", "Note") != "Note" || iconPrefix("ui_check") != "<:ffc_ui_check:11> " ||
-		iconText("", "x") != "x" || uiIcon("nope") != "" {
+	if uiIcon("ui_check") != "✓" || iconText("ui_check", "**Agree**") != "✓ **Agree**" || iconPrefix("ui_check") != "✓ " ||
+		uiButtonEmoji("ui_check") != nil || uiButtonLabel("ui_check", "Agree") != "✓ Agree" || uiButtonLabel("ui_vs", "Battle") != "Battle" {
+		t.Fatal("check mark")
+	}
+	setUIIcons(t, map[string]string{"ui_vs": "<:ffc_ui_vs:11>", "ui_check": "<:ffc_ui_check:99>"})
+	if iconText("ui_vs", "Agree") != "<:ffc_ui_vs:11> Agree" || iconText("ui_warn", "Note") != "Note" || iconPrefix("ui_vs") != "<:ffc_ui_vs:11> " ||
+		iconText("", "x") != "x" || uiIcon("nope") != "" || uiIcon("ui_check") != "✓" {
 		t.Fatal("per key")
 	}
-	if e := uiButtonEmoji("ui_check"); e == nil || e.Name != "ffc_ui_check" || e.ID != "11" || uiButtonEmoji("ui_cross") != nil {
+	if e := uiButtonEmoji("ui_vs"); e == nil || e.Name != "ffc_ui_vs" || e.ID != "11" || uiButtonEmoji("ui_cross") != nil || uiButtonEmoji("ui_check") != nil {
 		t.Fatal(e)
+	}
+	if l := uiButtonLabel("ui_check", strings.Repeat("x", 100)); len([]rune(l)) != 80 || !strings.HasPrefix(l, "✓ x") {
+		t.Fatal(l)
 	}
 }
 
@@ -51,33 +59,33 @@ func TestUIIconsInText(t *testing.T) {
 	}
 	plain := BattleText(m)
 	check(plain)
-	if !strings.Contains(plain, "select **Agree**, or") || strings.Contains(plain, "<:") {
+	if !strings.Contains(plain, "select ✓ **Agree**, or") || strings.Contains(plain, "<:") {
 		t.Fatal(plain)
 	}
-	if b := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); b.Emoji != nil || b.Label != "Agree: Nate 3–2 Tyra (1 draw)" {
+	if b := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); b.Emoji != nil || b.Label != "✓ Agree: Nate 3–2 Tyra (1 draw)" {
 		t.Fatal(b)
 	}
-	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Fields[3].Value != "OK" {
+	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Fields[3].Value != "✓ OK" {
 		t.Fatal(e.Fields)
 	}
-	setUIIcons(t, map[string]string{"ui_check": "<:ffc_ui_check:11>", "ui_vs": "<:ffc_ui_vs:12>", "ui_win": "<:ffc_ui_win:13>"})
+	setUIIcons(t, map[string]string{"ui_vs": "<:ffc_ui_vs:12>", "ui_warn": "<:ffc_ui_warn:13>"})
 	s := BattleText(m)
 	check(s)
-	if !strings.HasPrefix(s, "<:ffc_ui_vs:12> **<@111> vs <@222>**") || !strings.Contains(s, "select <:ffc_ui_check:11> **Agree**, or") {
+	if !strings.HasPrefix(s, "<:ffc_ui_vs:12> **<@111> vs <@222>**") || !strings.Contains(s, "select ✓ **Agree**, or") {
 		t.Fatal(s)
 	}
-	if b := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); b.Emoji == nil || b.Emoji.ID != "11" || b.Label != "Agree: Nate 3–2 Tyra (1 draw)" {
+	if b := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); b.Emoji != nil || b.Label != "✓ Agree: Nate 3–2 Tyra (1 draw)" {
 		t.Fatal(b)
 	}
 	m.Report = Report{State: StateFinal, Outcome: sc(3, 2, 1)}
 	m.Rated = true
-	if s := FinalLine(m, Score{A: 3, B: 2, D: 1}); !strings.HasPrefix(s, "<:ffc_ui_win:13> <@111> won 3–2 vs <@222> (1 draw)") {
+	if s := FinalLine(m, Score{A: 3, B: 2, D: 1}); !strings.HasPrefix(s, "<@111> won 3–2 vs <@222> (1 draw)") { // no inline banner
 		t.Fatal(s)
 	}
-	if s := FinalLine(m, Score{A: 2, B: 2}); !strings.HasPrefix(s, "<@111> drew 2–2 vs <@222>") { // ui_draw has no art: plain
+	if s := FinalLine(m, Score{A: 2, B: 2}); !strings.HasPrefix(s, "<@111> drew 2–2 vs <@222>") {
 		t.Fatal(s)
 	}
-	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Fields[3].Value != "<:ffc_ui_check:11> OK" {
+	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Fields[3].Value != "✓ OK" {
 		t.Fatal(e.Fields)
 	}
 	if l := BadgesLine(map[string]bool{BadgeChampion: true, BadgeFirstMatch: true}); l != "Badges: First match · Tournament champion" {
@@ -92,9 +100,9 @@ func TestPrepareUIIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := uiIconArt
-	t.Cleanup(func() { uiIconArt = old; uiIconSet.Store(nil) })
+	t.Cleanup(func() { uiIconArt = old; uiIconSet.Store(nil); uiBannerSet.Store(nil) })
 	uiIconArt = func(k string) []byte {
-		if k == "ui_check" || k == "ui_warn" || k == "ui_cross" {
+		if k == "ui_check" || k == "ui_vs" || k == "ui_warn" || k == "ui_cross" || k == "card_win" { // ui_check: a text glyph, never uploaded
 			return art
 		}
 		return nil
@@ -107,8 +115,9 @@ func TestPrepareUIIcons(t *testing.T) {
 	cfg.AppID = "777"
 	b.cfgp.Store(&cfg)
 	b.prepareUIIcons(context.Background())
-	if strings.Join(fe.created, ",") != "ffc_ui_check" || uiIcon("ui_check") != "<:ffc_ui_check:91>" || uiIcon("ui_warn") != "<:ffc_ui_warn:601>" ||
-		uiIcon("ui_cross") != "" || uiIcon("ui_timer") != "" {
+	if strings.Join(fe.created, ",") != "ffc_ui_vs,ffc_card_win" || uiIcon("ui_vs") != "<:ffc_ui_vs:91>" || uiIcon("ui_warn") != "<:ffc_ui_warn:601>" ||
+		uiIcon("ui_cross") != "" || uiIcon("ui_timer") != "" || uiIcon("ui_check") != "✓" || uiIcon("card_win") != "" ||
+		uiBannerURL("card_win") != "https://cdn.discordapp.com/emojis/92.png" || uiBannerURL("card_draw") != "" {
 		t.Fatal(fe.created, *uiIconSet.Load())
 	}
 	// No art at all (the shipped state): no Discord call.
@@ -126,14 +135,14 @@ func TestPrepareUIIcons(t *testing.T) {
 // is a known one.
 func TestUIIconKeys(t *testing.T) {
 	known := map[string]bool{}
-	for _, k := range uiIconKeys {
+	for _, k := range append(append([]string{}, uiIconKeys...), uiBannerKeys...) {
 		known[k] = true
 	}
 	readme, err := os.ReadFile("data/ui/README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range uiIconKeys {
+	for _, k := range append(append([]string{}, uiIconKeys...), uiBannerKeys...) {
 		if !strings.Contains(string(readme), "| "+k+" |") {
 			t.Errorf("README misses %s", k)
 		}
@@ -141,8 +150,15 @@ func TestUIIconKeys(t *testing.T) {
 	ents, _ := os.ReadDir("data/ui")
 	for _, e := range ents {
 		n := e.Name()
-		if n != "README.md" && !(strings.HasSuffix(n, ".png") && known[strings.TrimSuffix(n, ".png")]) {
+		k := strings.TrimSuffix(n, ".png")
+		if n != "README.md" && !(strings.HasSuffix(n, ".png") && known[k]) {
 			t.Errorf("data/ui/%s: not a known icon key", n)
+		}
+		if _, text := uiTextIcons[k]; text && n != "README.md" {
+			t.Errorf("data/ui/%s: %s is a text glyph, never uploaded", n, k)
+		}
+		if raw, _ := os.ReadFile("data/ui/" + n); len(raw) > 256<<10 {
+			t.Errorf("data/ui/%s: over Discord's 256 KB emoji limit", n)
 		}
 	}
 	for _, bd := range Badges {

@@ -1142,10 +1142,18 @@ text as it was then. Where an emoji carried meaning, the words now carry it ("No
 "Champion:", "(new)" on the leaderboard, "@A drew 2–2 vs @B"); decoration is gone.
 
 - **Game icons only.** The /vivo stat and element icons stay (vivo_emoji.go). `ui_icons.go` adds named in-game UI
-  icons (ui_check, ui_cross, ui_warn, ui_info, ui_trophy, ui_crown, ui_first, ui_second, ui_third, ui_win, ui_lose,
-  ui_draw, ui_vs, ui_timer, ui_star, ui_up, ui_down, ui_friend, ui_online, ui_lock, ui_restore). Each works on its
-  own: a `data/ui/<key>.png` is uploaded at start as the application emoji `ffc_<key>` and shown in front of its
-  text; without art the text reads the same, with nothing in front. `data/ui` holds only its README for now.
+  icons (ui_cross, ui_warn, ui_info, ui_trophy, ui_crown, ui_first, ui_second, ui_third, ui_vs, ui_timer, ui_star,
+  ui_up, ui_down, ui_friend, ui_online, ui_lock, ui_restore, ui_new). Each works on its own: a `data/ui/<key>.png`
+  is uploaded at start as the application emoji `ffc_<key>` and shown in front of its text; without art the text
+  reads the same, with nothing in front. Batch 36 ships the art (data/ui/README.md lists which key has which file);
+  ui_crown, ui_friend and ui_online have none (words only).
+- **Check mark** (batch 36, owner): `ui_check` is the plain text check mark ✓ (U+2713), never an upload: "✓ **Agree**",
+  "✓ OK". Buttons get it at the start of the label ("✓ Agree: Nate 3–2 Tyra", within 80 characters), not as a button
+  emoji. The emoji policy allows U+2713 and only that code point.
+- **New players** (batch 36): the leaderboard's "(new)" mark and its legend, and the profile's "Provisional" line,
+  show the game's NEW icon (ui_new) when it is uploaded, else "(new)" / nothing as before.
+- **Win/Draw banners** (batch 36, owner): not inline icons (unreadable at 22 px); the keys ui_win/ui_draw/ui_lose are
+  gone. The banners are the result card's thumbnail instead (see "Result cards").
 - **Linked role.** The role is "Linked"; a config that still says "Linked ✅" is used without the emoji. The role the
   bot made under the old name is renamed in place through the API (by its stored id); if the id is lost, a plain role
   (no permissions, not managed) named "Linked" or "Linked ✅" is taken over instead of making a second one.

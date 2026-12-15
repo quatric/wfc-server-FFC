@@ -210,7 +210,7 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 // turns); the mods topic is offered to and answered for mods only.
 func TestHelpCard(t *testing.T) {
 	idx := HelpIndex(false)
-	for _, step := range []string{"1. `/link`", "2. Battle", "3. Select **Report score**", "4. The other player selects **Agree**"} {
+	for _, step := range []string{"1. `/link`", "2. Battle", "3. Select **Report score**", "4. The other player selects ✓ **Agree**"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
 		}

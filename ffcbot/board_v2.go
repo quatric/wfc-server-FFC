@@ -16,7 +16,7 @@ import (
 // sorts by Rating (default), Level (this season, from the last level sync) or Most active (final matches in the
 // last 30 days). The board is the same list as before (BoardWindow: 5+ rated matches, one in the inactivity window;
 // banned, hidden and deleted players left out); only its order changes. Provisional players (fewer than
-// ProvisionalN rated matches) are marked "(new)". 20 players a page.
+// ProvisionalN rated matches) are marked with the NEW icon, or "(new)" without it (newMark). 20 players a page.
 //
 // Who presses decides where the answer goes: the member who ran /leaderboard turns their own message; anyone else
 // (and anyone on the live leaderboard, livelb.go) gets a private copy they can turn themselves.
@@ -117,7 +117,7 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 			fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d", i+1, name, Shown(p.Rating), p.Wins, p.Losses, p.Draws)
 		}
 		if p.Rated < ProvisionalN {
-			b.WriteString(" (new)")
+			b.WriteString(" " + newMark())
 			provisional = true
 		}
 		b.WriteString("\n")
@@ -130,10 +130,19 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		}
 	}
 	if provisional {
-		fmt.Fprintf(&b, "-# (new) = under %d rated matches.\n", ProvisionalN)
+		fmt.Fprintf(&b, "-# %s = under %d rated matches.\n", newMark(), ProvisionalN)
 	}
 	b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
 	return truncRunes(b.String(), 1990)
+}
+
+// newMark: the "new player" mark (under ProvisionalN rated matches): the game's NEW icon when it is uploaded, else
+// "(new)".
+func newMark() string {
+	if ic := uiIcon("ui_new"); ic != "" {
+		return ic
+	}
+	return "(new)"
 }
 
 // BoardComponents: ◀ ▶ Jump to me, and the sort select.

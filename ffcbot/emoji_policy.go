@@ -6,9 +6,9 @@ import "strings"
 // Unicode emoji; the only pictures are the game's own icons (vivo_emoji.go, through VivoIcons.Icon with its plain-word
 // fallback). emoji_policy_test.go scans every string literal of the bot for the runes below.
 //
-// Kept on purpose (punctuation and plain symbols, not emoji): · — – → ↑ ↓ ↳ • « » … ≈ − ± ★ ☆, the box-drawing and
-// block characters (━ ▰ ▱ ▾), and ◀ ▶ alone (the pager buttons) — never followed by U+FE0F, which is itself an emoji
-// rune here.
+// Kept on purpose (punctuation and plain symbols, not emoji): · — – → ↑ ↓ ↳ • « » … ≈ − ± ★ ☆, the plain check
+// mark ✓ (U+2713 only, owner 2026-12-15), the box-drawing and block characters (━ ▰ ▱ ▾), and ◀ ▶ alone (the pager
+// buttons) — never followed by U+FE0F, which is itself an emoji rune here.
 
 // isEmojiRune: r is a Unicode emoji (or an emoji-only modifier: the variation selector U+FE0F, the keycap U+20E3,
 // the zero-width joiner, the tag characters). Covers the pictographs, emoticons, transport and map symbols,
@@ -19,7 +19,9 @@ func isEmojiRune(r rune) bool {
 	case r >= 0x1F000 && r <= 0x1FAFF: // pictographs, emoticons, flags (regional indicators), skin tones, ...
 		return true
 	case r >= 0x2600 && r <= 0x27BF: // misc. symbols and dingbats
-		return r != 0x2605 && r != 0x2606 // ★ ☆ are plain symbols
+		// ★ ☆ are plain symbols; ✓ (U+2713, the plain check mark) is allowed by the owner (2026-12-15), only that
+		// code point: ✔ ✅ ☑ stay emoji.
+		return r != 0x2605 && r != 0x2606 && r != 0x2713
 	case r == 0xFE0F, r == 0x20E3, r == 0x200D, r >= 0xE0020 && r <= 0xE007F: // emoji presentation, keycap, ZWJ, tags
 		return true
 	case r == 0x203C, r == 0x2049, r == 0x2139, // ‼ ⁉ ℹ
