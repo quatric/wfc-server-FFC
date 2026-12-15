@@ -597,7 +597,11 @@ link codes. Change the text when one of those changes.
 >   kept on the game server, and the ownership checks are kept too. The connection's IP address is cleared after
 >   1 year.
 > - **Bot activity counts**: what the bot did and when (link attempts, battle posts, reports), never message text.
->   No end date.
+>   Batch 38 adds counts with no Discord id: which commands and buttons were used per day (and which `/help error`
+>   codes were looked up), how many battle sessions had 0, 1 or 2 linked players, looking-for-battle steps (joined,
+>   stopped, expired, found a battle, with minutes waited), tournament steps (sign-up, check-in, no-show, set
+>   started and finished, with games played), each final match's number of battles and length, and how many
+>   players were online per hour. No end date.
 > - **Mod log**: a mods-only channel with what mods did (voids, results, restores, with R-codes only) and
 >   `/forget-me` requests (never the reason). Mods delete old posts by hand.
 > - **Game server**: IP addresses are cleared after 1 year; friend codes, in-game names, raw battle reports and
@@ -1206,6 +1210,80 @@ A finished battle's public post is a card (embed) with the game's Win or Draw ba
 - Regression tests: rt_mod_overreach_db_test.go, rt_tourn_crossserver_db_test.go, rt_tourn_joinlock_db_test.go,
   rt_tourn_reopen_test.go, rt_ux_tierimage_mem_test.go, rt_ux_bidi_test.go, safely_test.go, batch36_test.go,
   batch36_db_test.go.
+
+## Batch 38: counts for the dashboard, "Busiest", regulars, head-mod restores (owner-approved, 2026-12-15)
+
+From the 2026-12-15 data review ("New data to collect / BOT" and the insights). Everything collected is counts:
+no Discord id, name, friend code or typed text in the new tables or in an event's data. `/help` > What the bot
+keeps says so ("Counts (commands, board/tournament steps, online per hour; never who)").
+
+- **Command and button use** (`usage_daily`, batch38_usage.go): per server day (06:00 America/New_York reset) and
+  kind: `command` = the command with its group and subcommand ("mod restore resolve"), `button` / `modal` = the
+  custom id's leading plain words ("lfb:on", "rep"; a part with a digit ends it, so match and user ids never get in),
+  `error_code` = the code looked up with `/help error` or `/error` (a code with fix steps or any 5-digit code, else
+  "other"). Kept in memory and added every minute and at shutdown.
+- **Coverage** (`coverage_daily`): every connected session the battle poller reads, linked or not, counted once (after
+  the cursor moves past it) by how many of its two players are linked: `linked0`, `linked1`, `linked2`. Sessions
+  under 2 minutes and banned ones count too (the bot's own posts skip them).
+- **Events** (`bot_events.data`, JSON): `lfb_joined` {tier: "any" | "<label> tier" | "other"} (a typed tier is never
+  stored), `lfb_stopped` / `lfb_expired` {wait_min: minutes on the board}, `lfb_battle` {wait_min: joining -> the
+  session's start}; `t_signup`, `t_checkin` (once per player) {tournament}; `t_noshow` {tournament, set, double};
+  `t_set_start` {tournament, set, round, bracket}; `t_set_done` (decided by play) {tournament, set, games, sessions,
+  play_s, open_min}; `calib` (match_id) {games, duration_s}: every time a session becomes final, and again after a
+  mod's score correction (use the latest per match). Tournament events carry the server in `guild_id`.
+- **Busiest** (batch38_besttime.go): the status poll's online count (every minute) is averaged per hour in New York
+  time and kept in meta `online_hourly` (14 days; written when the hour changes). The weekly post's highlights get
+  "**Busiest:** 9–11 PM ET (last 7 days)": the two hours with the most players on average over the last 7 days. Shown
+  only when every hour was sampled on 5+ of those days and the busiest hours average 1+ player. (The bot API has live
+  counts only; an hourly history is admin-only on the game server, so the bot keeps its own.)
+- **Regulars gone quiet** (batch38_regulars.go): a regular is a linked account with playtime on 3+ server days; quiet
+  = no playtime for 5+ days. The mod dashboard shows "Regulars not seen 5+ days: N" (a count). `/mod regulars` (head
+  mods, private, no pings, 5 lines) lists them longest-away first with their last day, to nudge them in the server.
+  Read from the game server (one playtime call per linked player) at most once an hour; memory only.
+- **Restore resolve: head mods only** (batch 21 builder note): `/mod restore resolve`, its Confirm button and the
+  dashboard's "Resolve onto" refuse every other mod with "Only head mods can do this." (was: only their own restore).
+  list, check, dismiss and undo stay open to mods.
+- **"Your friend is online": not built.** The bot can't tell WHO is online: the bot API gives counts only, and
+  per-profile online state is admin-only on the game server (a server change, outside this bot-only batch). A board
+  line about players who are already listed on the board by name adds little. Revisit with a server-side count of
+  "online pairs who have battled before" (counts only) in a server batch.
+
+### Dashboard queries (bot database, read-only)
+```sql
+-- 1. Command, button and form use per day; /help error codes
+SELECT day, kind, name, n FROM usage_daily WHERE day >= current_date - 30 ORDER BY day, kind, n DESC;
+SELECT name AS code, sum(n) AS lookups FROM usage_daily WHERE kind = 'error_code' AND day >= current_date - 30
+  GROUP BY name ORDER BY lookups DESC;
+-- 2. Coverage: sessions by linked players
+SELECT day, linked0, linked1, linked2, linked0 + linked1 + linked2 AS sessions,
+  round(100.0 * linked2 / NULLIF(linked0 + linked1 + linked2, 0), 1) AS pct_both_linked FROM coverage_daily ORDER BY day;
+-- 3. Looking for battle (server day = New York time minus 6 h)
+SELECT ((at AT TIME ZONE 'America/New_York') - interval '6 hours')::date AS day, kind, count(*) AS n,
+  round(avg((data->>'wait_min')::numeric), 1) AS avg_wait_min
+  FROM bot_events WHERE kind IN ('lfb_joined', 'lfb_stopped', 'lfb_expired', 'lfb_battle') GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT data->>'tier' AS tier, count(*) FROM bot_events WHERE kind = 'lfb_joined' GROUP BY 1 ORDER BY 2 DESC;
+-- 4. Tournament flow
+SELECT (data->>'tournament')::bigint AS tournament, kind, count(*) AS n FROM bot_events
+  WHERE kind IN ('t_signup', 't_checkin', 't_noshow', 't_set_start', 't_set_done') GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT (data->>'tournament')::bigint AS tournament, count(*) AS sets, round(avg((data->>'games')::int), 1) AS avg_games,
+  round(avg((data->>'play_s')::int) / 60.0, 1) AS avg_play_min, round(avg((data->>'open_min')::int), 0) AS avg_open_min
+  FROM bot_events WHERE kind = 't_set_done' GROUP BY 1 ORDER BY 1;
+-- 5. Minutes per battle from final sessions (latest calib row per match that is still final)
+WITH c AS (SELECT DISTINCT ON (e.match_id) e.match_id, (e.data->>'games')::int AS games, (e.data->>'duration_s')::int AS duration_s
+  FROM bot_events e JOIN matches m ON m.id = e.match_id
+  WHERE e.kind = 'calib' AND m.state = 'final' AND e.at >= now() - interval '30 days' ORDER BY e.match_id, e.id DESC)
+SELECT count(*) AS sessions, sum(games) AS battles,
+  round(sum(duration_s)::numeric / NULLIF(sum(games), 0) / 60, 1) AS min_per_battle FROM c;
+--    the same pairs for sessions finalised before batch 38 (straight from matches):
+SELECT id, split_part(substr(outcome, 2), '-', 1)::int + split_part(outcome, '-', 2)::int
+  + split_part(outcome, '-', 3)::int AS games, duration_s FROM matches WHERE state = 'final' AND outcome LIKE 's%';
+-- 7. Online samples per hour (New York time)
+SELECT j.hour, (j.v->>'s')::int AS sum_online, (j.v->>'n')::int AS samples
+  FROM meta, jsonb_each(meta.value::jsonb) AS j(hour, v) WHERE meta.key = 'online_hourly' ORDER BY j.hour;
+```
+Tests: batch38_usage_test.go, batch38_coverage_test.go, batch38_lfb_test.go, batch38_tourn_test.go, batch38_calib_test.go,
+batch38_besttime_test.go, batch38_regulars_test.go, batch38_restore_test.go, batch38_policy_test.go (the …Postgres ones need
+FFCBOT_TEST_PG).
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
