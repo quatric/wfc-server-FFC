@@ -31,6 +31,7 @@ type GameSpySession struct {
 	SessionKey          int32
 
 	LoginInfoSet      bool
+	LoginRTTBucket    string // batch 37: TCP RTT bucket of the login packet (NoteLoginRTT), for logged_in
 	GameName          string
 	GameCode          string
 	Region            byte

@@ -141,6 +141,9 @@ type RPCPacket struct {
 	Index   uint64
 	Address string
 	Data    []byte
+	// RTTBucket (batch 37): on the GPCM \login\ packet only, the connection's TCP round-trip time as a bucket
+	// (rttBucket), for the logged_in event. Never the address or the raw time. Empty from an older frontend.
+	RTTBucket string
 }
 
 func connectAndLogEvent(eventType string, data map[string]any) {
@@ -328,6 +331,9 @@ func (r *RPCPacket) HandlePacket(args RPCPacket, _ *struct{}) error {
 	case "serverbrowser":
 		serverbrowser.HandlePacket(args.Index, args.Data, args.Address)
 	case "gpcm":
+		if args.RTTBucket != "" {
+			gpcm.NoteLoginRTT(args.Index, args.RTTBucket)
+		}
 		gpcm.HandlePacket(args.Index, args.Data)
 	case "gpsp":
 		gpsp.HandlePacket(args.Index, args.Data)
@@ -692,17 +698,32 @@ func frontendListen(server serverInfo) {
 
 // logGPCMLoginRTT logs the kernel's smoothed TCP round-trip time once per GPCM login (the client's \login\
 // packet), so connect-time reports can be split into network time and server time. It reports whether it
-// logged. The address matches the backend's "GPCM:<addr>" login lines.
-func logGPCMLoginRTT(conn net.Conn, data []byte) bool {
+// logged. The address matches the backend's "GPCM:<addr>" login lines. bucket (batch 37) is the RTT as rttBucket
+// for the backend's logged_in event ("" when unknown).
+func logGPCMLoginRTT(conn net.Conn, data []byte) (logged bool, bucket string) {
 	if !bytes.HasPrefix(data, []byte(`\login\`)) {
-		return false
+		return false, ""
 	}
 	srtt, rttvar, ok := tcpRTT(conn)
 	if !ok {
-		return true
+		return true, ""
 	}
 	logging.Info("FRONTEND", "GPCM login", aurora.Cyan(conn.RemoteAddr().String()), "TCP srtt", aurora.BrightCyan(srtt.Round(time.Microsecond)), "rttvar", aurora.BrightCyan(rttvar.Round(time.Microsecond)))
-	return true
+	return true, rttBucket(srtt)
+}
+
+// rttBucket: the login round-trip time in the dashboard's buckets (batch 37, data review: bucketed, never raw).
+func rttBucket(d time.Duration) string {
+	switch {
+	case d < 50*time.Millisecond:
+		return "<50"
+	case d < 100*time.Millisecond:
+		return "50-100"
+	case d < 200*time.Millisecond:
+		return "100-200"
+	default:
+		return "200+"
+	}
 }
 
 // handleConnection forwards packets between the frontend and backend
@@ -768,8 +789,9 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 			continue
 		}
 
+		bucket := ""
 		if server.rpcName == "gpcm" && !rttLogged {
-			rttLogged = logGPCMLoginRTT(conn, buffer[:n])
+			rttLogged, bucket = logGPCMLoginRTT(conn, buffer[:n])
 		}
 
 		rpcMutex.Lock()
@@ -777,7 +799,7 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 		rpcMutex.Unlock()
 
 		// Forward the packet to the backend
-		err = rpcClient.Call("RPCPacket.HandlePacket", RPCPacket{Server: server.rpcName, Index: index, Address: conn.RemoteAddr().String(), Data: buffer[:n]}, nil)
+		err = rpcClient.Call("RPCPacket.HandlePacket", RPCPacket{Server: server.rpcName, Index: index, Address: conn.RemoteAddr().String(), Data: buffer[:n], RTTBucket: bucket}, nil)
 
 		rpcBusyCount.Done()
 

@@ -423,7 +423,7 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   (15 min), wait in ms. The ffcmatch hold is not separated out ("held" is not an outcome).
 - `ffc_battles.who_left`: `host`, `guest`, `both` (the other side had already left its match status) or `unknown`
   (NATNEG failure, timeout, restart). Empty with stats off. The players' TCP round-trip time is measured in the
-  frontend process only (main.go logGPCMLoginRTT) and is not stored.
+  frontend process only (main.go logGPCMLoginRTT); since batch 37 only its bucket is stored (`logged_in` event).
 - `ffc_downloads`: per day, kind (`bonus` ids 1-64, `news` 65-99, `mail` 165-180, `boot` manifest + answer, `package`
   part) and item: requests and distinct players. Distinct players are counted in memory with a random per-day salt
   and a hash of the DWC userid; only the count is stored. After a restart the day's distinct count starts again from
@@ -457,3 +457,6 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, item `<file name>` = complete (200)
   downloads of the patch file (HEAD, 304 and rate-limited requests not counted), per server day; `unique_players` =
   distinct addresses (IPv6 by /64), counted in memory with the day's random salt; no address is stored.
+- Login RTT: the `logged_in` event has `rtt_bucket` (`<50`, `50-100`, `100-200`, `200+` ms: the kernel's smoothed
+  TCP RTT at the \login\ packet, measured by the frontend and passed to the backend with that packet). Never the raw
+  time. Client type (melonDS or DS) is not added: the dashboard can join on the console's NAS login.

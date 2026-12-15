@@ -422,19 +422,41 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		panic(err)
 	}
 
-	logging.Event(
-		"logged_in",
-		map[string]any{
-			"profile_id":   g.User.ProfileId,
-			"game_name":    g.GameName,
-			"in_game_name": g.InGameName,
-			"ip_address":   g.RemoteAddr,
-		},
-	)
+	logging.Event("logged_in", g.loggedInEventData())
 	ffccollect.Login(g.RemoteAddr) // daily login count; country total only with <ffcStats><countryDB>
 	// Batch 14: an open restore-review ownership check of this profile counts the login (profile ids only, no IP).
 	ffcLoginSeen(g.User.ProfileId, cmdProfileId)
 	g.presenceOnline()
+}
+
+// loggedInEventData is the logged_in event (upstream fields) plus, batch 37, rtt_bucket: the login's TCP round-trip
+// time bucket from the frontend (NoteLoginRTT), when known.
+func (g *GameSpySession) loggedInEventData() map[string]any {
+	data := map[string]any{
+		"profile_id":   g.User.ProfileId,
+		"game_name":    g.GameName,
+		"in_game_name": g.InGameName,
+		"ip_address":   g.RemoteAddr,
+	}
+	if g.LoginRTTBucket != "" {
+		data["rtt_bucket"] = g.LoginRTTBucket
+	}
+	return data
+}
+
+// NoteLoginRTT (batch 37): the frontend measured the TCP round-trip time of connection index at its \login\ packet;
+// bucket is one of "<50", "50-100", "100-200", "200+" (ms). Anything else is ignored.
+func NoteLoginRTT(index uint64, bucket string) {
+	switch bucket {
+	case "<50", "50-100", "100-200", "200+":
+	default:
+		return
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	if session := sessionsByConnIndex[index]; session != nil {
+		session.LoginRTTBucket = bucket
+	}
 }
 
 func (g *GameSpySession) exLogin(command common.GameSpyCommand) {
