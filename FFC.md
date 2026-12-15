@@ -512,3 +512,5 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   opponent gets "". Names are cleaned (control, bidi, format characters dropped, <= 20 characters) when stored and
   again on every stats view (older rows). The modded leaderboard name still wins where set. Chosen over running the
   reporter-supplied names through the profanity filter: a filtered forged name is still forged.
+- `/api/baninfo?q=NG<device id>` is loopback only (403 `device_id_lookup_not_public` otherwise): it linked a console's
+  alt accounts and ran a recursive query for anyone. Friend code / profile id lookups (the /ffc/bans page) unchanged.

@@ -35,6 +35,13 @@ func HandleBanInfo(w http.ResponseWriter, r *http.Request) {
 	profileId := uint32(0)
 	ngDeviceId := uint32(0)
 	if strings.HasPrefix(search, "NG") {
+		// Batch 37 (red team): a device-id lookup walks every profile that ever shared a device id (a recursive
+		// query) and shows which profile is banned, i.e. links a console's alt accounts. Loopback only (ops tools,
+		// the bot); the public page and the internet can look up a friend code or profile id.
+		if !isLoopbackAddr(r.RemoteAddr) {
+			replyError(w, http.StatusForbidden, "device_id_lookup_not_public")
+			return
+		}
 		ngId, err := strconv.ParseUint(search[2:], 16, 32)
 		if err != nil {
 			replyError(w, http.StatusBadRequest, APIErrorInvalidQuery)
