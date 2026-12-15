@@ -1319,6 +1319,10 @@ func (b *Bot) onReadyButton(i *discordgo.InteractionCreate, customID string) {
 		b.followup(i, "Couldn't load the tournament. Try again.")
 		return
 	}
+	if t.State != TStateRunning { // batch 36 (red team): no Ready on a cancelled or finished tournament (its threads stay archived)
+		b.followup(i, "This tournament is over: nothing to get ready for.")
+		return
+	}
 	ms, err := b.store.TMatches(ctx, tid)
 	if err != nil || key < 0 || key >= len(ms) {
 		b.followup(i, "Couldn't load the match. Try again.")

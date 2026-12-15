@@ -102,3 +102,33 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
+
+// RT (tournaments): after /tournament-admin cancel, the pairing posts keep their Ready buttons (advance isn't run,
+// so their components aren't cleared) and onReadyButton never checked the tournament's state: a player's press was
+// stored on the cancelled tournament and the post re-edited, which unarchived the set thread closeTournamentThreads
+// just archived. Batch 36: refused, nothing stored or edited.
+func TestRTTournReadyAfterCancelPostgres(t *testing.T) {
+	b, rd, _, s := b17cBot(t)
+	ctx := context.Background()
+	tr := b17Start(t, b, rd, s, FormatDoubleElim)
+	ms, _ := s.TMatches(ctx, tr.ID)
+	th, a := ms[0].MsgChannel, ms[0].A
+	b.onInteraction(b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("cancel")))
+	if got, ok, _ := s.TournamentThread(ctx, th); !ok || !got.Archived {
+		t.Fatal("setup: thread not archived on cancel")
+	}
+	rd.take()
+	rd.mu.Lock()
+	rd.fail["PATCH /api/v9/channels/"+th+"/messages"] = true // Discord: "Thread is archived"
+	rd.mu.Unlock()
+	b.onInteraction(b.s, button(testOff, member(a), "trn:"+itoa64(tr.ID)+":0"))
+	calls := rd.take()
+	ms, _ = s.TMatches(ctx, tr.ID)
+	got, _, _ := s.TournamentThread(ctx, th)
+	if ms[0].ReadyA || !got.Archived {
+		t.Fatalf("BUG: Ready on cancelled tournament accepted (ReadyA=%v), thread archived=%v; calls:\n%s", ms[0].ReadyA, got.Archived, sent17(calls))
+	}
+	if out := sent17(calls); !strings.Contains(out, "This tournament is over") || countCalls(calls, "PATCH", "/channels/"+th) != 0 {
+		t.Fatal(out)
+	}
+}
