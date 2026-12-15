@@ -85,7 +85,7 @@ func (b *Bot) goTiers() {
 		b.syncTiers()
 		return
 	}
-	go b.syncTiers()
+	go safely("tier roles sync", b.syncTiers)
 }
 
 // syncTiers gives every opted-in member of each tier server exactly their tier's role and takes tier roles from

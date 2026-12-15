@@ -165,11 +165,11 @@ func (b *Bot) statusTick() {
 	b.publishStatus(ctx, b.statusEmbed17b(StatusEmbed(st, err))) // batch 17b: + looking to battle (status17b.go)
 	if panelChanged {
 		line := b.status.panelLine
-		go func() { // the panel lock is taken there; not under b.status.mu
+		go safely("panel refresh", func() { // the panel lock is taken there; not under b.status.mu
 			ctx, cancel := b.ctx()
 			defer cancel()
 			b.refreshPanels(ctx, line)
-		}()
+		})
 	}
 }
 
@@ -253,7 +253,7 @@ func (b *Bot) setupStatusChannel(i *discordgo.InteractionCreate, g *GuildConfig,
 		log.Printf("status channel: %v", err)
 		return "Couldn't save that. Try again."
 	}
-	go b.statusTick()
+	go safely("status refresh", b.statusTick)
 	return ""
 }
 

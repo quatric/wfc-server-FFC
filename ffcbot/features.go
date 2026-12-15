@@ -856,7 +856,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
 	b.modLogAll(ctx, "A player used /settings forget_me: profiles unlinked and bot data deleted.")
 	b.editComponentMessage(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.", nil)
-	go b.rerenderMember(tomb)
+	go safely("re-render after forget_me", func() { b.rerenderMember(tomb) })
 }
 
 // editPace: the pause between two post edits of a bulk re-render (Discord allows ~5 edits per 5 s per channel;

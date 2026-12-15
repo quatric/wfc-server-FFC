@@ -170,7 +170,7 @@ func (b *Bot) lfbDirty() {
 			st.mu.Lock()
 			st.timer = nil
 			st.mu.Unlock()
-			b.lfbRefresh()
+			safely("looking-to-battle board refresh", b.lfbRefresh)
 		})
 	}
 	st.mu.Unlock()

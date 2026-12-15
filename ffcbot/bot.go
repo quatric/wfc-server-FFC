@@ -1948,12 +1948,14 @@ func (b *Bot) seasonRollover() {
 	b.syncRanks()
 }
 
+// loop runs f now and then every interval; a panic in one run is logged and the next run comes as usual (safely).
 func (b *Bot) loop(every time.Duration, f func()) {
+	name := funcName(f)
 	tk := time.NewTicker(every)
 	defer tk.Stop()
-	f()
+	safely(name, f)
 	for range tk.C {
-		f()
+		safely(name, f)
 	}
 }
 

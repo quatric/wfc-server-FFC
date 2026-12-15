@@ -229,7 +229,7 @@ func (b *Bot) pokeDashboard() {
 		b.dash.mu.Lock()
 		b.dash.timer = nil
 		b.dash.mu.Unlock()
-		b.refreshDashboard()
+		safely("mod dashboard refresh", b.refreshDashboard)
 	})
 }
 
@@ -359,7 +359,7 @@ func (b *Bot) setupDashboard(g *GuildConfig, ch string) string {
 	b.dash.loaded, b.dash.any = true, true
 	delete(b.dash.hash, g.GuildID)
 	b.dash.mu.Unlock()
-	go b.refreshDashboard()
+	go safely("mod dashboard refresh", b.refreshDashboard)
 	return ""
 }
 
