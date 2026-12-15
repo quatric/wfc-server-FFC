@@ -9,9 +9,11 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-// QR2 challenge response check (ops 2026-12-05, research item S2). LOG ONLY: the result is logged and nothing else
-// changes. A session is still marked authenticated on any reply, as before, until live logs show real DS clients
-// pass. Then the check can be made to gate authentication.
+// QR2 challenge response check (ops 2026-12-05, research item S2; enforced since batch 37, red team S1). A session is
+// authenticated only by the correct reply (config.xml <qr2ChallengeCheck>log</qr2ChallengeCheck> = the old
+// behaviour: any reply, the result only logged). The secret keys are public (game_list.tsv), so this does not prove
+// the game; it proves the reply came from whoever RECEIVED the random challenge at the session's address, so a
+// spoofed source can no longer authenticate a session. A game without a key (or a failing lookup) is not checked.
 //
 // The algorithm is GameSpy's "gsmsalg": a modified RC4 (the PRGA index also advances by each plaintext byte) keyed
 // with the game's secret key from game_list.tsv, run over the challenge string the server sent, plus one trailing
@@ -87,15 +89,21 @@ func checkChallengeReply(gameName, challenge string, packet []byte) challengeChe
 	return challengeMismatch
 }
 
-// logChallengeCheck logs the result of checkChallengeReply. It never changes anything and contains its own panics
-// (game_list.tsv lookup), so a problem here can't skip work in the caller.
-func logChallengeCheck(moduleName, gameName, challenge string, packet []byte) {
+// challengeEnforced: config.xml <qr2ChallengeCheck> is not "log" (set at start; default true).
+var challengeEnforced = true
+
+// logChallengeCheck logs the result of checkChallengeReply and returns it. It contains its own panics (game_list.tsv
+// lookup): a failed check counts as challengeUnknownGame (not checked), so an internal problem never locks every
+// player out of matchmaking.
+func logChallengeCheck(moduleName, gameName, challenge string, packet []byte) (result challengeCheck) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error(moduleName, "QR2 challenge check failed:", r)
+			result = challengeUnknownGame
 		}
 	}()
-	switch checkChallengeReply(gameName, challenge, packet) {
+	result = checkChallengeReply(gameName, challenge, packet)
+	switch result {
 	case challengeOK:
 		logging.Info(moduleName, "QR2 challenge OK", aurora.Cyan(gameName))
 	case challengeMismatch:
@@ -103,4 +111,18 @@ func logChallengeCheck(moduleName, gameName, challenge string, packet []byte) {
 	case challengeUnknownGame:
 		logging.Info(moduleName, "QR2 challenge not checked: no secret key for game", aurora.Cyan(gameName))
 	}
+	return result
+}
+
+// challengeAccepted: whether a CHALLENGE reply authenticates the session (a mismatch does not, unless the check is
+// switched to log only).
+func challengeAccepted(moduleName, gameName, challenge string, packet []byte) bool {
+	if logChallengeCheck(moduleName, gameName, challenge, packet) != challengeMismatch {
+		return true
+	}
+	if !challengeEnforced {
+		return true
+	}
+	logging.Warn(moduleName, "QR2 challenge reply refused: session not authenticated", aurora.Cyan(gameName))
+	return false
 }

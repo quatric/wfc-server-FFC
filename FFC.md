@@ -467,3 +467,10 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - Team Plaza activity: `ffc_downloads` kind `plaza`, item = the Sake operation (CreateRecord, UpdateRecord,
   SearchForRecords, GetSpecificRecords, GetRandomRecords, RateRecord, ...): requests per server day by authenticated FFC
   players and `unique_players` (profile ids hashed in memory). Event-team windows (`ffc_plaza_events`) are not split out.
+- QR2 hijack guard (red team S1): the QR2 challenge reply is checked (gsmsalg) and only the correct one authenticates
+  a session (`<qr2ChallengeCheck>`: `enforce` default, `log` = old behaviour). A `dwc_pid` claim from outside the /24
+  (IPv6 /64) of the profile's GP login: `<qr2IPCheck>` `off` | `watch` (default: allowed, logged with the profile id
+  only, counted) | `enforce` (refused). Counts: event `qr2_ip_check` {profile_id, mode, action} in `events`, and
+  `qr2_ip_check` {would_refuse, refused} in `/api/ffc/admin/dashboard` (since start). `qr2StrictIP` (exact IP) still
+  wins when on. Before installing: `journalctl -u wwfc --since -14d | grep -c "QR2 challenge OK"` must be > 0 and
+  `... | grep -c "QR2 challenge MISMATCH"` 0 for real players; otherwise set `<qr2ChallengeCheck>log</qr2ChallengeCheck>`.

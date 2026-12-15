@@ -98,6 +98,7 @@ func HandleFFCDashboard(w http.ResponseWriter, r *http.Request) {
 		"matches_24h":     last24,
 		"mismatches":      len(flagged),
 		"mismatch_counts": database.FlaggedCounts(flagged),
-		"limited":         ffclimit.Counts(), // #69: refused packets/requests per protocol rule since start
+		"limited":         ffclimit.Counts(),   // #69: refused packets/requests per protocol rule since start
+		"qr2_ip_check":    qr2.IPCheckCounts(), // batch 37: QR2 claims from another /24 (would_refuse / refused) since start
 	})
 }

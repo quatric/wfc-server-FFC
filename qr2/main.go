@@ -3,6 +3,7 @@ package qr2
 import (
 	"encoding/binary"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,6 +48,14 @@ func StartServer(reload bool) {
 	config := common.GetConfig()
 
 	strictIP = config.QR2StrictIP != nil && *config.QR2StrictIP
+	if mode, ok := ParseIPCheckMode(config.QR2IPCheck); ok {
+		ipCheckMode = mode
+	} else {
+		logging.Warn("QR2", "Unknown <qr2IPCheck>", aurora.Cyan(config.QR2IPCheck), "- using watch")
+		ipCheckMode = IPCheckWatch
+	}
+	challengeEnforced = !strings.EqualFold(strings.TrimSpace(config.QR2ChallengeCheck), "log")
+	logging.Notice("QR2", "IP check:", aurora.Cyan(ipCheckMode), "challenge check enforced:", aurora.Cyan(challengeEnforced))
 
 	address := *config.GameSpyAddress + ":27900"
 	// Code audit of release 2dcfbc3, tier 1 item 3: "udp4", not "udp" - DS/Wii WFC clients are IPv4-only, and
@@ -69,6 +78,7 @@ func StartServer(reload bool) {
 			"group_host_changed",
 			"natneg_succeeded",
 			"natneg_failed",
+			"qr2_ip_check", // batch 37: claims from another /24 (watch: would refuse; enforce: refused)
 		})
 	}
 
@@ -213,19 +223,20 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		logging.Info(moduleName, "Command:", aurora.Yellow("CHALLENGE"))
 
 		mutex.Lock()
-		if session.Challenge != "" {
-			// Any reply still authenticates the session: the response check below (challenge_verify.go) only logs
-			// for now, until live logs show real DS clients pass it. The packet must also have arrived from the
-			// exact (IP, port) the session is keyed on (makeLookupAddr includes the port).
+		challenge, gameName := session.Challenge, session.Data["gamename"]
+		mutex.Unlock()
+		// Batch 37 (red team S1): only the correct gsmsalg reply authenticates the session (challenge_verify.go;
+		// <qr2ChallengeCheck>log</qr2ChallengeCheck> = any reply, as before). The packet must also have arrived from
+		// the exact (IP, port) the session is keyed on (makeLookupAddr includes the port). A refused reply changes
+		// nothing: the challenge is resent for ~15 s, then the session is dropped.
+		if challenge != "" && challengeAccepted(moduleName, gameName, challenge, buffer[:n]) {
+			mutex.Lock()
 			session.Authenticated = true
 			markAuthenticatedSource(addr, session.SessionID)
-			challenge, gameName := session.Challenge, session.Data["gamename"]
+			sessionID := session.SessionID
 			mutex.Unlock()
 
-			_, _ = conn.WriteTo(createResponseHeader(ClientRegisteredReply, session.SessionID), &addr)
-			logChallengeCheck(moduleName, gameName, challenge, buffer)
-		} else {
-			mutex.Unlock()
+			_, _ = conn.WriteTo(createResponseHeader(ClientRegisteredReply, sessionID), &addr)
 		}
 
 	case EchoRequest:

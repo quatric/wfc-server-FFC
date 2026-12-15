@@ -274,7 +274,10 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 			logging.Error(moduleName, "UDP/GP public IP mismatch, rejecting (qr2StrictIP): QR2:", aurora.Cyan(gpcmIP), "GP:", aurora.Cyan(gpPublicIP))
 			return false
 		}
-		logging.Warn(moduleName, "UDP/GP public IP mismatch, allowing (qr2StrictIP is off): QR2:", aurora.Cyan(gpcmIP), "GP:", aurora.Cyan(gpPublicIP))
+		// Batch 37 (red team S1): the /24 check, config.xml <qr2IPCheck> off | watch (default) | enforce (ip_check.go).
+		if !ipCheckAllows(moduleName, newPID, gpcmIP, gpPublicIP) {
+			return false
+		}
 	}
 
 	if ratingError := checkValidRating(moduleName, session.Data); ratingError != "ok" {

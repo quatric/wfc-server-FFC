@@ -108,6 +108,14 @@ type Config struct {
 	// behind carrier-grade NAT or a hotspot can legitimately have different UDP and TCP public addresses, so
 	// this is meant to run log-only first to gauge the false-positive rate before anyone turns on enforcement.
 	QR2StrictIP *bool `xml:"qr2StrictIP"`
+	// QR2IPCheck (batch 37, red team S1): off | watch | enforce. A dwc_pid claim from a QR2 address outside the /24
+	// (IPv6: /64) of the profile's GP login: watch (absent = watch) logs and counts it (profile id only), enforce
+	// refuses it. qr2/ip_check.go.
+	QR2IPCheck string `xml:"qr2IPCheck"`
+	// QR2ChallengeCheck (batch 37, red team S1): absent or "enforce" = a QR2 session is authenticated only by the
+	// correct gsmsalg challenge reply; "log" = the old behaviour (any reply, the result only logged). A rollback
+	// switch in case a real client fails the check. qr2/challenge_verify.go.
+	QR2ChallengeCheck string `xml:"qr2ChallengeCheck"`
 
 	// LockdownNewConsoles (ops 2026-12-05): emergency switch, see package ffclockdown. true = NAS login only admits
 	// consoles that already have a profile here; new consoles are refused. Absent or false = normal. Read at backend
