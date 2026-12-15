@@ -17,7 +17,7 @@ func (b *Bot) onB17Button(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	case strings.HasPrefix(rest, "sj:"), strings.HasPrefix(rest, "sl:"):
 		b.onSignupButton(i, g, rest)
 	case rest == "di" || rest == "df" || strings.HasPrefix(rest, "dd:") || strings.HasPrefix(rest, "ds:") || strings.HasPrefix(rest, "dt:") || strings.HasPrefix(rest, "ta:") ||
-		strings.HasPrefix(rest, "dr:") || strings.HasPrefix(rest, "rr:"):
+		strings.HasPrefix(rest, "dr:") || strings.HasPrefix(rest, "rr:") || strings.HasPrefix(rest, "rd:"): // batch 43: rd = "Not theirs"
 		b.onDashboardButton(i, g, rest)
 	}
 }

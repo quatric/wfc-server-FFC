@@ -620,16 +620,17 @@ func TestModDashboardPostgres(t *testing.T) {
 	calls := rd.take()
 	out := sent17(calls)
 	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "Mod dashboard: <#dash>") ||
-		!strings.Contains(out, "**Open disputes (1)**") || !strings.Contains(out, "`#31` <@1001> vs <@1002>") ||
-		!strings.Contains(out, "**Double no-shows (1)**") || !strings.Contains(out, "**Restore R-codes (1)**") ||
-		!strings.Contains(out, "**R-12** · 2 candidates") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) {
+		!strings.Contains(out, "**Score disagreements**") || !strings.Contains(out, "<@1001> and <@1002> reported different scores") || // batch 43
+		!strings.Contains(out, "**Neither player showed up**") || !strings.Contains(out, "**Friend-code restore requests**") ||
+		!strings.Contains(out, "A player lost their friend code (new save)") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) ||
+		strings.Contains(out, "R-12") || strings.Contains(out, "#31") || strings.Contains(out, "900001") || strings.Contains(out, "Updated") {
 		t.Fatal(out)
 	}
 	if strings.Contains(out, "123456") || strings.Contains(out, "Nate") {
 		t.Fatal("friend code or typed name on the dashboard", out)
 	}
 	ids := customIDs(calls)
-	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x17:df"} // batch 40: + Mod features
+	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x17:df"} // batch 40: + the guide (batch 43: How to mod)
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatal(ids)
 	}
@@ -652,7 +653,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[1]))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Settled by <@"+testMod+">") || !strings.Contains(out, "settled the dispute of match `#31`") {
+	if out := sent17(calls); !strings.Contains(out, "Decided by <@"+testMod+">") || !strings.Contains(out, "settled the dispute of match `#31`") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 31); m.Report.State != StateFinal || m.Report.Outcome != sc(0, 2, 0) {
@@ -662,7 +663,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, mod, fmt.Sprintf("x17:dt:%d:1", tr.ID)))
 	calls = rd.take()
 	ids = customIDs(calls)
-	if len(ids) != 2 || ids[0] != fmt.Sprintf("x17:ta:%d:1:a:%s", tr.ID, testMod) || !strings.Contains(sent17(calls), "recorded as 2–0") {
+	if len(ids) != 2 || ids[0] != fmt.Sprintf("x17:ta:%d:1:a:%s", tr.ID, testMod) || !strings.Contains(sent17(calls), "The winner gets it 2–0") {
 		t.Fatal(ids, sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, member("777", testModRole), ids[1]))
@@ -680,7 +681,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	// The R-code: its candidates that can be picked, then the usual confirm prompt.
 	b.onInteraction(b.s, button(testMain, mod, "x17:dr:12"))
 	calls = rd.take()
-	if ids := customIDs(calls); len(ids) != 1 || ids[0] != "x17:rr:12:900001" {
+	if ids := customIDs(calls); len(ids) != 2 || ids[0] != "x17:rr:12:900001" || ids[1] != "x17:rd:12" { // batch 43: + "Not theirs"
 		t.Fatal(sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:900001"))
@@ -692,7 +693,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	b.refreshDashboard()
 	calls = rd.take()
 	if countCalls(calls, "PATCH", "/channels/dash/messages/") != 1 || countCalls(calls, "POST", "/channels/dash/messages") != 0 ||
-		!strings.Contains(sent17(calls), "**Double no-shows (0)**") {
+		strings.Contains(sent17(calls), "Neither player showed up") { // batch 43: an empty section isn't shown
 		t.Fatal(sent17(calls))
 	}
 	b.dash.mu.Lock()

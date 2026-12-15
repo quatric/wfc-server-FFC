@@ -28,10 +28,10 @@ func TestFeatureGuides(t *testing.T) {
 			}
 		}
 	}
-	walk("", modCommand.Options)
+	walk("", modCommand.Options) // batch 43: the guide names /mod only (never /admin)
 	cmd := regexp.MustCompile("`/([a-z]+)((?: [a-z_-]+)*)`")
 	sub := regexp.MustCompile("`([a-z_-]+)`")
-	for _, e := range []*discordgo.MessageEmbed{PlayerFeaturesEmbed(), ModFeaturesEmbed()} {
+	for _, e := range []*discordgo.MessageEmbed{PlayerFeaturesEmbed(), HowToModEmbed()} {
 		if n := len(e.Title) + len(e.Description); n > 3500 {
 			t.Fatalf("%s: %d chars", e.Title, n)
 		}
@@ -46,10 +46,10 @@ func TestFeatureGuides(t *testing.T) {
 				t.Errorf("%s: /mod%s is not a subcommand", e.Title, m[2])
 			}
 		}
-		if e.Title == "Mod features" {
+		if e.Title == "How to mod" {
 			for _, m := range sub.FindAllStringSubmatch(e.Description, -1) {
 				if !modSubs[m[1]] {
-					t.Errorf("mod features: `%s` is not a /mod subcommand", m[1])
+					t.Errorf("how to mod: `%s` is not a /mod subcommand", m[1])
 				}
 			}
 		}
@@ -63,7 +63,63 @@ func TestFeatureGuides(t *testing.T) {
 	}
 	rows := DashboardButtons(DashData{})
 	last := rows[len(rows)-1].(discordgo.ActionsRow).Components
-	if bt := last[len(last)-1].(discordgo.Button); bt.Label != "Mod features" || bt.CustomID != b17Prefix+"df" {
-		t.Fatal("dashboard Mod features button:", bt)
+	if bt := last[len(last)-1].(discordgo.Button); bt.Label != "How to mod" || bt.CustomID != b17Prefix+"df" {
+		t.Fatal("dashboard How to mod button:", bt)
 	}
+}
+
+// Batch 43: the How to mod guide is organised by situation, names every /mod part a mod needs (the tier list in all
+// its parts), only existing commands, no owner tools, and "@totomam" as plain text (never a mention).
+func TestHowToModGuide(t *testing.T) {
+	d := HowToModEmbed().Description
+	for _, want := range []string{"**When something needs you**", "**Helping players**", "**Ask @totomam**",
+		"select **Decide**", "select **Review**", "`/mod match fix-score`", "`/mod match enter`", "`/mod restore check`", "`/mod rating allow-pair`",
+		"`/mod tier-set`", "`/mod tier-remove`", "`/mod tier-image`", "`/mod unlink-player`", "DNS 066.042.113.101", "`/help error:<code>`",
+		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Only add a code `/link` gave them", "The server is down, bans"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, bad := range []string{"/admin", "<@", "export", "stats", "transfer", "regulars", "error-edit", "setup", "R-code", "head mod"} {
+		if strings.Contains(d, bad) && !(bad == "head mod" && strings.Contains(d, "(head mods)")) {
+			t.Errorf("owner or jargon %q in the guide", bad)
+		}
+	}
+	if d2 := HowToModEmbed("10.0.0.1").Description; !strings.Contains(d2, "DNS 010.000.000.001") {
+		t.Error("configured DNS not used")
+	}
+	// /help mods: short, the new structure, no owner tools.
+	h := HelpTopic(nil, HelpMods)
+	if strings.Count(h, "\n") > 8 || !strings.Contains(h, "**How to mod**") || !strings.Contains(h, "`/mod match fix-score`") {
+		t.Fatal(h)
+	}
+	for _, bad := range []string{"/admin", "setup", "export", "transfer", "regulars", "error-edit", "Manage Server", "<@"} {
+		if strings.Contains(h, bad) {
+			t.Errorf("/help mods mentions %q", bad)
+		}
+	}
+	cmd := regexp.MustCompile("`/mod ([a-z-]+)(?: ([a-z-]+))?`")
+	for _, m := range cmd.FindAllStringSubmatch(h, -1) {
+		if !hasModSub(m[1], m[2]) {
+			t.Errorf("/help mods: /mod %s %s is not a subcommand", m[1], m[2])
+		}
+	}
+}
+
+// hasModSub: /mod has subcommand (or group+subcommand) a [b].
+func hasModSub(a, b string) bool {
+	for _, o := range modCommand.Options {
+		if o.Name != a {
+			continue
+		}
+		if b == "" {
+			return true
+		}
+		for _, s := range o.Options {
+			if s.Name == b {
+				return true
+			}
+		}
+	}
+	return false
 }

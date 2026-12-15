@@ -183,8 +183,7 @@ func TestBatch23Help(t *testing.T) {
 	if s := HelpTopic(nil, HelpTierList); !strings.Contains(s, "short or long name") || !strings.Contains(s, "picture") {
 		t.Fatal(s)
 	}
-	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`/mod tier-image image:<file>`") || !strings.Contains(s, "`remove:True`") ||
-		!strings.Contains(s, "`/mod tier-set|tier-remove`") {
+	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`tier-image`") || !strings.Contains(s, "`/mod tier-set`, `tier-remove`") { // batch 43
 		t.Fatal(s)
 	}
 }

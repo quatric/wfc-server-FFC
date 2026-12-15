@@ -615,9 +615,11 @@ func TestRender(t *testing.T) {
 	if s := LeaderboardText(board, map[string]string{"1": "Tyra"}, 20); !strings.Contains(s, "1. Tyra · 1043 · 5–1–2") {
 		t.Fatal(s)
 	}
-	mb := ModQueueButtons(&Match{ID: 3, Report: Report{State: StateDisputed}}, strings.Repeat("n", 100), "Bo")
+	// Batch 43: plain choices with each report's score.
+	mb := ModQueueButtons(&Match{ID: 3, Report: Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: sc(2, 3, 1)}}, strings.Repeat("n", 100), "Bo")
 	r := mb[0].(discordgo.ActionsRow)
-	if len(mb) != 1 || len([]rune(r.Components[0].(discordgo.Button).Label)) > 80 || r.Components[1].(discordgo.Button).Label != "Use Bo's score" {
+	if l := r.Components[0].(discordgo.Button).Label; len(mb) != 1 || len([]rune(l)) > 80 || !strings.HasSuffix(l, "'s score (3–1) is right") ||
+		r.Components[1].(discordgo.Button).Label != "Bo's score (2–3, 1 draw) is right" || r.Components[2].(discordgo.Button).Label != "Cancel the match" {
 		t.Fatal(mb)
 	}
 }

@@ -260,7 +260,21 @@ func restoreCheckSummary(cs []OwnerCheck, ref int64, pid uint32, offered bool) s
 	}
 	mine := checksFor(cs, refText(ref), pid)
 	if len(mine) == 0 {
-		return "\nOwnership check: none for this profile yet (`/mod restore check` asks the player to prove it)."
+		return "\nNot proved yet: `/mod restore check` lets the player prove this save is theirs."
 	}
-	return "\nOwnership check (latest): " + OwnerCheckLine(mine[0])
+	return "\nProof: " + PlainCheckLine(mine[0])
+}
+
+// PlainCheckLine: an ownership check in a few plain words (batch 43; OwnerCheckLine has the details for /mod restore
+// list).
+func PlainCheckLine(o OwnerCheck) string {
+	switch o.State {
+	case "verified":
+		return iconText("ui_check", "proved: their console added the check code")
+	case "connected":
+		return "their console went online during the check (weaker proof)"
+	case "pending":
+		return "check running until " + ts(o.ExpiresAt, "t")
+	}
+	return "check expired, nothing seen"
 }

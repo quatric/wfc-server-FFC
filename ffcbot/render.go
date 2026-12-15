@@ -319,13 +319,14 @@ func ModalValues(comps []discordgo.MessageComponent) map[string]string {
 func ModQueueText(m *Match) string { return ModQueueTextIn(m, "") }
 
 // ModQueueTextIn is ModQueueText naming the server whose mod decided it (batch 21: the same dispute is in several
-// servers' queues; where = "" leaves it out).
+// servers' queues; where = "" leaves it out). Batch 43 (owner: plain words): "Score disagreement", "Decided by",
+// "Cancelled by"; no match number (the buttons say what each choice does).
 func ModQueueTextIn(m *Match, where string) string {
-	base := fmt.Sprintf("Disputed match `#%d`: %s vs %s · %s · %s\n• %s reported %s\n• %s reported %s", m.ID, mention(m.A), mention(m.B),
+	base := fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• %s reported %s\n• %s reported %s", mention(m.A), mention(m.B),
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimText(m, m.Report.ClaimA), mention(m.B), claimText(m, m.Report.ClaimB))
 	if m.Report.DisputedBy != "" {
-		base = fmt.Sprintf("Disputed modded-ROM result `#%d`: %s vs %s · %s · %s\n• The modded ROM reported %s\n• %s says that's wrong.",
-			m.ID, mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
+		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The modded game reported %s\n• %s says that's wrong.",
+			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
 	}
 	in := ""
 	if where != "" {
@@ -333,11 +334,14 @@ func ModQueueTextIn(m *Match, where string) string {
 	}
 	switch m.Report.State {
 	case StateDisputed:
-		return base + "\nPick which report to use:"
+		if m.Report.DisputedBy != "" {
+			return base + "\nIs the modded result right?"
+		}
+		return base + "\nWhich score is right?"
 	case StateFinal:
-		return base + "\n" + iconPrefix("ui_check") + "Settled by " + modOf(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
+		return base + "\n" + iconPrefix("ui_check") + "Decided by " + modOf(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
 	case StateVoid:
-		return base + "\n" + iconPrefix("ui_cross") + "Voided by " + mention(m.Report.VoidedBy) + in
+		return base + "\n" + iconPrefix("ui_cross") + "Cancelled by " + mention(m.Report.VoidedBy) + in
 	}
 	return base
 }
@@ -349,24 +353,45 @@ func modOf(finalBy string) string {
 	return finalBy
 }
 
+// claimShort: a claim as the buttons show it, "3–1" (A's wins first, as reported), "3–1, 1 draw" or "didn't finish".
+func claimShort(claim string) string {
+	if claim == ClaimDNF {
+		return "didn't finish"
+	}
+	sc, ok := ParseClaim(claim)
+	if !ok {
+		return "none"
+	}
+	t := fmt.Sprintf("%d–%d", sc.A, sc.B)
+	if sc.D > 0 {
+		t += ", " + plural(sc.D, "draw", "draws")
+	}
+	return t
+}
+
 // ModQueueButtons: the mod-queue choices while m is disputed; once decided (batch 21: maybe in another server's
-// queue) the same buttons, disabled; none for a match that was never disputed.
+// queue) the same buttons, disabled; none for a match that was never disputed. Batch 43 (owner): plain choices,
+// "Nate's score (3–1) is right" / "Cancel the match" (were "Use Nate's score" / "Void").
 func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	off := m.Report.State != StateDisputed
 	if off && m.Report.State != StateFinal && m.Report.State != StateVoid {
 		return []discordgo.MessageComponent{}
 	}
 	id := strconv.FormatInt(m.ID, 10)
+	cancel := discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
 	if m.Report.DisputedBy != "" {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Keep the modded result", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
-			discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off},
+			discordgo.Button{Label: "The modded result is right", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
+			cancel,
 		}}}
 	}
+	right := func(name, claim string) string {
+		return label(fmt.Sprintf("%s's score (%s) is right", truncRunes(name, 40), claimShort(claim)))
+	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label("Use " + nameA + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
-		discordgo.Button{Label: label("Use " + nameB + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off},
-		discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off},
+		discordgo.Button{Label: right(nameA, m.Report.ClaimA), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
+		discordgo.Button{Label: right(nameB, m.Report.ClaimB), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off},
+		cancel,
 	}}}
 }
 

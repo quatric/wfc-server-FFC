@@ -379,7 +379,7 @@ func TestBatch31BoardTop(t *testing.T) {
 // preview first.
 func TestBatch31HelpModsMatchCreate(t *testing.T) {
 	s := HelpTopic(nil, HelpMods)
-	if !strings.Contains(s, "`/mod match create` enters a result at once; `set-score|void` preview first (select **Confirm**)") ||
+	if !strings.Contains(s, "`/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed") || // batch 43
 		strings.Contains(s, "create|set-score") {
 		t.Fatal(s)
 	}
@@ -401,8 +401,8 @@ func TestBatch31ModVisibility(t *testing.T) {
 	adm := member("5")
 	adm.Permissions = discordgo.PermissionManageGuild
 	b.onInteraction(b.s, slash(testMain, adm, "help", strOpt("topic", HelpMods)))
-	if out := sentText(fd.take()); !strings.Contains(out, "No `/mod`? It shows with Manage Messages; or allow it") ||
-		!strings.Contains(out, "Server Settings › Integrations") || !strings.Contains(out, `"flags":64`) {
+	// Batch 43: the admin hint left /help mods (owner matters are /admin's); the topic still answers privately.
+	if out := sentText(fd.take()); !strings.Contains(out, "How to mod") || strings.Contains(out, "Integrations") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 }

@@ -49,14 +49,9 @@ func TestBatch38QuietRegulars(t *testing.T) {
 	}
 }
 
+// Batch 43: the regulars count left the mod dashboard (owner-only: /admin regulars).
 func TestBatch38DashboardRegularsLine(t *testing.T) {
-	d := DashData{Now: t0}
-	if strings.Contains(DashboardText(d), "Regulars") {
-		t.Fatal("line without data")
-	}
-	n := 3
-	d.Regulars = &n
-	if out := DashboardText(d); !strings.Contains(out, "privately\nRegulars not seen 5+ days: 3\n") || strings.Contains(out, "<@") {
+	if out := DashboardText(DashData{Now: t0}); strings.Contains(out, "Regulars") {
 		t.Fatal(out)
 	}
 }
@@ -93,14 +88,14 @@ func TestBatch38RegularsPostgres(t *testing.T) {
 	if !strings.Contains(out, "Regulars not seen 5+ days: 2") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) {
 		t.Fatal(out)
 	}
-	// Cached: the dashboard doesn't ask the game server again within the hour.
+	// Batch 43: the dashboard no longer shows the count (owner-only) and doesn't ask for it.
 	fs.take()
 	_ = s.SetMeta(ctx, "dashboard_channel:"+testMain, "dash")
 	b.dashboardTick()
 	if r := fs.take(); strings.Contains(strings.Join(r, " "), "playtime") {
 		t.Fatal("asked again", r)
 	}
-	if out := sentText(fd.take()); !strings.Contains(out, "Regulars not seen 5+ days: 2") || strings.Contains(out, "<@111>") {
+	if out := sentText(fd.take()); strings.Contains(out, "Regulars") || strings.Contains(out, "<@111>") {
 		t.Fatal(out)
 	}
 	_ = s.SetMeta(ctx, "dashboard_channel:"+testMain, "")

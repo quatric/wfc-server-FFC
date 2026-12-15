@@ -490,30 +490,34 @@ func TestDashboardTexts(t *testing.T) {
 	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
 	var d DashData
 	d.Now = now
-	if got := DashboardText(d); !strings.Contains(got, "**Open disputes (0)**\nNone.") || strings.Contains(got, "Integrity") || len(DashboardButtons(d)) != 1 { // batch 40: only the Mod features button
+	if got := DashboardText(d); got != DashEmptyText || len(DashboardButtons(d)) != 1 { // batch 43: the empty state, the guide button only
 		t.Fatal(got)
 	}
 	for k := 0; k < 30; k++ {
 		d.Disputes = append(d.Disputes, &Match{ID: int64(100 + k), A: "1", B: "2", Report: Report{State: StateDisputed, DisputedAt: now.Add(-time.Duration(k) * 6 * time.Hour)}})
 	}
 	d.Disputes[1].Report.DisputedBy = "1"
+	d.Names = map[string]string{"1": "Nate", "2": "Tyra"}
 	tr := &Tournament{ID: 4, Name: "Cup"}
 	d.Sets = DashSets(tr, []*TMatch{{Key: 0, State: TMPlayable, Flagged: true, A: "1", B: "2"}, {Key: 1, State: TMPlayable, NoShowFlagged: true},
 		{Key: 2, State: TMPlayable, TieFlagged: true, AWins: 2, BWins: 2, A: "1", B: "2"}, {Key: 3, State: TMDone, Flagged: true}})
-	if len(d.Sets) != 3 || d.Sets[0].Why != "deadline passed" || d.Sets[1].Kind != "noshow" || d.Sets[2].Why != "tied 2–2" {
+	if len(d.Sets) != 3 || d.Sets[0].Why != "time ran out" || d.Sets[1].Kind != "noshow" || d.Sets[2].Why != "tied 2–2" {
 		t.Fatal(d.Sets)
 	}
-	d.ReviewsErr = true
 	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
 	text := DashboardText(d)
-	for _, want := range []string{"**Open disputes (30)**", "… and 20 more", "· over 48 h", "**Tournament sets waiting on mods (2)**",
-		"**Cup** match 3 · <@1> vs <@2> · tied 2–2", "**Double no-shows (1)**", "The game server didn't answer", "2 busy pairs · 1 report burst"} {
+	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Score disagreements**", "… and 20 more", "· waiting over 2 days",
+		"**Tournament matches needing a decision**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
+		"**Suspicious matches**", "2 pairs played each other unusually often", "1 burst of many reports in a short time",
+		"Nate says the automatic score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra reported different scores · <t:1797105600:R>"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
 		}
 	}
-	if !strings.Contains(text, "`#101` <@1> vs <@2> · disputed <t:1797084000:R> · modded result") || strings.Contains(text, "`#110`") {
-		t.Fatal(text)
+	for _, bad := range []string{"#1", "R-", "Integrity", "Updated", "privately", "(0)", "None."} {
+		if strings.Contains(text, bad) {
+			t.Fatal(bad, "\n", text)
+		}
 	}
 	rows := DashboardButtons(d)
 	n := 0
@@ -523,8 +527,11 @@ func TestDashboardTexts(t *testing.T) {
 	if len(rows) != 5 || n != 25 {
 		t.Fatal(len(rows), n)
 	}
-	d.Integrity = &IntegrityReport{Sessions: 1}
-	if !strings.Contains(DashboardText(d), "Nothing flagged in 1 match.") {
+	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {
+		t.Fatal(bt)
+	}
+	d = DashData{Now: now, Integrity: &IntegrityReport{Sessions: 1}} // nothing flagged: the empty state
+	if DashboardText(d) != DashEmptyText {
 		t.Fatal(DashboardText(d))
 	}
 }

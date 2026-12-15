@@ -216,7 +216,7 @@ func TestBatch21DisputeRoutingAndFirstWinsPostgres(t *testing.T) {
 	}
 	queueEdits := 0
 	for _, c := range calls {
-		if c.Method == "PATCH" && strings.Contains(c.Body, "Settled by <@"+testMod+"> in **Offshoot**") {
+		if c.Method == "PATCH" && strings.Contains(c.Body, "Decided by <@"+testMod+"> in **Offshoot**") {
 			queueEdits++
 			if !strings.Contains(c.Body, `"disabled":true`) || strings.Contains(c.Body, `"disabled":false`) {
 				t.Fatal("decided queue post: buttons disabled", c.Body)

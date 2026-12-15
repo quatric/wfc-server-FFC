@@ -115,10 +115,7 @@ func (b *Bot) quietRegulars(ctx context.Context) ([]QuietRegular, bool) {
 	return q, true
 }
 
-// RegularsLine: the dashboard's line.
-func RegularsLine(n int) string { return fmt.Sprintf("Regulars not seen %d+ days: %d", QuietDays, n) }
-
-// RegularsText: the private /mod regulars answer (at most 5 lines).
+// RegularsText: the private /admin regulars answer (at most 5 lines).
 func RegularsText(q []QuietRegular) string {
 	if len(q) == 0 {
 		return fmt.Sprintf("**Regulars not seen %d+ days: 0**\nEvery player with %d+ days of play was on in the last %d days.", QuietDays, RegularMinDays, QuietDays)

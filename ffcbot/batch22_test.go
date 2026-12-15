@@ -168,7 +168,7 @@ func TestBatch22Help(t *testing.T) {
 	if s := HelpTopic(nil, HelpTierList); !strings.Contains(s, "`/tierlist`") || !strings.Contains(s, "`/vivo`") || strings.Contains(s, "vivosaur:<name>") { // batch 25
 		t.Fatal(s)
 	}
-	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`/mod tier-set|tier-remove`") {
+	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`/mod tier-set`, `tier-remove`") { // batch 43
 		t.Fatal(s)
 	}
 	if helpLabel(HelpTierList) == "" || len(helpTopics) > 25 {

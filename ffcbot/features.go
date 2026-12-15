@@ -466,26 +466,15 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
-	case HelpMods:
+	case HelpMods: // batch 43 (owner): moderation and helping players only; server and bot matters are /admin's
 		return strings.Join([]string{"**For mods**",
-			"**Every approved server (all equal)**",
-			"• Disputes: select a mod-queue button. The first decision wins; every server and mod log shows it.",
-			"• A mod's own match is decided by another mod.",
-			"• `/mod match create` enters a result at once; `set-score|void` preview first (select **Confirm**). Head mods: create, FINAL results, other servers' sets.",
-			"• `/mod unlink-player|stats|error-list`. Head mods: `transfer|export|error-edit|regulars`, unlinking others.",
-			"• `/mod tier-set|tier-remove`: vivosaur tiers (shown on `/vivo`; labels: the config's `tier_labels`).",
-			"• `/mod tier-image image:<file>`: the picture `/tierlist` shows (PNG/JPEG/WEBP/GIF, up to 8 MB); `remove:True` removes it.",
-			"• `/mod restore list|dismiss|undo|check`; head mods: `resolve`.",
-			"• `/mod setup channels mod_dashboard`: disputes, tournament flags, R-codes and alerts in one self-updating post.",
-			"**Your server's tournaments**",
-			"• `/mod tournament create|start|forfeit|set-result|next-round|cancel|export` (export: JSON + CSV, private).",
-			"• Match numbers, R-codes, sets, players, dates: start typing to pick.",
-			"**Admins (Manage Server)**",
-			"• No `/mod`? It shows with Manage Messages; or allow it under Server Settings › Integrations.",
-			"• `/mod setup create_channels`: makes #start-here, #battles and #mod (preview first, then **Create**).",
-			"• `/mod setup consolidate`: moves every setting into those 3 channels (old ones listed, kept).",
-			"• `/mod setup channels`: one setting at a time, mod role, rules post.",
-			"Every mod action goes to the mod log."}, "\n")
+			"• Everything that needs you is on the mod dashboard. Its **How to mod** button explains each case.",
+			"• Score disagreements: select **Decide**. The first mod to decide wins; another mod decides your own matches.",
+			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed (head mods: `enter`, matches that already counted).",
+			"• `/mod restore`: friend-code restore requests; `check` lets a player prove which save is theirs (head mods give the code back).",
+			"• `/mod tournament`: run this server's tournament. `/mod rating allow-pair`: siblings on one console or connection.",
+			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod unlink-player`: a player asks to unlink a game.",
+			"• Every mod action goes to the mod log. Server or bot problems: ask @totomam."}, "\n")
 	}
 	return ""
 }
