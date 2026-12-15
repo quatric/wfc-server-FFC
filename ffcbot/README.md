@@ -1179,6 +1179,34 @@ A finished battle's public post is a card (embed) with the game's Win or Draw ba
 - Pending, waiting, disputed, voided, expired, skipped and didn't-finish posts stay text; an edit to such a state
   removes the card (a void after a final). The buttons are unchanged.
 
+## Batch 36: red-team fixes (2026-12-14 report, owner-approved)
+
+- **Head mods only** (isHeadMod; refusal "Only head mods can do this."): `/mod transfer` (red-team patch),
+  `/mod unlink-player` on someone else (a mod can unlink themselves), `/match create`, `/match set-score|void` of a
+  session in another server's tournament set (a plain mod of the tournament's own server still can), `/mod export`,
+  `/mod error-edit` (command and form; `error-list` stays open), and resolving one's own restore (an ownership check
+  of the R-code names the mod as the player, or the target profile is linked to the mod; also from the dashboard).
+  With no `head_mod_role` configured, the main server's mod role counts as head mod (batch 21), so a one-server setup
+  sees no change. Plain mods keep reports, disputes, restore list/check/dismiss/undo, tiers and the rest.
+- **Names**: escapeName drops Unicode format characters (bidi overrides, zero-width), red-team patch.
+- **/tierlist**: the image is uploaded once; the CDN URL of that post's attachment is kept in meta `tier_image_url`
+  (with the image version) and later answers embed it without a file. A new image, a URL expiring within 2 h, or a
+  failed answer by URL uploads again. One upload at a time (the others wait up to 30 s, then use its URL).
+- **Tournaments**: a set reopened by a void is playable from now with a fresh deadline, Ready cleared, flags and
+  reminders reset. Ready on a tournament that isn't running is refused ("This tournament is over: nothing to get
+  ready for."), so a cancelled tournament's archived threads stay archived. Sign up asks the game server (profiles,
+  ban list) before taking the bot-wide lock.
+- **Recover**: every background loop run, the board and dashboard timers and the background refreshes go through
+  `safely` (safely.go): a panic is logged with its stack and the bot runs on.
+- **forget_me** unlinks with the player's own unlink (mod=false).
+- **Restore confirm** buttons carry their time and expire after 15 minutes (older buttons count as expired).
+- **Link steps**: "• Only add a code that `/link` gave you. Never add a code someone else sends you." (the two closing
+  bullets merged: still 7 lines).
+- **/error 91010** (owner's text, that code only), seeded with ON CONFLICT DO NOTHING (a mod's row stays).
+- Regression tests: rt_mod_overreach_db_test.go, rt_tourn_crossserver_db_test.go, rt_tourn_joinlock_db_test.go,
+  rt_tourn_reopen_test.go, rt_ux_tierimage_mem_test.go, rt_ux_bidi_test.go, safely_test.go, batch36_test.go,
+  batch36_db_test.go.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
