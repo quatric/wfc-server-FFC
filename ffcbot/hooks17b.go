@@ -117,5 +117,6 @@ func (b *Bot) setup17b(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 // status17b: the status poll's answer (every minute, statusTick).
 func (b *Bot) status17b(st ServerStatus, err error) {
 	b.lfbSetOnline(st.Online, err == nil)
+	b.onlineSample(st.Online, err == nil) // batch 38: the hourly profile for "Busiest" (batch38_besttime.go)
 	b.statusRename(st.Online, err == nil)
 }

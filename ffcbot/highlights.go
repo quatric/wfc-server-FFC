@@ -184,7 +184,8 @@ func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) []*discordgo.M
 	if g.EffectiveWeeklyScope() == ScopeServer {
 		keep = func(id string) bool { return shown(id) && b.isMember(g.GuildID, id) }
 	}
-	if e := HighlightsEmbed(WeeklyStats(ms, newPlayers, badges, keep)); e != nil {
+	// batch 38: + "Busiest: 9–11 PM ET" when the bot has enough online samples (batch38_besttime.go)
+	if e := WithBestTime(HighlightsEmbed(WeeklyStats(ms, newPlayers, badges, keep)), b.bestTimeLine()); e != nil {
 		return []*discordgo.MessageEmbed{e}
 	}
 	return nil

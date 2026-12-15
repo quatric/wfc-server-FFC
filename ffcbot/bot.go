@@ -64,6 +64,7 @@ type Bot struct {
 
 	acProf acProfileCache // batch 31: autocomplete's last answer per player (pickers.go)
 	usage  usageState     // batch 38: command and button counts, no user ids (batch38_usage.go)
+	online onlineState    // batch 38: the hourly online profile for "Busiest" (batch38_besttime.go)
 }
 
 type nameEntry struct {
