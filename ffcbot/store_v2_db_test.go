@@ -2,17 +2,13 @@ package main
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 )
 
 // v2 columns and functions on a live (THROWAWAY) Postgres: FFCBOT_TEST_PG.
 func TestStoreV2Postgres(t *testing.T) {
-	url := os.Getenv("FFCBOT_TEST_PG")
-	if url == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
+	url := testPGURL(t)
 	ctx := context.Background()
 	s, err := OpenStore(ctx, url)
 	if err != nil {

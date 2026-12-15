@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -57,10 +56,7 @@ func (d *cdnDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 // uploaded once (one upload at a time) and later answers use its CDN URL; a new image, or a URL that fails,
 // uploads again.
 func TestRTUXTierListImageMemoryPostgres(t *testing.T) {
-	url := os.Getenv("FFCBOT_TEST_PG")
-	if url == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
+	url := testPGURL(t)
 	ctx := context.Background()
 	s, err := OpenStore(ctx, url)
 	if err != nil {

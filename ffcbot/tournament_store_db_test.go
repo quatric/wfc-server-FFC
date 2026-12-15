@@ -3,16 +3,12 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 )
 
 func TestTournamentStorePostgres(t *testing.T) {
-	url := os.Getenv("FFCBOT_TEST_PG")
-	if url == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
+	url := testPGURL(t)
 	ctx := context.Background()
 	s, err := OpenStore(ctx, url)
 	if err != nil {

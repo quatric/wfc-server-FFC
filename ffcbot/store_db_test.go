@@ -2,17 +2,13 @@ package main
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 )
 
 // Live Postgres (FFCBOT_TEST_PG = a database URL of a THROWAWAY database; it is wiped).
 func TestStorePostgres(t *testing.T) {
-	url := os.Getenv("FFCBOT_TEST_PG")
-	if url == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
+	url := testPGURL(t)
 	ctx := context.Background()
 	s, err := OpenStore(ctx, url)
 	if err != nil {

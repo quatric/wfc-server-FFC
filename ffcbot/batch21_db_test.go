@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -541,15 +540,6 @@ func TestBatch21BackfillIdempotentPostgres(t *testing.T) {
 	if g, _, _ := s.Home(ctx, tombstonePrefix+"x"); g != "" {
 		t.Fatal("a tombstone got a home server", g)
 	}
-}
-
-func testPGURL(t *testing.T) string {
-	t.Helper()
-	u := strings.TrimSpace(os.Getenv("FFCBOT_TEST_PG"))
-	if u == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
-	return u
 }
 
 // /settings home_server: approved servers you're in are offered; another one, or one you aren't in, is refused.

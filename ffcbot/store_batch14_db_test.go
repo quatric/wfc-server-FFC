@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 )
@@ -10,10 +9,7 @@ import (
 // Batch 14 on a THROWAWAY Postgres (FFCBOT_TEST_PG; wiped): MatchesStartedSince for the integrity summary, the
 // status embed's meta keys, and the replay of stored final sessions (no schema change).
 func TestBatch14Postgres(t *testing.T) {
-	url := os.Getenv("FFCBOT_TEST_PG")
-	if url == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
+	url := testPGURL(t)
 	ctx := context.Background()
 	s, err := OpenStore(ctx, url)
 	if err != nil {

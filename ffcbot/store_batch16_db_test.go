@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,10 +16,7 @@ import (
 // batch16Store: the store on a THROWAWAY Postgres (FFCBOT_TEST_PG; its tables are wiped), skipped without it.
 func batch16Store(t *testing.T) *Store {
 	t.Helper()
-	url := os.Getenv("FFCBOT_TEST_PG")
-	if url == "" {
-		t.Skip("FFCBOT_TEST_PG not set")
-	}
+	url := testPGURL(t)
 	ctx := context.Background()
 	s, err := OpenStore(ctx, url)
 	if err != nil {
