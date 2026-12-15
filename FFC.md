@@ -450,3 +450,7 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   one, `reason`: `echo "batch 37 install" | sudo -u wwfc tee /opt/wfc/state/start_reason` right before the restart
   (read once at backend start, printable ASCII, <= 120 characters, then the file is removed). `backend_stopped` is
   unchanged.
+- Error 60000 events: every login the DS answers with error 60000 logs one `ffc_profile_id_mismatch` event (stored in
+  `events`): `in_use` / `reserved_range` (login refused, as before) and, new, `returned_other` (the login succeeded
+  with the console's existing profile, not the id the save asked for; data has `requested_profile_id` and
+  `returned_profile_id`). User id, game code and profile ids only.

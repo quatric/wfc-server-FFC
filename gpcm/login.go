@@ -327,6 +327,7 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 	if reason, ok := stuckLoginReason(g.User, nil); ok {
 		logStuckLogin(g.ModuleName, reason, cmdProfileId, g.User.ProfileId, g.User.PriorProfileId, g.User.UserId, g.GameCode)
 	}
+	logProfileReturnedMismatch(g.User.UserId, g.User.GsbrCode, cmdProfileId, g.User.ProfileId)
 
 	if g.User.Created {
 		logging.Event(
@@ -533,6 +534,21 @@ func ffcProfileIDMismatchReason(err error) (reason string, ok bool) {
 	default:
 		return "", false
 	}
+}
+
+// logProfileReturnedMismatch (batch 37, data review "error 60000 events"): the login succeeded, but with another
+// profile id than the save asked for (the console already has a profile and the requested id is in use or in the
+// reserved range, so it could not be moved there). The DS then shows error 60000. One ffc_profile_id_mismatch event
+// per such login, reason "returned_other"; the refused logins (in_use, reserved_range) log theirs in
+// performLoginWithDatabase, so each 60000 login is counted once. Profile ids, user id and game code only (no IP).
+func logProfileReturnedMismatch(userID uint64, gsbrcd string, requested, got uint32) bool {
+	if requested == 0 || got == requested {
+		return false
+	}
+	logging.Event("ffc_profile_id_mismatch", map[string]any{
+		"user_id": userID, "gsbrcd": gsbrcd, "requested_profile_id": requested, "returned_profile_id": got, "reason": "returned_other",
+	})
+	return true
 }
 
 func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string, profileId uint32, defaultKey bool, deviceId uint32, deviceAuth bool) bool {

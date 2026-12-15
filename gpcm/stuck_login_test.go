@@ -76,6 +76,12 @@ func TestStuckLoginRealFlowPostgres(t *testing.T) {
 	if r, _ := stuckLoginReason(u, err); r != "requested_profile_id_in_use" {
 		t.Fatal("in-use request not flagged:", r, err)
 	}
+	// Batch 37: an existing save asking for an id that is in use logs in with its own id (no error) -> error 60000 on
+	// the DS, reported as returned_other.
+	back, err := d.LoginUserToGPCM(console, "VDEE", legacy, false, 0, "", "", false)
+	if err != nil || back.ProfileId != first.ProfileId || !logProfileReturnedMismatch(console, "VDEE", legacy, back.ProfileId) {
+		t.Fatal("existing save asking for an in-use id", back, err)
+	}
 	u, err = d.LoginUserToGPCM(other, "VDEE", first.ProfileId, false, 0, "", "", false)
 	if r, _ := stuckLoginReason(u, err); r != "requested_profile_id_reserved" {
 		t.Fatal("reserved-range request not flagged:", r, err)
