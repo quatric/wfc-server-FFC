@@ -309,22 +309,20 @@ func HandlePacket(index uint64, data []byte) {
 
 	// FFC playtime (ffcplay): the time since this player's previous packet is credited before anything here
 	// changes their status. "ka" only = an idle console's keep-alive.
+	sawKeepAlive := false
 	commands = session.handleCommand("ka", commands, func(command common.GameSpyCommand) {
+		sawKeepAlive = true
 		_ = common.SendPacket(ServerName, session.ConnIndex, []byte(`\ka\\final\`))
 	})
 	commands = session.handleCommand("login", commands, session.login)
 	commands = session.handleCommand("wl:exlogin", commands, session.exLogin)
 	commands = session.ignoreCommand("logout", commands)
 
-	if session.LoggedIn && len(commands) != 0 {
-		keepAliveOnly := true
-		for _, c := range commands {
-			if c.Command != "ka" {
-				keepAliveOnly = false
-				break
-			}
-		}
-		ffcplay.Command(session.User.ProfileId, keepAliveOnly)
+	// Batch 37: a packet holding only "ka" reaches ffcplay too (as a keep-alive). The "ka" commands are taken out of
+	// the list above, so before this a keep-alive-only packet never got here: a console in a battle, which sends
+	// nothing but "ka", looked silent for the whole battle and its match time was lost to the 15-minute gap rule.
+	if session.LoggedIn && (len(commands) != 0 || sawKeepAlive) {
+		ffcCommandSeen(session.User.ProfileId, len(commands) == 0)
 	}
 
 	if len(commands) != 0 && !session.LoggedIn {

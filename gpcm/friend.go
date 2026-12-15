@@ -78,6 +78,8 @@ func (g *GameSpySession) isBm1AuthMessageNeeded() bool {
 var (
 	ffcFriendSeen = ffcplay.Friend
 	ffcLoginSeen  = ffcplay.Login
+	// Batch 37: what HandlePacket hands to ffcplay for every logged-in packet (keepAliveOnly: nothing but "ka").
+	ffcCommandSeen = ffcplay.Command
 )
 
 func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
