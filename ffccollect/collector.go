@@ -412,6 +412,10 @@ const (
 	KindMail    = "mail"
 	KindBoot    = "boot"
 	KindPackage = "package"
+	// KindPatch (batch 37): the player patch page (/ffc/patch, item "page") and its file (item = the file name).
+	// The player is the requester's address (IPv6 by /64), hashed with the day's salt in memory like every other
+	// player id here: only the day's distinct count is stored, never the address.
+	KindPatch = "patch"
 )
 
 // Download: one served download of item (kind above). player is the request's player id (DWC userid), only used

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"wwfc/ffccollect"
 	"wwfc/ffclimit"
 	"wwfc/logging"
 
@@ -234,6 +235,9 @@ func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if r.Method == http.MethodGet { // batch 37: patch funnel (page views per day; distinct visitors counted in memory)
+		ffcPatchCount(ffccollect.KindPatch, "page", []byte(ffclimit.IPv6KeyBy64(ffcClientIP(r))))
+	}
 	body := []byte(withSourceFooter(ffcPatchPageHTML(p)))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -290,8 +294,12 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(cw, r, p.name, p.mtime, bytes.NewReader(p.data))
 	if r.Method == http.MethodGet && cw.status == http.StatusOK && cw.err == nil {
 		logging.Info("API", "FFC patch downloaded:", aurora.Cyan(p.name))
+		ffcPatchCount(ffccollect.KindPatch, p.name, []byte(ffclimit.IPv6KeyBy64(ffcClientIP(r)))) // batch 37: full downloads
 	}
 }
+
+// ffcPatchCount is ffccollect.Download (a test replaces it). A no-op unless <ffcStats><enabled>.
+var ffcPatchCount = ffccollect.Download
 
 // ffcPatchWriteTimeout replaces the server WriteTimeout for the patch download.
 const ffcPatchWriteTimeout = 5 * time.Minute

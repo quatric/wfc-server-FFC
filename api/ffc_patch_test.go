@@ -171,3 +171,31 @@ func TestFFCPatchRateLimit(t *testing.T) {
 		t.Fatal("no refill", rec.Code)
 	}
 }
+
+// Batch 37 (data review "Patch funnel"): a page view (GET) and a full file download are counted per day through
+// ffccollect (kind patch, item "page" / the file name); HEAD, 304s and refused requests are not. The player key is the
+// requester's address, which ffccollect only hashes in memory.
+func TestFFCPatchFunnelCounts(t *testing.T) {
+	dir := ffcPatchTestDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "ffc_online.xdelta"), []byte("VCD\xd6 body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	old := ffcPatchCount
+	ffcPatchCount = func(kind, item string, player []byte) { got = append(got, kind+" "+item+" "+string(player)) }
+	defer func() { ffcPatchCount = old }()
+
+	patchPage("GET", "10.0.0.7")
+	patchPage("HEAD", "10.0.0.7")
+	rec := patchFile("GET", "ffc_online.xdelta", "10.0.0.7")
+	etag := rec.Header().Get("ETag")
+	patchFile("HEAD", "ffc_online.xdelta", "10.0.0.7")
+	req := httptest.NewRequest("GET", "/ffc/patch/ffc_online.xdelta", nil)
+	req.RemoteAddr = "10.0.0.7:1"
+	req.Header.Set("If-None-Match", etag)
+	HandleFFCPatchFile(httptest.NewRecorder(), req) // 304: not a download
+	want := []string{"patch page 10.0.0.7", "patch ffc_online.xdelta 10.0.0.7"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("counted %q, want %q", got, want)
+	}
+}

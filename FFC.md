@@ -454,3 +454,6 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `events`): `in_use` / `reserved_range` (login refused, as before) and, new, `returned_other` (the login succeeded
   with the console's existing profile, not the id the save asked for; data has `requested_profile_id` and
   `returned_profile_id`). User id, game code and profile ids only.
+- Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, item `<file name>` = complete (200)
+  downloads of the patch file (HEAD, 304 and rate-limited requests not counted), per server day; `unique_players` =
+  distinct addresses (IPv6 by /64), counted in memory with the day's random salt; no address is stored.
