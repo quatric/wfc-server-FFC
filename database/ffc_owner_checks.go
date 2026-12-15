@@ -58,12 +58,16 @@ CREATE TABLE IF NOT EXISTS public.ffc_owner_checks (
 );
 CREATE INDEX IF NOT EXISTS ffc_owner_checks_challenge_idx ON public.ffc_owner_checks (challenge_pid, created_at);
 CREATE INDEX IF NOT EXISTS ffc_owner_checks_profile_idx ON public.ffc_owner_checks (profile_id, expires_at);
-CREATE INDEX IF NOT EXISTS ffc_owner_checks_ref_idx ON public.ffc_owner_checks (review_ref) WHERE review_ref <> 0;`
+CREATE INDEX IF NOT EXISTS ffc_owner_checks_ref_idx ON public.ffc_owner_checks (review_ref) WHERE review_ref <> 0;
+CREATE INDEX IF NOT EXISTS ffc_owner_checks_discord_idx ON public.ffc_owner_checks (discord_id, created_at);`
 
 const (
 	OwnerCheckTTL = 10 * time.Minute
 	// Open (unexpired, not proved by the friend code) checks at once, per review.
 	maxOpenRestoreChecks = 5
+	// Batch 37 (red team B4): checks started in any 24 h, per Discord player and per starting mod.
+	MaxOwnerChecksPerDay       = 10
+	MaxOwnerChecksPerModPerDay = 30
 	// ReservedProfileIDMin..: the server's own ids (its serial profiles from 1000000000, Plaza ghost owner 999000001,
 	// link and ownership challenges). No login, restore or profile id update may create or move a profile to one a
 	// client asks for, so nobody can log in as a friend bot (was ">= 1000000000" before batch 14).
@@ -82,18 +86,39 @@ var (
 // IsReservedProfileID: no real profile may be created at or moved to pid.
 func IsReservedProfileID(pid uint32) bool { return pid >= ReservedProfileIDMin }
 
-// pickChallengePID takes the challenge allocation lock and returns a free challenge id: not a profile, and not handed
-// out by a link request or an ownership check within ChallengeReuseAfter. Two starts at once never get the same id.
-func pickChallengePID(ctx context.Context, tx pgx.Tx, now time.Time) (int64, error) {
+// pickChallengePID takes the challenge allocation lock and returns a free challenge id for profile pid: not a profile,
+// and not held by a link request or an ownership check of the last ChallengeReuseAfter. Two starts at once never get
+// the same id.
+//
+// Batch 37 (red team B4, pool drain): an id is held for ChallengeReuseAfter only when it may sit in some console's
+// friend roster: its request or check was completed (the code was added), it is still open, or it was issued to the
+// SAME profile (a code that profile added late, after the window, must never complete a new request of it). An id
+// handed out and never added is released when its request expires: a roster entry can only ever complete requests
+// of the profile that added it, so reissuing it to another profile is safe.
+// challengeFreeCond: challenge id g may be handed out for profile $5 at $4 ($3 = $4 - ChallengeReuseAfter).
+const challengeFreeCond = `NOT EXISTS (SELECT 1 FROM ffc_discord_link_requests r WHERE r.challenge_pid = g AND r.created_at > $3
+			AND (r.done_at IS NOT NULL OR r.expires_at > $4 OR r.profile_id = $5))
+		AND NOT EXISTS (SELECT 1 FROM ffc_owner_checks o WHERE o.challenge_pid = g AND o.created_at > $3
+			AND (o.friend_at IS NOT NULL OR o.expires_at > $4 OR o.profile_id = $5))
+		AND NOT EXISTS (SELECT 1 FROM users WHERE profile_id = g)`
+
+// challengeFree: whether pickChallengePID could hand out id for profile pid at now (tests, ops checks).
+func (c *Connection) challengeFree(id int64, now time.Time, pid uint32) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	var free bool
+	err := c.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM (SELECT $1::bigint AS g) s WHERE $2::bigint >= 0 AND `+challengeFreeCond+`)`,
+		id, int64(0), now.Add(-ChallengeReuseAfter), now, int64(pid)).Scan(&free)
+	return free, err
+}
+
+func pickChallengePID(ctx context.Context, tx pgx.Tx, now time.Time, pid uint32) (int64, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7203105)`); err != nil {
 		return 0, err
 	}
 	var challenge int64
-	err := tx.QueryRow(ctx, `SELECT g FROM generate_series($1::bigint, $2::bigint) g
-		WHERE NOT EXISTS (SELECT 1 FROM ffc_discord_link_requests r WHERE r.challenge_pid = g AND r.created_at > $3)
-		AND NOT EXISTS (SELECT 1 FROM ffc_owner_checks o WHERE o.challenge_pid = g AND o.created_at > $3)
-		AND NOT EXISTS (SELECT 1 FROM users WHERE profile_id = g)
-		ORDER BY random() LIMIT 1`, int64(ChallengePIDMin), int64(ChallengePIDMax), now.Add(-ChallengeReuseAfter)).Scan(&challenge)
+	err := tx.QueryRow(ctx, `SELECT g FROM generate_series($1::bigint, $2::bigint) g WHERE `+challengeFreeCond+`
+		ORDER BY random() LIMIT 1`, int64(ChallengePIDMin), int64(ChallengePIDMax), now.Add(-ChallengeReuseAfter), now, int64(pid)).Scan(&challenge)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrLinkNoChallenge
 	}
@@ -157,6 +182,15 @@ func (c *Connection) StartRestoreCheck(ref int64, pid uint32, discordID, modID s
 	if open >= maxOpenRestoreChecks {
 		return OwnerCheckStart{}, ErrOwnerCheckTooMany
 	}
+	// Batch 37 (red team B4): at most MaxOwnerChecksPerDay checks per Discord player and per starting mod in 24 h.
+	var perPlayer, perMod int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE discord_id = $1), count(*) FILTER (WHERE started_by = $2)
+		FROM ffc_owner_checks WHERE created_at > $3 AND (discord_id = $1 OR started_by = $2)`, discordID, modID, now.Add(-24*time.Hour)).Scan(&perPlayer, &perMod); err != nil {
+		return OwnerCheckStart{}, err
+	}
+	if perPlayer >= MaxOwnerChecksPerDay || perMod >= MaxOwnerChecksPerModPerDay {
+		return OwnerCheckStart{}, ErrOwnerCheckTooMany
+	}
 	// The profile id of the friend code the player typed, in the candidate's game (0 when it doesn't fit).
 	oldPID, ok := common.FriendCodePID(friendCodeDigits(typedFC), (*gsbrcd)[:4])
 	if !ok {
@@ -173,7 +207,7 @@ func (c *Connection) StartRestoreCheck(ref int64, pid uint32, discordID, modID s
 }
 
 func insertOwnerCheck(ctx context.Context, tx pgx.Tx, kind, discordID string, pid uint32, gsbrcd string, ref int64, oldPID uint32, modID string, now time.Time) (OwnerCheckStart, error) {
-	challenge, err := pickChallengePID(ctx, tx, now)
+	challenge, err := pickChallengePID(ctx, tx, now, pid)
 	if err != nil {
 		return OwnerCheckStart{}, err
 	}

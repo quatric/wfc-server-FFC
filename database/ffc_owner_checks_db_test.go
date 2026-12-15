@@ -160,6 +160,25 @@ func TestFFCOwnerChecksPostgres(t *testing.T) {
 		WHERE r.id = $1)`, ls.RequestID).Scan(&clash); err != nil || clash {
 		t.Fatal("link challenge reused a check challenge", err)
 	}
+	// Batch 37 (red team B4): at most MaxOwnerChecksPerDay checks per Discord player in 24 h, even when each one
+	// expires before the next (player "422" has 5 so far: rsC, rx and the three above).
+	started := 0
+	for i := 1; i <= 10; i++ {
+		_, err := db.StartRestoreCheck(ref, pidC, "422", "4243", now.Add(time.Duration(i)*(OwnerCheckTTL+time.Minute)))
+		if errors.Is(err, ErrOwnerCheckTooMany) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		started++
+	}
+	if started != MaxOwnerChecksPerDay-5 {
+		t.Fatalf("player daily cap: %d more checks started, want %d", started, MaxOwnerChecksPerDay-5)
+	}
+	if _, err := db.StartRestoreCheck(ref, pidA, "411", "4243", now.Add(20*OwnerCheckTTL)); err != nil {
+		t.Fatal("another player is not capped:", err)
+	}
 	// A closed review takes no new checks.
 	if _, err := db.pool.Exec(db.ctx, `UPDATE ffc_restore_requests SET status = 'review_closed' WHERE review_ref = $1`, ref); err != nil {
 		t.Fatal(err)

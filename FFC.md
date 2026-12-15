@@ -500,3 +500,9 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   add a code someone else sends. Options for later (bot side): the bot posts "<name> was linked to @user" in the
   player's server so a victim notices; or a second step where the linked account must answer within N minutes in a
   channel the victim sees.
+- Challenge pool (red team B4): a /link or ownership-check challenge id is held for 30 days only while it may sit in a
+  console's roster (its request was completed, is still open, or the id was issued to the same profile); an id that
+  was never added is free for other profiles once its request expires (a roster entry can only complete requests of
+  the profile that added it). Caps per 24 h: `MaxLinkRequestsPerDay` 10 /link starts per Discord account
+  (`too_many_requests`), 10 ownership checks per Discord player and 30 per starting mod (`too_many_checks`). New
+  indexes (discord_id, created_at) on `ffc_discord_link_requests` and `ffc_owner_checks`.

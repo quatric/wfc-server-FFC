@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS public.ffc_discord_link_requests (
 	done_at timestamp without time zone
 );
 CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_challenge_idx ON public.ffc_discord_link_requests (challenge_pid, created_at);
-CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_profile_idx ON public.ffc_discord_link_requests (profile_id);`
+CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_profile_idx ON public.ffc_discord_link_requests (profile_id);
+CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_discord_idx ON public.ffc_discord_link_requests (discord_id, created_at);`
 
 // Challenge profile ids: a range no real profile uses (real ones are 6xxxxxxxx and 1000000000+, server-made
 // ghosts 999000001+) and none can be created in (IsReservedProfileID). A challenge id is never reissued within
@@ -78,6 +79,8 @@ const (
 	ChallengeReuseAfter = 30 * 24 * time.Hour
 	// Per Discord account: open (unexpired, not done) requests at once.
 	maxOpenLinkRequests = 3
+	// Batch 37 (red team B4): per Discord account, /link starts in any 24 h.
+	MaxLinkRequestsPerDay = 10
 )
 
 var (
@@ -249,9 +252,18 @@ func (c *Connection) StartDiscordLink(discordID, friendCode string, now time.Tim
 	if open >= maxOpenLinkRequests {
 		return LinkStart{}, ErrLinkTooManyRequests
 	}
+	// Batch 37 (red team B4): at most MaxLinkRequestsPerDay /link starts per Discord account in any 24 h.
+	var today int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM ffc_discord_link_requests WHERE discord_id = $1 AND created_at > $2`,
+		discordID, now.Add(-24*time.Hour)).Scan(&today); err != nil {
+		return LinkStart{}, err
+	}
+	if today >= MaxLinkRequestsPerDay {
+		return LinkStart{}, ErrLinkTooManyRequests
+	}
 
 	// Serialize challenge allocation (two /link at once must not get the same id); shared with the ownership checks.
-	challenge, err := pickChallengePID(ctx, tx, now)
+	challenge, err := pickChallengePID(ctx, tx, now, pid)
 	if err != nil {
 		return LinkStart{}, err
 	}
