@@ -473,8 +473,8 @@ func LinkStepsText(g *GuildConfig, name, code string, announce bool) string {
 		"# %s\n"+
 		"2. Go online from the game's Wi-Fi menu (no need to battle).\n"+
 		"%s\n"+
-		"• Too late? Run `/link` again. You can delete this friend after.\n"+
-		"• Your battles get posted %s. Which count: %s.",
+		"• Only add a code that `/link` gave you. Never add a code someone else sends you.\n"+ // batch 36 (red team)
+		"• Too late? Run `/link` again. Battles get posted %s (which count: %s). You can delete this friend after.",
 		escapeName(name), fmtFC(code), step3, where, HelpRef(HelpBattles))
 }
 

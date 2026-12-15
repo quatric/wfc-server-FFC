@@ -160,3 +160,16 @@ func TestBatch36RestoreConfirmExpires(t *testing.T) {
 		t.Fatal(restoreConfirmID("undo", 12, 0, "42", time.Unix(1800000000, 0)))
 	}
 }
+
+// Batch 36 (red team): the link steps warn against adding a "friend code" someone else sends (a scammer's /link
+// challenge links the victim's game to the scammer), and stay as long as before (7 lines).
+func TestBatch36LinkStepsScamWarning(t *testing.T) {
+	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
+	for _, announce := range []bool{true, false} {
+		s := LinkStepsText(main, "Nate", "999100000123", announce)
+		if !strings.Contains(s, "\n• Only add a code that `/link` gave you. Never add a code someone else sends you.\n") ||
+			strings.Count(s, "\n")+1 != 7 || len([]rune(s)) > 600 || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "Too late? Run `/link` again.") {
+			t.Fatalf("%d lines, %d chars:\n%s", strings.Count(s, "\n")+1, len([]rune(s)), s)
+		}
+	}
+}
