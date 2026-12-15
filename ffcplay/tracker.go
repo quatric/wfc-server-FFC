@@ -195,7 +195,17 @@ func (tr *tracker) tick() {
 		}
 	}
 	for pid, s := range tr.play {
-		if now.Sub(s.lastEvent) >= gapReset {
+		idle := now.Sub(s.lastEvent)
+		if inMatch(s.status) {
+			// Batch 37: a silent battle keeps its clock (it is credited when the player leaves the match or the
+			// connection closes). Past the match cap nothing more can be credited: credit it now and forget it.
+			if idle >= matchCap {
+				tr.addCredit(pid, s.advance(now, true)...)
+				delete(tr.play, pid)
+			}
+			continue
+		}
+		if idle >= gapReset {
 			delete(tr.play, pid)
 		}
 	}

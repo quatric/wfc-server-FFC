@@ -315,7 +315,9 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `<dayResetZone>` (default America/New_York, follows daylight saving); rows written before 2026-12-07 are UTC days
   and stay as they are): in a match (status 2/6) counted up to 2 h per unbroken stretch (owner 2026-12-09: rematches inside a session send no status; the cap stops a console left in a finished battle from earning),
   searching (3) up to 10 min, menu only 3 min after the player's last non-keep-alive command; a 15 min gap or the
-  connection closing ends a stretch. Credited to the server day each part of an interval falls in (an interval that crosses the reset is split);
+  connection closing ends a stretch. Batch 37: a 15 min gap inside a match (2/6) is counted (a console in a battle
+  sends only keep-alives, which before batch 37 never reached the tracker, so battle time was lost); the 2 h cap
+  still bounds it, and a dead console is cut when the frontend reaps its silent connection (15 min). Credited to the server day each part of an interval falls in (an interval that crosses the reset is split);
   the bot API's `today` / `last_7_days` totals are server days too; flushed every minute.
 - Links (`ffc_discord_links`, one Discord account -> many profiles, one account per profile): the bot asks for a
   challenge with the player's friend code; the server checks the code's checksum against that profile, refuses a

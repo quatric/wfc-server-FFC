@@ -24,7 +24,9 @@ import (
 //   - searching (3): counted, up to searchCap per stretch;
 //   - anything else (menu): only lobbyGrace after the player's last command that is not a keep-alive ("ka" is sent
 //     every ~2 min by an idle console);
-//   - a gap of gapReset or more between two commands, or the connection closing, ends the stretch uncounted.
+//   - a gap of gapReset or more between two commands ends the stretch uncounted, except in a match (batch 37: the
+//     console sends nothing but keep-alives during a battle, so silence there is play; the match cap still bounds
+//     it); the connection closing ends the stretch, crediting what the rules above allow.
 const (
 	matchCap   = 2 * time.Hour
 	searchCap  = 10 * time.Minute
@@ -58,7 +60,7 @@ func (s *playState) advance(t time.Time, keepAlive bool) []Credit {
 		if d < 0 {
 			d = 0
 		}
-		if d >= gapReset {
+		if d >= gapReset && !inMatch(s.status) {
 			s.stretch = 0
 		} else if d > 0 {
 			// The credited part of [lastEvent, t]: match/search count from lastEvent (up to the stretch cap), the

@@ -55,10 +55,58 @@ func TestPlaytimeMatchLongAndGap(t *testing.T) {
 	if c.Match != 120 {
 		t.Fatal("new stretch", c)
 	}
-	// A 15-minute gap is not counted and resets the stretch.
+	// Batch 37: in a match a 15-minute gap is play (a battle sends nothing but keep-alives) and is counted.
 	c = sum(s.advance(t0.Add(77*time.Minute), true))
+	if c.Match != 15*60 {
+		t.Fatal("in-match gap", c)
+	}
+	// In the menu a 15-minute gap is still not counted.
+	s.setStatus("1")
+	s.advance(t0.Add(78*time.Minute), false)
+	c = sum(s.advance(t0.Add(93*time.Minute), false))
 	if c.Active != 0 {
-		t.Fatal("gap credited", c)
+		t.Fatal("menu gap credited", c)
+	}
+}
+
+// Batch 37 (data review 2026-12-15, "Playtime fix"): a 50-minute battle in which the console sends nothing at all is
+// credited about 50 minutes of match time, whether the player goes back to the menu or the connection closes; the
+// minute ticks in between must not forget the clock. The 2 h cap still holds.
+func TestPlaytimeSilentBattle50Min(t *testing.T) {
+	for _, end := range []string{"menu", "close"} {
+		st := &fakeStore{}
+		tr, now := newTestTracker(st)
+		const pid = 1000000437
+		tr.command(pid, false)
+		tr.status(pid, "2")
+		for i := 0; i < 50; i++ { // the server's minute ticks during the silent battle
+			*now = now.Add(time.Minute)
+			tr.tick()
+		}
+		if end == "menu" {
+			tr.status(pid, "1")
+		} else {
+			tr.closed(pid)
+		}
+		tr.tick()
+		drain(tr)
+		if st.play[pid] < 49*60 || st.play[pid] > 50*60 {
+			t.Fatalf("%s: silent 50-minute battle credited %d s, want about 3000", end, st.play[pid])
+		}
+	}
+
+	// Silent for longer than the cap: the clock is credited the 2 h and forgotten.
+	st := &fakeStore{}
+	tr, now := newTestTracker(st)
+	tr.command(7, false)
+	tr.status(7, "6")
+	for i := 0; i < 130; i++ {
+		*now = now.Add(time.Minute)
+		tr.tick()
+	}
+	drain(tr)
+	if _, kept := tr.play[7]; kept || st.play[7] != int(matchCap.Seconds()) {
+		t.Fatalf("over the cap: credited %d s, clock kept %v", st.play[7], kept)
 	}
 }
 
