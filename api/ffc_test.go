@@ -30,13 +30,14 @@ func TestFFCWindowParse(t *testing.T) {
 	}
 }
 
-// Live: the HTTP handlers over a real match_results table (FFC_TEST_PG=1, run after database's live test).
+// Live: the HTTP handlers over a real match_results table (FFC_TEST_PG=1; seedFFCMatches writes the rows).
 func TestFFCHandlersPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db = database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db = database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
+	seedFFCMatches(t, &db)
 	get := func(url string, h func(w2 *httptest.ResponseRecorder)) map[string]any {
 		rec := httptest.NewRecorder()
 		h(rec)
@@ -59,13 +60,13 @@ func TestFFCHandlersPostgres(t *testing.T) {
 		t.Fatal(vv)
 	}
 	h := get("h2h", func(rec *httptest.ResponseRecorder) {
-		HandleFFCH2H(rec, httptest.NewRequest("GET", "/api/ffc/h2h?a=900000002&b=900000001", nil))
+		HandleFFCH2H(rec, httptest.NewRequest("GET", "/api/ffc/h2h?a=900000802&b=900000801", nil))
 	})
 	if h["wins_a"].(float64) < 1 {
 		t.Fatal(h)
 	}
 	m := get("matches", func(rec *httptest.ResponseRecorder) {
-		HandleFFCMatches(rec, httptest.NewRequest("GET", "/api/ffc/matches?pid=900000001&limit=5", nil))
+		HandleFFCMatches(rec, httptest.NewRequest("GET", "/api/ffc/matches?pid=900000801&limit=5", nil))
 	})
 	if len(m["matches"].([]any)) < 1 {
 		t.Fatal(m)
@@ -87,7 +88,7 @@ func TestFFCHandlersPostgres(t *testing.T) {
 	if len(bal["versions"].([]any)) < 1 {
 		t.Fatal(bal)
 	}
-	// #28 admin list: needs the API secret; lists mismatch rows (database live test leaves one).
+	// #28 admin list: needs the API secret; lists mismatch rows (seedFFCMatches writes one).
 	apiSecret = "s3cret"
 	rec = httptest.NewRecorder()
 	HandleFFCFlagged(rec, httptest.NewRequest("GET", "/api/ffc/admin/flagged", nil))

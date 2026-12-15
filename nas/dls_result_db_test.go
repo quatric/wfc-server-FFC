@@ -3,19 +3,23 @@ package nas
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"os"
 	"testing"
 	"time"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffcstats"
 
 	"github.com/jackc/pgx/v4"
 )
 
-// clearGoldenPair deletes the golden pair's rows, so reruns stay under database.MatchPairCapPerHour (NET-11).
+// clearGoldenPair deletes the golden pair's rows, so reruns stay under database.MatchPairCapPerHour (NET-11), and
+// inserts the two users the golden report needs (userid 4242 owns profile 1000000101, userid 777 owns 1000000202),
+// so the tests pass on a database with only schema.sql loaded.
 func clearGoldenPair(t *testing.T) {
-	c, err := pgx.Connect(context.Background(), "postgres://wwfc:CHANGEME@127.0.0.1/wwfc")
+	c, err := pgx.Connect(context.Background(), "postgres://wwfc:CHANGEME@"+testPGAddr(t)+"/wwfc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,15 +27,22 @@ func clearGoldenPair(t *testing.T) {
 	if _, err := c.Exec(context.Background(), `DELETE FROM match_results WHERE pid_a = 1000000101 AND pid_b = 1000000202`); err != nil {
 		t.Fatal(err)
 	}
+	for _, u := range []struct{ pid, user int64 }{{1000000101, 4242}, {1000000202, 777}} {
+		if _, err := c.Exec(context.Background(), `INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick)
+			VALUES ($1, $2, $3, '', 'golden@test', $3)
+			ON CONFLICT (profile_id) DO UPDATE SET user_id = EXCLUDED.user_id`, u.pid, u.user, fmt.Sprint("golden", u.pid)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
-// Live Postgres check (skipped unless FFC_TEST_PG=1; local db wwfc/CHANGEME@127.0.0.1, schema.sql loaded): the two
+// Live Postgres check (skipped unless FFC_TEST_PG=1; db wwfc/CHANGEME@FFC_TEST_PG_ADDR, schema.sql loaded): the two
 // consoles' reports of one match end in ONE row, status confirmed; a contradicting pair is flagged mismatch.
 func TestResultPostgresPair(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -71,7 +82,7 @@ func TestResultPostgresQueue(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -100,8 +111,13 @@ func TestResultPostgresQueue(t *testing.T) {
 	if err != nil || len(ms) == 0 {
 		t.Fatal(err)
 	}
-	last := ms[len(ms)-1]
-	if last.Queue != "casual" || last.Status != "confirmed" {
+	var last *ffcstats.Match // the golden pair's row, not whatever row another test wrote last
+	for i := range ms {
+		if ms[i].PidA == 1000000101 && ms[i].PidB == 1000000202 {
+			last = &ms[i]
+		}
+	}
+	if last == nil || last.Queue != "casual" || last.Status != "confirmed" {
 		t.Fatalf("%+v", last)
 	}
 }

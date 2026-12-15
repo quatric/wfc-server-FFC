@@ -31,14 +31,15 @@ func TestCountFFCOnline(t *testing.T) {
 	}
 }
 
-// Live (FFC_TEST_PG=1, after the database live tests): dashboard needs the secret, returns activity over real rows;
+// Live (FFC_TEST_PG=1; seedFFCMatches writes the rows): dashboard needs the secret, returns activity over real rows;
 // the public counter answers without one.
 func TestFFCDashboardPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db = database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db = database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
+	seedFFCMatches(t, &db)
 	apiSecret = "s3cret"
 	rec := httptest.NewRecorder()
 	HandleFFCDashboard(rec, httptest.NewRequest("GET", "/api/ffc/admin/dashboard?days=2", nil))
