@@ -163,20 +163,20 @@ func TestRedteamModResolvesOwnRestorePostgres(t *testing.T) {
 	if out := sentText(fd.take()); strings.Contains(out, "rrv:resolve") || !strings.Contains(out, HeadModActionText) {
 		t.Errorf("FINDING: a plain mod got the confirm for their own restore: %s", out)
 	}
-	b.onInteraction(b.s, button(testOff, rogue, "rrv:resolve:12:1000000009:"+rtRogueMod))
+	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod resolved their own restore: %v", got)
 	}
 	// A check of the R-code names the mod as the player.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
 	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtRogueMod+`","profile_id":1000000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
-	b.onInteraction(b.s, button(testOff, rogue, "rrv:resolve:12:1000000009:"+rtRogueMod))
+	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod resolved the restore their own check names: %v", got)
 	}
 	// Someone else's restore: fine.
 	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtVictim+`","profile_id":1000000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
-	b.onInteraction(b.s, button(testOff, rogue, "rrv:resolve:12:1000000009:"+rtRogueMod))
+	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) != 1 {
 		t.Errorf("another player's restore: %v", got)
 	}

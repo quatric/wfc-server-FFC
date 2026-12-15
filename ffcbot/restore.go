@@ -7,6 +7,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -64,8 +65,17 @@ func (b *Bot) cmdRestore(i *discordgo.InteractionCreate, g *GuildConfig, d disco
 // restoreReviewsShown: how many reviews /restore list asks for (the reply is cut to one message anyway).
 const restoreReviewsShown = 25
 
-// restoreConfirmPrefix: confirm buttons, "rrv:<resolve|undo>:<ref>:<profile>:<mod id>".
+// restoreConfirmPrefix: confirm buttons, "rrv:<resolve|undo>:<ref>:<profile>:<mod id>:<unix time>" (batch 36: the
+// time the prompt was made; the button works for restoreConfirmTTL, like the other confirms).
 const restoreConfirmPrefix = "rrv:"
+
+// restoreConfirmTTL: how long a restore confirm button works (the correction previews' 15 minutes).
+const restoreConfirmTTL = correctionTTL
+
+// restoreConfirmID: the confirm button's custom id, made now.
+func restoreConfirmID(action string, ref int64, pid uint32, mod string, now time.Time) string {
+	return fmt.Sprintf("%s%s:%d:%d:%s:%d", restoreConfirmPrefix, action, ref, pid, mod, now.Unix())
+}
 
 // RestoreConfirmText is the reminder a mod must see before a resolve (owner's wording).
 const RestoreConfirmText = "Confirm this player really owns the friend code before resolving (ask them something only the owner would know, " +
@@ -237,11 +247,11 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 		cancel()
 		b.confirmRestoreDeferred(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
 			restoreCheckSummary(cs, ref, uint32(pid), offered)),
-			"Resolve", fmt.Sprintf("%sresolve:%d:%d:%s", restoreConfirmPrefix, ref, pid, mod))
+			"Resolve", restoreConfirmID("resolve", ref, uint32(pid), mod, b.now()))
 	case "undo":
 		b.confirmRestore(i, fmt.Sprintf("**Undo the restore of %s?** The friend code goes back off that profile, which gets its "+
 			"throwaway code again. The game server refuses if the player has played or saved data since (then ask an admin).", refText(ref)),
-			"Undo", fmt.Sprintf("%sundo:%d:0:%s", restoreConfirmPrefix, ref, mod))
+			"Undo", restoreConfirmID("undo", ref, 0, mod, b.now()))
 	case "dismiss":
 		b.defer_(i, true)
 		ctx, cancel := b.ctx()
@@ -286,24 +296,32 @@ func (b *Bot) confirmRestoreDeferred(i *discordgo.InteractionCreate, text, label
 	}}})
 }
 
-// parseRestoreConfirm: "rrv:<action>:<ref>:<profile>:<mod>".
-func parseRestoreConfirm(id string) (action string, ref int64, pid uint32, mod string, ok bool) {
+// parseRestoreConfirm: "rrv:<action>:<ref>:<profile>:<mod>:<unix time>". A button from before batch 36 (no time)
+// parses with a zero time: expired.
+func parseRestoreConfirm(id string) (action string, ref int64, pid uint32, mod string, at time.Time, ok bool) {
 	parts := strings.Split(strings.TrimPrefix(id, restoreConfirmPrefix), ":")
-	if !strings.HasPrefix(id, restoreConfirmPrefix) || len(parts) != 4 {
-		return "", 0, 0, "", false
+	if !strings.HasPrefix(id, restoreConfirmPrefix) || (len(parts) != 4 && len(parts) != 5) {
+		return "", 0, 0, "", time.Time{}, false
 	}
 	r, err1 := strconv.ParseInt(parts[1], 10, 64)
 	p, err2 := strconv.ParseUint(parts[2], 10, 32)
 	if err1 != nil || err2 != nil || r <= 0 || (parts[0] != "resolve" && parts[0] != "undo") || (parts[0] == "resolve" && p == 0) {
-		return "", 0, 0, "", false
+		return "", 0, 0, "", time.Time{}, false
 	}
-	return parts[0], r, uint32(p), parts[3], true
+	if len(parts) == 5 {
+		unix, err := strconv.ParseInt(parts[4], 10, 64)
+		if err != nil {
+			return "", 0, 0, "", time.Time{}, false
+		}
+		at = time.Unix(unix, 0)
+	}
+	return parts[0], r, uint32(p), parts[3], at, true
 }
 
 // onRestoreConfirm: the confirm button. Only the mod who asked (and still a mod) can press it; the prompt is replaced
 // by the outcome, so it can't be pressed twice. Batch 21: the first decision on an R-code wins (claimRestore).
 func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
-	action, ref, pid, mod, ok := parseRestoreConfirm(customID)
+	action, ref, pid, mod, at, ok := parseRestoreConfirm(customID)
 	if !ok {
 		return
 	}
@@ -316,6 +334,10 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 		return
 	}
 	b.ackUpdate(i)
+	if b.now().Sub(at) > restoreConfirmTTL { // batch 36 (red team): the confirm expires like the others
+		b.replaceComponentMessage(i, "This confirm has expired: nothing changed. Run the command again.")
+		return
+	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	var text string

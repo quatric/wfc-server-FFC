@@ -435,9 +435,14 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.defer_(i, true)
 		ctx, cancel := b.ctx()
 		cs, offered := b.reviewChecks(ctx, []int64{ref})
+		msg := b.ownRestoreRefusal(ctx, g, i.Member, cs, ref, uint32(pid)) // batch 36 (red team)
 		cancel()
+		if msg != "" {
+			b.editReply(i, msg)
+			return
+		}
 		b.confirmRestoreDeferred(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
-			restoreCheckSummary(cs, ref, uint32(pid), offered)), "Resolve", fmt.Sprintf("%sresolve:%d:%d:%s", restoreConfirmPrefix, ref, pid, i.Member.User.ID))
+			restoreCheckSummary(cs, ref, uint32(pid), offered)), "Resolve", restoreConfirmID("resolve", ref, uint32(pid), i.Member.User.ID, b.now()))
 	case "di":
 		b.dashIntegrity(i)
 	}

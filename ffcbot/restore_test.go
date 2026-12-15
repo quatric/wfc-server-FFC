@@ -216,8 +216,8 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 			slash(tc.guild, tc.m, "restore", subOpt("list")),
 			slash(tc.guild, tc.m, "restore", subOpt("dismiss", strOpt("ref", "R-12"))),
 			slash(tc.guild, tc.m, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1000000001))),
-			button(tc.guild, tc.m, "rrv:resolve:12:1000000001:"+tc.m.User.ID),
-			button(tc.guild, tc.m, "rrv:undo:12:0:"+tc.m.User.ID),
+			button(tc.guild, tc.m, rrvNow("rrv:resolve:12:1000000001:"+tc.m.User.ID)),
+			button(tc.guild, tc.m, rrvNow("rrv:undo:12:0:"+tc.m.User.ID)),
 		} {
 			b.onInteraction(b.s, i)
 		}
@@ -280,13 +280,13 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	}
 
 	// Another mod can't press this mod's button.
-	b.onInteraction(b.s, button(testMain, member("777", testModRole), "rrv:resolve:12:1000000001:"+testMod))
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), rrvNow("rrv:resolve:12:1000000001:"+testMod)))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("someone else's button acted:", reqs)
 	}
 	fd.take()
 
-	b.onInteraction(b.s, button(testMain, mod, "rrv:resolve:12:1000000001:"+testMod))
+	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1000000001:"+testMod)))
 	reqs := fs.take()
 	if len(reqs) != 1 || !strings.HasPrefix(reqs[0], "POST /api/ffc/bot/restore_review ") {
 		t.Fatal(reqs)
@@ -308,7 +308,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 
 	// A refusal: shown to the mod, nothing in the mod log.
 	fs.answers["/api/ffc/bot/restore_review"] = answer(409, `{"error":"candidate_has_played"}`)
-	b.onInteraction(b.s, button(testMain, mod, "rrv:resolve:12:1000000001:"+testMod))
+	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1000000001:"+testMod)))
 	fs.take()
 	calls = fd.take()
 	if len(modLogPosts(calls)) != 0 || !strings.Contains(sentText(calls), "has played matches") {
@@ -319,8 +319,8 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	for _, i := range []*discordgo.InteractionCreate{
 		slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"))),
 		slash(testMain, mod, "restore", subOpt("dismiss", strOpt("ref", "twelve"))),
-		button(testMain, mod, "rrv:resolve:12:0:"+testMod),
-		button(testMain, mod, "rrv:steal:12:1:"+testMod),
+		button(testMain, mod, rrvNow("rrv:resolve:12:0:"+testMod)),
+		button(testMain, mod, rrvNow("rrv:steal:12:1:"+testMod)),
 	} {
 		b.onInteraction(b.s, i)
 	}
@@ -358,7 +358,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	if out := sentText(fd.take()); !strings.Contains(out, "rrv:undo:12:0:"+testMod) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, button(testMain, mod, "rrv:undo:12:0:"+testMod))
+	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:undo:12:0:"+testMod)))
 	if reqs := fs.take(); len(reqs) != 1 || !strings.HasPrefix(reqs[0], "POST /api/ffc/bot/restore_review/undo ") || strings.Contains(reqs[0], "force") {
 		t.Fatal(reqs)
 	}
@@ -368,7 +368,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 		t.Fatal(logs)
 	}
 	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(409, `{"error":"restore_has_activity"}`)
-	b.onInteraction(b.s, button(testMain, mod, "rrv:undo:12:0:"+testMod))
+	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:undo:12:0:"+testMod)))
 	fs.take()
 	if calls := fd.take(); len(modLogPosts(calls)) != 0 || !strings.Contains(sentText(calls), "ask an admin") {
 		t.Fatal(sentText(calls))
@@ -386,11 +386,12 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatal("accepted", bad)
 		}
 	}
-	if a, r, p, m, ok := parseRestoreConfirm("rrv:resolve:12:1000000001:42"); !ok || a != "resolve" || r != 12 || p != 1000000001 || m != "42" {
+	if a, r, p, m, at, ok := parseRestoreConfirm("rrv:resolve:12:1000000001:42:1800000000"); !ok || a != "resolve" || r != 12 || p != 1000000001 || m != "42" ||
+		at.Unix() != 1800000000 {
 		t.Fatal(a, r, p, m, ok)
 	}
-	for _, bad := range []string{"rrv:resolve:12:0:42", "rrv:undo:0:0:42", "rrv:x:12:1:42", "rrv:resolve:12:1", "forget:1:yes"} {
-		if _, _, _, _, ok := parseRestoreConfirm(bad); ok {
+	for _, bad := range []string{"rrv:resolve:12:0:42", "rrv:undo:0:0:42", "rrv:x:12:1:42", "rrv:resolve:12:1", "forget:1:yes", "rrv:resolve:12:1:42:x"} {
+		if _, _, _, _, _, ok := parseRestoreConfirm(bad); ok {
 			t.Fatal("accepted", bad)
 		}
 	}

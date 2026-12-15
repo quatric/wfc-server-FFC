@@ -2,8 +2,10 @@ package main
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Batch 36 (A3): the Agree buttons carry the plain check mark in the label (no button emoji) and stay within
@@ -132,5 +134,29 @@ func TestBatch36ForgetMeOwnUnlink(t *testing.T) {
 	got := api.got()
 	if len(got) != 1 || got[0]["mod"] != false || got[0]["discord_id"] != b31Owner {
 		t.Fatal(got)
+	}
+}
+
+// rrvNow: a restore confirm button's custom id made now (batch 36: the time is part of it).
+func rrvNow(id string) string { return id + ":" + strconv.FormatInt(time.Now().Unix(), 10) }
+
+// Batch 36 (red team): the restore confirm button expires like the other confirms (15 minutes); a button from before
+// the time was part of it counts as expired. Nothing reaches the game server.
+func TestBatch36RestoreConfirmExpires(t *testing.T) {
+	b, fd, fs := restoreTestBot(t)
+	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
+	mod := member(testMod, testModRole)
+	old := restoreConfirmID("resolve", 12, 1000000001, testMod, time.Now().Add(-restoreConfirmTTL-time.Minute))
+	for _, id := range []string{old, "rrv:resolve:12:1000000001:" + testMod} {
+		b.onInteraction(b.s, button(testMain, mod, id))
+		if out := sentText(fd.take()); !strings.Contains(out, "This confirm has expired: nothing changed.") {
+			t.Fatal(id, out)
+		}
+		if reqs := fs.take(); len(reqs) != 0 {
+			t.Fatal("an expired confirm reached the game server:", reqs)
+		}
+	}
+	if !strings.HasPrefix(restoreConfirmID("undo", 12, 0, "42", time.Unix(1800000000, 0)), "rrv:undo:12:0:42:1800000000") {
+		t.Fatal(restoreConfirmID("undo", 12, 0, "42", time.Unix(1800000000, 0)))
 	}
 }

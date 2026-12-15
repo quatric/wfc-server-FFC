@@ -686,7 +686,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:900001"))
 	calls = rd.take()
-	if ids := customIDs(calls); len(ids) != 1 || ids[0] != "rrv:resolve:12:900001:"+testMod || !strings.Contains(sent17(calls), RestoreConfirmText) {
+	if ids := customIDs(calls); len(ids) != 1 || !strings.HasPrefix(ids[0], "rrv:resolve:12:900001:"+testMod+":") || !strings.Contains(sent17(calls), RestoreConfirmText) {
 		t.Fatal(sent17(calls))
 	}
 	// The set decision went to the mod log, which asked for a debounced refresh; run it now: an edit, not a new post.
