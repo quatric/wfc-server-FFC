@@ -65,6 +65,7 @@ type Bot struct {
 	acProf acProfileCache // batch 31: autocomplete's last answer per player (pickers.go)
 	usage  usageState     // batch 38: command and button counts, no user ids (batch38_usage.go)
 	online onlineState    // batch 38: the hourly online profile for "Busiest" (batch38_besttime.go)
+	regs   regularsState  // batch 38: regulars not seen lately, cached (batch38_regulars.go)
 }
 
 type nameEntry struct {
@@ -182,6 +183,8 @@ func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo
 		b.cmdExport(i, g)
 	case "stats":
 		b.cmdStats(i, g)
+	case "regulars": // batch 38: batch38_regulars.go
+		b.cmdRegulars(i, g)
 	case "tier-set", "tier-remove": // batch 22: tierlist.go
 		b.cmdTierMod(i, g, sub, opts)
 	case "tier-image": // batch 23: tierimage.go

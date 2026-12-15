@@ -64,6 +64,7 @@ type DashData struct {
 	Reviews    []RestoreReview
 	ReviewsErr bool
 	Integrity  *IntegrityReport // nil = the summary is off
+	Regulars   *int             // batch 38: regulars not seen QuietDays+ days (nil = not known)
 	Now        time.Time
 }
 
@@ -106,6 +107,9 @@ func integrityCounts(r IntegrityReport) string {
 func DashboardText(d DashData) string {
 	var b strings.Builder
 	b.WriteString("**Mod dashboard** · the buttons open each item privately")
+	if d.Regulars != nil { // batch 38: a count only; head mods: /mod regulars
+		b.WriteString("\n" + RegularsLine(*d.Regulars))
+	}
 	section := func(title string, n int, lines []string, empty string) {
 		fmt.Fprintf(&b, "\n\n**%s (%d)**", title, n)
 		if n == 0 {
@@ -207,6 +211,10 @@ func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 		d.Reviews = rs
 	} else if !notOffered(err) {
 		d.ReviewsErr = true
+	}
+	if q, ok := b.quietRegulars(ctx); ok { // batch 38 (cached for an hour)
+		n := len(q)
+		d.Regulars = &n
 	}
 	if cfg := b.cfg(); cfg.Integrity.On() {
 		if ms, err := b.store.MatchesStartedSince(ctx, b.now().Add(-7*24*time.Hour)); err == nil {

@@ -236,7 +236,7 @@ func TestCommandList(t *testing.T) {
 		return nil
 	}
 	for n, want := range map[string]string{
-		"mod":        "unlink-player,transfer,export,stats,error-edit,error-list,tier-set,tier-remove,tier-image,match,restore,tournament,setup",
+		"mod":        "unlink-player,transfer,export,stats,regulars,error-edit,error-list,tier-set,tier-remove,tier-image,match,restore,tournament,setup",
 		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
 		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rating_tier"} {
 		if got := subs(byName[n].Options); got != want {
