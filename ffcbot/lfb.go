@@ -192,10 +192,14 @@ func (b *Bot) lfbSetOnline(n int, ok bool) {
 func (b *Bot) lfbTick() {
 	ctx, cancel := b.ctx()
 	defer cancel()
-	n, err := b.store.ExpireLFB(ctx, b.now())
+	gone, err := b.store.ExpireLFBSince(ctx, b.now())
 	if err != nil {
 		log.Printf("lfb expire: %v", err)
 		return
+	}
+	n := len(gone)
+	for _, since := range gone {
+		b.eventData(ctx, EventLFBExpired, 0, "", map[string]any{"wait_min": waitMinutes(since, b.now())}) // batch 38
 	}
 	b.b17.mu.Lock()
 	first := !b.b17.started
@@ -208,10 +212,15 @@ func (b *Bot) lfbTick() {
 
 // lfbBattle: a battle between a and c that ended at `ended` was recorded; they are no longer looking (an entry made
 // after that battle ended stays: a late poll doesn't remove a new entry).
-func (b *Bot) lfbBattle(ctx context.Context, a, c string, ended time.Time) {
-	if n, err := b.store.RemoveLFBBefore(ctx, ended, a, c); err != nil {
+// Batch 38: each removed entry is counted with the minutes from joining to the session's start (0 when they joined
+// during it).
+func (b *Bot) lfbBattle(ctx context.Context, a, c string, started, ended time.Time) {
+	if gone, err := b.store.RemoveLFBBeforeSince(ctx, ended, a, c); err != nil {
 		log.Printf("lfb battle: %v", err)
-	} else if n > 0 {
+	} else if len(gone) > 0 {
+		for _, since := range gone {
+			b.eventData(ctx, EventLFBBattle, 0, "", map[string]any{"wait_min": waitMinutes(since, started)})
+		}
 		b.lfbDirty()
 	}
 }
@@ -479,13 +488,14 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 	case "off":
 		ctx, cancel := b.ctx()
 		defer cancel()
-		n, err := b.store.RemoveLFB(ctx, user)
+		gone, err := b.store.RemoveLFBSince(ctx, user)
 		switch {
 		case err != nil:
 			b.replyEphemeral(i, "Couldn't save that. Try again.")
-		case n == 0:
+		case len(gone) == 0:
 			b.replyEphemeral(i, "You weren't on the board.")
 		default:
+			b.eventData(ctx, EventLFBStopped, 0, "", map[string]any{"wait_min": waitMinutes(gone[0], b.now())}) // batch 38
 			b.lfbDirty()
 			b.replyEphemeral(i, "You're off the board. Thanks!")
 		}
@@ -616,6 +626,7 @@ func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile, tier string) s
 	}
 	b.lfbDirty()
 	if fresh {
+		b.eventData(ctx, EventLFBJoined, 0, "", map[string]any{"tier": LFBTierKind(b.cfg().Tiers(), tier)}) // batch 38
 		b.lfbPing(ctx, user, tier)
 	}
 	wants := ""

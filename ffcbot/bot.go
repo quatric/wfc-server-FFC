@@ -855,7 +855,7 @@ func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 		return err
 	}
 	if m.SkipReason != "short" {
-		b.lfbBattle(ctx, m.A, m.B, m.EndedAt) // batch 17b: they played; off the looking-for-battle board (lfb.go)
+		b.lfbBattle(ctx, m.A, m.B, m.StartedAt, m.EndedAt) // batch 17b: they played; off the looking-for-battle board (lfb.go)
 	}
 	if m.Report.State == StateSkipped {
 		return nil
