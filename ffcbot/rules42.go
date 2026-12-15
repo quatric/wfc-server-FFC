@@ -178,7 +178,7 @@ func (b *Bot) ratingRules(ctx context.Context) (RatingRules, error) {
 // NewPlayerLine: the /profile line of a player who isn't established yet, with the NEW icon: "New: on the
 // leaderboard after rated games vs 5 different players (3/5)" ("" once established).
 func NewPlayerLine(opponents, need int) string {
-	if opponents >= need {
+	if (RatingRules{EstOpponents: need}).Established(opponents) { // batch 43: the one helper (the board's mark too)
 		return ""
 	}
 	return fmt.Sprintf("%sNew: on the leaderboard after rated games vs %d different players (%d/%d)", iconPrefix("ui_new"), need, opponents, need)

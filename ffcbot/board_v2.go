@@ -15,8 +15,9 @@ import (
 // /leaderboard with buttons (batch 17a, owner): ◀ ▶ turn the page, "Jump to me" goes to the viewer's page, a select
 // sorts by Rating (default), Level (this season, from the last level sync) or Most active (final matches in the
 // last 30 days). The board is the same list as before (BoardWindow: 5+ rated matches, one in the inactivity window;
-// banned, hidden and deleted players left out); only its order changes. Provisional players (fewer than
-// ProvisionalN rated matches) are marked with the NEW icon, or "(new)" without it (newMark). 20 players a page.
+// banned, hidden and deleted players left out); only its order changes. Players who aren't established yet
+// (rules42.go Established; batch 43, was "fewer than ProvisionalN rated matches") are marked with the NEW icon, or
+// "(new)" without it (newMark). 20 players a page.
 //
 // Who presses decides where the answer goes: the member who ran /leaderboard turns their own message; anyone else
 // (and anyone on the live leaderboard, livelb.go) gets a private copy they can turn themselves.
@@ -61,6 +62,15 @@ type BoardData struct {
 	Names, IGNs    map[string]string
 	Levels, Active map[string]int
 	Days           int
+	Rules          RatingRules // batch 43: who is established (the NEW mark); zero = the defaults
+}
+
+// newRules: the rules the NEW mark follows (the defaults when none were set).
+func (d BoardData) newRules() RatingRules {
+	if d.Rules.EstOpponents <= 0 {
+		return DefaultRatingRules(nil)
+	}
+	return d.Rules
 }
 
 // pages: the number of pages of n players.
@@ -116,7 +126,7 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		default:
 			fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d", i+1, name, Shown(p.Rating), p.Wins, p.Losses, p.Draws)
 		}
-		if p.Rated < ProvisionalN {
+		if !d.newRules().EstablishedPlayer(p) { // batch 43: "new" = not established (rules42.go), as on /profile
 			b.WriteString(" " + newMark())
 			provisional = true
 		}
@@ -130,14 +140,14 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		}
 	}
 	if provisional {
-		fmt.Fprintf(&b, "-# %s = under %d rated matches.\n", newMark(), ProvisionalN)
+		fmt.Fprintf(&b, "-# %s = not yet rated vs %d different players.\n", newMark(), d.newRules().EstOpponents)
 	}
 	b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
 	return truncRunes(b.String(), 1990)
 }
 
-// newMark: the "new player" mark (under ProvisionalN rated matches): the game's NEW icon when it is uploaded, else
-// "(new)".
+// newMark: the "new player" mark (batch 43: not established yet, rules42.go Established; was under ProvisionalN
+// rated matches): the game's NEW icon when it is uploaded, else "(new)".
 func newMark() string {
 	if ic := uiIcon("ui_new"); ic != "" {
 		return ic
@@ -191,7 +201,7 @@ func (b *Bot) boardData(ctx context.Context, guildID string, q BoardQuery) (Boar
 	if err != nil {
 		return BoardData{}, err
 	}
-	d := BoardData{Days: b.cfg().InactiveDays()}
+	d := BoardData{Days: b.cfg().InactiveDays(), Rules: b.cfg().RatingRules()} // batch 43: the configured established rule
 	switch q.Sort {
 	case SortLevel:
 		season := b.cfg().SeasonRule().At(b.now())
