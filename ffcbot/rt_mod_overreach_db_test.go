@@ -174,10 +174,16 @@ func TestRedteamModResolvesOwnRestorePostgres(t *testing.T) {
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod resolved the restore their own check names: %v", got)
 	}
-	// Someone else's restore: fine.
+	// Someone else's restore: batch 38 (owner): every resolve is head mods only, so refused too.
 	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtVictim+`","profile_id":1000000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
 	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
+	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) != 0 {
+		t.Errorf("batch 38: a plain mod resolved another player's restore: %v", got)
+	}
+	// A head mod can.
+	fd.take()
+	b.onInteraction(b.s, button(testMain, member("4243", testModRole, "head"), rrvNow("rrv:resolve:12:1000000009:4243")))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) != 1 {
-		t.Errorf("another player's restore: %v", got)
+		t.Errorf("a head mod's resolve: %v", got)
 	}
 }

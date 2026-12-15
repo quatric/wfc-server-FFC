@@ -333,6 +333,10 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 		t.Fatal("exactly one claim", oks)
 	}
 	// Through Discord: an offshoot mod resolves R-12, a main mod's dismiss then is refused before the game server.
+	// Batch 38: resolving needs a head mod (here: also a mod in the main server, whose mod role counts as head).
+	g.mu.Lock()
+	g.roles[testMain+":"+testMod] = []string{testModRole}
+	g.mu.Unlock()
 	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
 	b.onInteraction(b.s, button(testOff, member(testMod, testModRole), rrvNow("rrv:resolve:12:1000000001:"+testMod)))
 	if reqs := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(reqs) != 1 { // batch 36: after the own-restore check

@@ -33,7 +33,7 @@ var restoreCommand = &discordgo.ApplicationCommand{
 	Name: "restore", Description: "Mods: friend-code restore reviews (R-codes)", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "The pending reviews, newest first"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Give the old friend code to one profile (confirm button)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Head mods: give the old friend code to one profile (confirm button)",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Close a review without restoring",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
@@ -231,6 +231,9 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 	mod := i.Member.User.ID
 	switch action {
 	case "resolve":
+		if !b.requireHeadMod(i, g) { // batch 38: every resolve is head mods only
+			return
+		}
 		pid := optInt(opts, "profile")
 		if pid <= 0 || pid > 0xFFFFFFFF {
 			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/mod restore list`.")
@@ -419,31 +422,13 @@ func (b *Bot) releaseRestore(ctx context.Context, ref int64, kind, mod string) {
 	}
 }
 
-// ownRestoreRefusal (batch 36, red team): a plain mod can't resolve their own restore: an ownership check of ref
-// that names them as the player, or a target profile linked to their own Discord account. Head mods can. "" = go
-// ahead; else the answer for the mod. cs: ref's checks when already read (nil: read here).
-func (b *Bot) ownRestoreRefusal(ctx context.Context, g *GuildConfig, member *discordgo.Member, cs []OwnerCheck, ref int64, pid uint32) string {
+// ownRestoreRefusal: batch 36 (red team) kept plain mods from resolving their OWN restore; batch 38 (owner-approved,
+// flagged by the builder since batch 21): every resolve is head mods only (the command, its Confirm button and the
+// dashboard's "Resolve onto" path). Dismiss, undo, list and check stay open to every mod. "" = go ahead; else the
+// answer for the mod. cs, ref and pid are no longer needed for the decision (kept for the callers).
+func (b *Bot) ownRestoreRefusal(_ context.Context, g *GuildConfig, member *discordgo.Member, _ []OwnerCheck, _ int64, _ uint32) string {
 	if b.isHeadMod(g, member) {
 		return ""
 	}
-	mod := member.User.ID
-	if cs == nil {
-		cs, _ = b.reviewChecks(ctx, []int64{ref})
-	}
-	for _, c := range cs {
-		if c.Ref == refText(ref) && c.DiscordID == mod {
-			return HeadModActionText
-		}
-	}
-	ps, err := b.api.Profiles(ctx, mod)
-	if err != nil {
-		log.Printf("restore resolve %s: profiles of mod %s: %v", refText(ref), mod, err)
-		return "The game server didn't answer. Nothing changed."
-	}
-	for _, p := range ps {
-		if p.ProfileID == pid {
-			return HeadModActionText
-		}
-	}
-	return ""
+	return HeadModActionText
 }

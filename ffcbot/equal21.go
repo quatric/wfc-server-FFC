@@ -227,7 +227,7 @@ func (b *Bot) isHeadMod(g *GuildConfig, member *discordgo.Member) bool {
 
 // HeadModActionText: the refusal for the actions only head mods may take (red team 2026-12-14, owner-approved
 // batch 36): /mod unlink-player on someone else, /match create, /match set-score and void on another server's
-// tournament set, /mod export, /mod error-edit, /mod restore resolve of the mod's own restore.
+// tournament set, /mod export, /mod error-edit; batch 38: every /mod restore resolve.
 const HeadModActionText = "Only head mods can do this."
 
 // requireHeadMod: true when member is a head mod; otherwise answers HeadModActionText privately and returns false.
