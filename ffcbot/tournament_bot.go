@@ -253,6 +253,7 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 		b.editReply(i, "You're already in **"+escapeName(t.Name)+"**.")
 		return
 	}
+	b.eventData(ctx, EventTSignup, 0, t.GuildID, map[string]any{"tournament": t.ID}) // batch 38
 	b.renderTournament(ctx, t)
 	b.editReply(i, "You're in **"+escapeName(t.Name)+"**. Good luck!")
 }
@@ -473,9 +474,10 @@ func (b *Bot) onCheckInButton(i *discordgo.InteractionCreate, customID string) {
 	if err != nil {
 		return
 	}
-	found := false
+	found, fresh := false, false
 	for k := range ps {
 		if ps[k].ID == i.Member.User.ID {
+			fresh = fresh || !ps[k].CheckedIn
 			ps[k].CheckedIn, found = true, true
 		}
 	}
@@ -483,7 +485,9 @@ func (b *Bot) onCheckInButton(i *discordgo.InteractionCreate, customID string) {
 		b.followup(i, "You're not signed up for this tournament.")
 		return
 	}
-	_ = b.store.SavePlayers(ctx, tid, ps)
+	if err := b.store.SavePlayers(ctx, tid, ps); err == nil && fresh {
+		b.eventData(ctx, EventTCheckIn, 0, t.GuildID, map[string]any{"tournament": t.ID}) // batch 38: once per player
+	}
 	text := CheckInText(t, ps)
 	comps := CheckInButtons(t)
 	_, _ = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.CheckInMsg, Channel: t.CheckInChannel, Content: &text,
@@ -611,17 +615,22 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 		}
 	}
 	now := b.now()
+	var started []*TMatch
 	for _, m := range ms {
 		if m.State == TMPlayable && m.PlayableAt.IsZero() {
 			m.PlayableAt = now
 			if t.RoundHours > 0 {
 				m.Deadline = now.Add(time.Duration(t.RoundHours) * time.Hour)
 			}
+			started = append(started, m)
 		}
 	}
 	if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
 		log.Printf("save tournament %d: %v", t.ID, err)
 		return
+	}
+	for _, m := range started { // batch 38: a set became playable
+		b.eventData(ctx, EventTSetStarted, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "round": m.Round, "bracket": m.Bracket})
 	}
 	b.postPairings(ctx, t, ms)
 	if champion != "" && champion != ByeID {
@@ -1165,14 +1174,17 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 		return
 	}
 	var ss []SetSession
+	games, playS := 0, 0 // batch 38: for the set-done event
 	for _, x := range sessions {
 		if x.Report.State != StateFinal {
 			continue
 		}
 		if sc, ok := ParseClaim(x.Report.Outcome); ok {
 			ss = append(ss, SetSession{ID: x.ID, A: x.A, Score: sc})
+			games, playS = games+sc.Total(), playS+x.DurationS
 		}
 	}
+	decided := false
 	aw, bw, winner, tie, _ := RecomputeSet(t.BestOf, set.A, ss)
 	set.SessionID = m.ID
 	var notes []string
@@ -1211,6 +1223,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 		switch {
 		case winner != "":
 			SetResult(set, aw, bw, "play")
+			decided = true
 		case tie && !set.TieFlagged:
 			set.TieFlagged = true
 			modNote = fmt.Sprintf("**%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (their next match counts) unless you decide it with `/mod tournament set-result`.",
@@ -1222,6 +1235,13 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 	}
 	if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
 		return
+	}
+	if decided { // batch 38: a set decided by play (games, sessions, seconds played, minutes since it opened)
+		d := map[string]any{"tournament": t.ID, "set": set.Key, "games": games, "sessions": len(ss), "play_s": playS}
+		if !set.PlayableAt.IsZero() {
+			d["open_min"] = waitMinutes(set.PlayableAt, b.now())
+		}
+		b.eventData(ctx, EventTSetDone, 0, t.GuildID, d)
 	}
 	for _, n := range notes {
 		_, _ = b.sendTo(b.setChannel(ctx, t, set), n, nil, []string{set.A, set.B}) // batch 17c: the set's thread while open
