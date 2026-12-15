@@ -32,7 +32,7 @@ func adminGuard(h http.HandlerFunc) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		h(w, r)
+		h(w, withoutCORS(r)) // batch 37: no CORS header on admin routes
 	}
 }
 
@@ -45,6 +45,6 @@ func loopbackOnly(h http.HandlerFunc) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		h(w, r)
+		h(w, withoutCORS(r)) // batch 37: no CORS header on loopback-only routes
 	}
 }

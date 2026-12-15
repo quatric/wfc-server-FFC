@@ -514,3 +514,5 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   reporter-supplied names through the profanity filter: a filtered forged name is still forged.
 - `/api/baninfo?q=NG<device id>` is loopback only (403 `device_id_lookup_not_public` otherwise): it linked a console's
   alt accounts and ran a recursive query for anyone. Friend code / profile id lookups (the /ffc/bans page) unchanged.
+- CORS: `Access-Control-Allow-Origin: *` is sent only on public routes; admin (`adminGuard`), loopback-only
+  (`/api/groups`) and bot API answers and their OPTIONS preflights carry none.

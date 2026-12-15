@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -136,8 +137,26 @@ var (
 	errAuthFailed      = errors.New("authentication failed")
 )
 
+// setCORS (batch 37, red team): "Access-Control-Allow-Origin: *" only on the public routes (RoleNone and not
+// wrapped in loopbackOnly / adminGuard). Admin, moderator and loopback-only answers carry no CORS header, so no web
+// page on another origin can read them (or preflight a request with the secret header) through a browser.
+func setCORS(w http.ResponseWriter, r *http.Request, requiredRole Role) {
+	if requiredRole == RoleNone && !noCORS(r) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
+}
+
+type noCORSKey struct{}
+
+// withoutCORS marks r as a request to a loopback-only or admin route (see setCORS).
+func withoutCORS(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), noCORSKey{}, true))
+}
+
+func noCORS(r *http.Request) bool { v, _ := r.Context().Value(noCORSKey{}).(bool); return v }
+
 func parseGet(r *http.Request, w http.ResponseWriter, requiredRole Role) (query url.Values, err error) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	setCORS(w, r, requiredRole)
 
 	switch r.Method {
 	case http.MethodGet:
@@ -177,7 +196,7 @@ func parsePost(r *http.Request, w http.ResponseWriter, parsed any, requiredRole 
 
 // parsePostLimit is parsePost with a handler-specific body cap (the boot upload carries a 175.5 KB window).
 func parsePostLimit(r *http.Request, w http.ResponseWriter, parsed any, requiredRole Role, limit int64) error {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	setCORS(w, r, requiredRole)
 
 	switch r.Method {
 	case http.MethodPost:

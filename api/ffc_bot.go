@@ -131,7 +131,7 @@ func botGuard(h http.HandlerFunc) http.HandlerFunc {
 			replyError(w, http.StatusUnauthorized, APIErrorFailedAuthentication)
 			return
 		}
-		h(w, r)
+		h(w, withoutCORS(r)) // batch 37: no CORS header on the loopback bot API
 	}
 }
 
