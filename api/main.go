@@ -42,6 +42,9 @@ var registeredEventTypes = []string{
 	// Batch 12 (audit item A, ffc_restore_fc.go): an ambiguous attempt kept for mod review, and a review's outcome.
 	"ffc_self_restore_review",
 	"ffc_restore_review_closed",
+	// Batch 37: local PvE (sake/ffc_pve.go): a CPU battle started, and its result (pve_result was webhook-only).
+	"pve_started",
+	"pve_result",
 }
 
 func StartServer(reload bool) {

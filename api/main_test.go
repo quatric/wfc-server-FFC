@@ -75,3 +75,16 @@ func TestFFCAuditObservabilityEventsAreRegistered(t *testing.T) {
 		}
 	}
 }
+
+// Batch 37: the local PvE events reach the events table.
+func TestPVEEventsAreRegistered(t *testing.T) {
+	for _, want := range []string{"pve_started", "pve_result"} {
+		found := false
+		for _, got := range registeredEventTypes {
+			found = found || got == want
+		}
+		if !found {
+			t.Fatalf("%q is not in registeredEventTypes", want)
+		}
+	}
+}

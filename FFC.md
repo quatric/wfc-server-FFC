@@ -460,3 +460,7 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - Login RTT: the `logged_in` event has `rtt_bucket` (`<50`, `50-100`, `100-200`, `200+` ms: the kernel's smoothed
   TCP RTT at the \login\ packet, measured by the frontend and passed to the backend with that packet). Never the raw
   time. Client type (melonDS or DS) is not added: the dashboard can join on the console's NAS login.
+- Local PvE events (stored in `events`): `pve_started` {profile_id, team: server | player | none} when a console asks
+  for the PvE record (the modded ROM's matchmaking timeout turned into a CPU battle), and the existing `pve_result`
+  (now also stored, not only sent to webhooks). The ROM's decision to offer PvE is not visible to the server; an
+  "offered" count is the Battle with Anyone searches that ended without a match (`ffc_searches`).

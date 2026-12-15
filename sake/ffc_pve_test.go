@@ -3,9 +3,11 @@ package sake
 import (
 	"math/rand"
 	"testing"
+	"time"
 
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/logging"
 )
 
 func TestPickPVERecord(t *testing.T) {
@@ -28,5 +30,27 @@ func TestPickPVERecord(t *testing.T) {
 	b := ratePVERecord("t", 1, StorageRequestCommon{Rating: 100})
 	if b.RateRecordResponse == nil || b.RateRecordResponse.RateRecordResult != ResultAlreadyRated {
 		t.Fatal("rate answer", b)
+	}
+}
+
+// Batch 37: every PvE record request logs one pve_started event with the kind of team offered.
+func TestPVEStartedEvent(t *testing.T) {
+	got := make(chan map[string]any, 8)
+	logging.RegisterEventCallback([]string{"pve_started"}, func(_ string, d map[string]any) { got <- d })
+	logPVEStarted(11, database.SakeRecord{OwnerId: pveServerOwner}, true)
+	logPVEStarted(12, database.SakeRecord{OwnerId: 600000001}, true)
+	logPVEStarted(13, database.SakeRecord{}, false)
+	want := map[uint32]string{11: "server", 12: "player", 13: "none"}
+	for i := 0; i < 3; i++ {
+		select {
+		case d := <-got:
+			pid, _ := d["profile_id"].(uint32)
+			if want[pid] == "" || d["team"] != want[pid] {
+				t.Fatalf("event %v", d)
+			}
+			delete(want, pid)
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing pve_started events", want)
+		}
 	}
 }

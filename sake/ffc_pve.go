@@ -63,6 +63,7 @@ func getPVERecord(moduleName string, profileId uint32, gameInfo common.GameInfo,
 		return fail(result)
 	}
 	rec, ok := pickPVERecord(records, profileId)
+	logPVEStarted(profileId, rec, ok)
 	if !ok {
 		logging.Warn(moduleName, "PvE: no team to offer profile", aurora.Cyan(profileId))
 		return fail(ResultSuccess) // empty: the game says "team couldn't be found" and returns to the menu
@@ -82,4 +83,20 @@ func ratePVERecord(moduleName string, profileId uint32, request StorageRequestCo
 	logging.Notice(moduleName, "PvE result: profile", aurora.Cyan(profileId), aurora.BrightGreen(outcome), "(rating", aurora.Cyan(request.Rating).String()+", not ranked)")
 	logging.Event("pve_result", map[string]any{"Player ID": profileId, "Result": outcome, "Mode": "PvE (CPU, not ranked)"})
 	return StorageResponseBody{RateRecordResponse: &RateRecordResponse{RateRecordResult: ResultAlreadyRated}}
+}
+
+// logPVEStarted (batch 37, data review "Local PvE events"): one "pve_started" event (stored in events) each time a
+// console asks for the PvE record, i.e. a matchmaking timeout that the modded ROM turned into a CPU battle. team:
+// "server" (a server-made ghost / boss), "player" (another player's team) or "none" (nothing to offer: the game goes
+// back to the menu). The end is the existing "pve_result" event. When the ROM decides to offer PvE is not visible to
+// the server: an "offered" count is the searches that ended without a match (ffc_searches).
+func logPVEStarted(profileId uint32, rec database.SakeRecord, ok bool) {
+	team := "none"
+	if ok {
+		team = "player"
+		if rec.OwnerId == pveServerOwner {
+			team = "server"
+		}
+	}
+	logging.Event("pve_started", map[string]any{"profile_id": profileId, "team": team})
 }
