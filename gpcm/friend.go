@@ -216,8 +216,11 @@ func (g *GameSpySession) authAddFriend(command common.GameSpyCommand) {
 	defer mutex.Unlock()
 
 	if !g.isFriendAuthorized(uint32(fromProfileId)) {
-		logging.Error(g.ModuleName, "Sender", aurora.Cyan(fromProfileId), "is not an authorized friend")
-		g.replyError(ErrAuthAddBadFrom)
+		// Batch 37: no reply. ErrAuthAddBadFrom (0x0701) made the DS drop its connection (any GP error but
+		// 0x0603/0x0901/0x0B01 does, decomp); an honest console can send this for a friend whose mutual state the
+		// server no longer holds (the friend deleted it, reconnected, or the server restarted). An authadd needs no
+		// answer, so there is nothing to tell the console.
+		logging.Warn(g.ModuleName, "Ignored authadd from", aurora.Cyan(fromProfileId), "(not an authorized friend)")
 		return
 	}
 
