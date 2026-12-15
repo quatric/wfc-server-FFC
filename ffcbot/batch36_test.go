@@ -56,3 +56,65 @@ func TestBatch36NoInlineBanners(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// setBanners: only these result-card banners uploaded (key -> emoji id), for one test.
+func setBanners(t *testing.T, m map[string]string) {
+	t.Helper()
+	uiBannerSet.Store(&m)
+	t.Cleanup(func() { uiBannerSet.Store(nil) })
+}
+
+// Batch 36 (B): a final win is a card: title "#7 · rated", the result and the rating line, the Win banner as the
+// thumbnail when it is uploaded and none without it; a draw uses the Draw banner; the content is the head line
+// (both mentions, so the same pings); open, disputed, voided, expired and didn't-finish posts stay text.
+func TestBatch36ResultCard(t *testing.T) {
+	m := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Rated: true, AfterA: 1512, AfterB: 1488, DeltaA: 12, DeltaB: -12,
+		Report: Report{State: StateFinal, Outcome: sc(3, 2, 0)}}
+	content, card := BattlePost(m, "Nate", "Tyra")
+	if content != battleHead(m) || !strings.Contains(content, "**<@111> vs <@222>**") || strings.Contains(content, "won") || card == nil {
+		t.Fatal(content, card)
+	}
+	if card.Title != "#7 · rated" || card.Description != "<@111> won **3–2** vs <@222>\nNate 1512 ↑12 · Tyra 1488 ↓12" || card.Thumbnail != nil {
+		t.Fatalf("%q %q %v", card.Title, card.Description, card.Thumbnail)
+	}
+	setBanners(t, map[string]string{"card_win": "501", "card_draw": "502"})
+	setUIIcons(t, map[string]string{"ui_up": "<:ffc_ui_up:61>", "ui_down": "<:ffc_ui_down:62>"})
+	_, card = BattlePost(m, "Nate", "Tyra")
+	if card.Thumbnail == nil || card.Thumbnail.URL != "https://cdn.discordapp.com/emojis/501.png" ||
+		!strings.HasSuffix(card.Description, "\nNate 1512 <:ffc_ui_up:61>12 · Tyra 1488 <:ffc_ui_down:62>12") {
+		t.Fatal(card.Thumbnail, card.Description)
+	}
+	// B won: B's side first.
+	m.Report.Outcome, m.AfterA, m.AfterB, m.DeltaA, m.DeltaB = sc(1, 3, 1), 1490, 1510, -10, 10
+	if _, card = BattlePost(m, "Nate", "**Ty**"); !strings.HasPrefix(card.Description, "<@222> won **3–1** vs <@111> (1 draw)\n\\*\\*Ty\\*\\* 1510 ") ||
+		card.Thumbnail.URL != "https://cdn.discordapp.com/emojis/501.png" {
+		t.Fatal(card.Description)
+	}
+	// A draw: the Draw banner.
+	m.Report.Outcome, m.DeltaA, m.DeltaB = sc(2, 2, 0), 0, 0
+	if _, card = BattlePost(m, "Nate", "Tyra"); card.Thumbnail == nil || card.Thumbnail.URL != "https://cdn.discordapp.com/emojis/502.png" ||
+		!strings.HasPrefix(card.Description, "<@111> drew **2–2** vs <@222>\n") || !strings.Contains(card.Description, "±0") {
+		t.Fatal(card.Thumbnail, card.Description)
+	}
+	setBanners(t, map[string]string{"card_win": "501"}) // no Draw banner uploaded: no thumbnail
+	if _, card = BattlePost(m, "Nate", "Tyra"); card.Thumbnail != nil {
+		t.Fatal(card.Thumbnail)
+	}
+	// Not rated: why, in words; the modded ROM's Dispute line stays on the card.
+	m.Rated, m.TID, m.TRated = false, 3, false
+	m.Report.Outcome, m.Report.FinalBy, m.Report.FinalAt = sc(2, 0, 0), FinalByModded, t0
+	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "#7 · tournament" || !strings.Contains(card.Description, "Tournament match: ratings don't change.") ||
+		!strings.Contains(card.Description, "Select **Dispute** by") {
+		t.Fatal(card.Title, card.Description)
+	}
+	// Text states: no card.
+	for _, r := range []Report{{State: StatePending}, {State: StateDisputed}, {State: StateVoid}, {State: StateExpired}, {State: StateFinal, Outcome: ClaimDNF}} {
+		m.Report = r
+		if content, card := BattlePost(m, "Nate", "Tyra"); card != nil || content != BattleText(m) {
+			t.Fatal(r.State, card)
+		}
+	}
+	if len(postEmbeds(nil)) != 0 || postEmbeds(nil) == nil {
+		t.Fatal("an edit without a card must clear the embeds")
+	}
+}

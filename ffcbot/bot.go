@@ -750,18 +750,24 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 	for _, p := range posts {
 		var text string
 		var comps []discordgo.MessageComponent
+		var embeds *[]*discordgo.MessageEmbed
 		if p.Kind == "battle" {
-			text, comps = BattleText(m), BattleButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
+			nameA, nameB := b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B)
+			var card *discordgo.MessageEmbed
+			text, card = BattlePost(m, nameA, nameB) // batch 36: a final result is a card (result_card.go)
+			comps = BattleButtons(m, nameA, nameB)
 			comps = b.withRematch(ctx, m, p.GuildID, comps) // batch 17b: rematch.go
 			if label != "" {
 				text = label + "\n" + text
 			}
+			es := postEmbeds(card) // none: removes a card shown before
+			embeds = &es
 		} else {
 			text = ModQueueTextIn(m, b.serverLabel(m.DecidedIn)) // batch 21: which server decided it
 			comps = ModQueueButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
 		}
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
-			ID: p.MessageID, Channel: p.ChannelID, Content: &text, Components: &comps, AllowedMentions: noMentions(),
+			ID: p.MessageID, Channel: p.ChannelID, Content: &text, Components: &comps, Embeds: embeds, AllowedMentions: noMentions(),
 		}); err != nil {
 			log.Printf("edit post %s of match %d: %v", p.MessageID, m.ID, err)
 		}
@@ -868,10 +874,7 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	}
 	b.applyModded(ctx, m)
 	b.mu.Unlock()
-	text := BattleText(m)
-	if label := b.tournamentLabel(ctx, m) + b.capNote(ctx, m); label != "" { // batch 17a: capnote.go
-		text = label + "\n" + text
-	}
+	label := b.tournamentLabel(ctx, m) + b.capNote(ctx, m) // batch 17a: capnote.go
 	have := map[string]bool{}
 	if posts, err := b.store.Posts(ctx, m.ID); err == nil {
 		for _, p := range posts {
@@ -890,8 +893,13 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 		if have[g.GuildID] {
 			continue
 		}
-		comps := b.withRematch(ctx, m, g.GuildID, BattleButtons(m, b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B))) // batch 17b
-		msg, err := b.sendTo(g.BattleChannel, text, comps, tg.Mentions)
+		nameA, nameB := b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B)
+		text, card := BattlePost(m, nameA, nameB) // batch 36: a final result (modded ROM) is a card; the head line pings
+		if label != "" {
+			text = label + "\n" + text
+		}
+		comps := b.withRematch(ctx, m, g.GuildID, BattleButtons(m, nameA, nameB)) // batch 17b
+		msg, err := b.sendPost(g.BattleChannel, text, card, comps, tg.Mentions)
 		if err != nil {
 			log.Printf("post match %d in %s: %v", m.ID, g.GuildID, err)
 			pingsMissing = pingsMissing || len(tg.Mentions) > 0

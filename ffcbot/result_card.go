@@ -1,0 +1,129 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Result cards (batch 36, owner): a finished battle's public result is a card (embed) with the game's Win or Draw
+// banner as the thumbnail:
+//
+//	content: **@Nate vs @Tyra** · <time> · 12 min · `#7`     (the head line: the same mentions, so the same pings)
+//	title:   #7 · rated
+//	text:    @Nate won **3–2** vs @Tyra
+//	         Nate 1512 ↑12 · Tyra 1488 ↓12                   (ui_up/ui_down icons when uploaded)
+//	thumb:   the Win banner (a draw: the Draw banner); none when the banner isn't uploaded
+//
+// Embeds never ping; the post's content keeps the head line and its allowed mentions as before (each player in
+// their home server only). Pending, waiting, disputed, voided, expired, skipped and didn't-finish posts stay text
+// (BattleText). The Lose banner is not used in public posts.
+
+// resultCardColor: the card's side colour (the profile card's).
+const resultCardColor = 0xC8873A
+
+// BattlePost: the battle post's content and its result card (nil = none: the content is BattleText). nameA/nameB
+// are the players' display names in that server (plain text in the rating line).
+func BattlePost(m *Match, nameA, nameB string) (string, *discordgo.MessageEmbed) {
+	if card := ResultCard(m, nameA, nameB); card != nil {
+		return battleHead(m), card
+	}
+	return BattleText(m), nil
+}
+
+// ResultCard: the card of a final match with a score (nil otherwise).
+func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
+	if m.Report.State != StateFinal || m.Report.Outcome == ClaimDNF {
+		return nil
+	}
+	sc, ok := ParseClaim(m.Report.Outcome)
+	if !ok {
+		return nil
+	}
+	draws := ""
+	if sc.D > 0 {
+		draws = " (" + plural(sc.D, "draw", "draws") + ")"
+	}
+	plain := func(id, name string) string {
+		if IsTombstone(id) || name == "" || name == "(left the server)" { // the mention reads better (no ping in an embed)
+			return mention(id)
+		}
+		return escapeName(truncRunes(name, 32))
+	}
+	nA, nB := plain(m.A, nameA), plain(m.B, nameB)
+	w, l, nw, nl, ww, lw, dw, dl, rw, rl := m.A, m.B, nA, nB, sc.A, sc.B, m.DeltaA, m.DeltaB, m.AfterA, m.AfterB
+	if sc.B > sc.A {
+		w, l, nw, nl, ww, lw, dw, dl, rw, rl = m.B, m.A, nB, nA, sc.B, sc.A, m.DeltaB, m.DeltaA, m.AfterB, m.AfterA
+	}
+	var line, banner string
+	if ww == lw {
+		line, banner = fmt.Sprintf("%s drew **%d–%d** vs %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws), "card_draw"
+	} else {
+		line, banner = fmt.Sprintf("%s won **%d–%d** vs %s%s", mention(w), ww, lw, mention(l), draws), "card_win"
+	}
+	title := fmt.Sprintf("#%d", m.ID)
+	switch {
+	case m.Rated:
+		title += " · rated"
+		line += fmt.Sprintf("\n%s %d %s · %s %d %s", nw, Shown(rw), ratingMove(dw), nl, Shown(rl), ratingMove(dl))
+	case m.TID != 0 && !m.TRated:
+		title += " · tournament"
+		line += "\nTournament match: ratings don't change."
+	case m.Capped:
+		title += " · not rated"
+		line += "\n" + CapText(m.CapKind)
+	default:
+		line += "\nRatings update in a minute."
+	}
+	if n := finalNotes(m); n != "" {
+		line += "\n" + n
+	}
+	e := &discordgo.MessageEmbed{Title: title, Description: line, Color: resultCardColor}
+	if u := uiBannerURL(banner); u != "" {
+		e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: u}
+	}
+	return e
+}
+
+// ratingMove: "↑12" / "↓12" (the game's up/down icons when uploaded) / "±0".
+func ratingMove(d int) string {
+	up, down := "↑", "↓"
+	if ic := uiIcon("ui_up"); ic != "" {
+		up = ic
+	}
+	if ic := uiIcon("ui_down"); ic != "" {
+		down = ic
+	}
+	switch {
+	case d > 0:
+		return up + strconv.Itoa(d)
+	case d < 0:
+		return down + strconv.Itoa(-d)
+	}
+	return "±0"
+}
+
+// postEmbeds: the embeds of a battle post for a send or an edit: the card, or none (an edit with none removes a
+// card shown before, e.g. after a mod voided a final match).
+func postEmbeds(card *discordgo.MessageEmbed) []*discordgo.MessageEmbed {
+	if card == nil {
+		return []*discordgo.MessageEmbed{}
+	}
+	return []*discordgo.MessageEmbed{card}
+}
+
+// sendPost: sendTo with the result card (nil = none); the same allowed mentions (users = who may be pinged).
+func (b *Bot) sendPost(channel, text string, card *discordgo.MessageEmbed, comps []discordgo.MessageComponent, users []string) (*discordgo.Message, error) {
+	if card == nil {
+		return b.sendTo(channel, text, comps, users)
+	}
+	if channel == "" {
+		return nil, fmt.Errorf("no channel")
+	}
+	am := noMentions()
+	if len(users) > 0 {
+		am = &discordgo.MessageAllowedMentions{Users: users}
+	}
+	return b.postMessage(channel, &discordgo.MessageSend{Content: text, Embeds: postEmbeds(card), Components: comps, AllowedMentions: am})
+}

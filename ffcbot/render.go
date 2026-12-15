@@ -77,7 +77,7 @@ func BattleText(m *Match) string {
 	ref := fmt.Sprintf(" · `#%d`", m.ID)
 	r := m.Report
 	// Batch 20: the head line carries the match number; the next line is the action; why comes last, if at all.
-	head := iconPrefix("ui_vs") + fmt.Sprintf("**%s** · %s · %s%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS), ref)
+	head := battleHead(m)
 	switch r.State {
 	case StatePending:
 		t := head + "\nSelect **Report score**: who won more battles?"
@@ -132,18 +132,36 @@ func BattleText(m *Match) string {
 			return vs + ref
 		}
 		t := FinalLine(m, sc) + ref
-		if r.FinalBy == FinalByModded {
-			t += "\nScore filled in by your games."
-			if !m.AutoWindowDone {
-				t += " Wrong? Select **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
-			}
-		}
-		if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
-			t += "\nEntered by a mod."
+		if n := finalNotes(m); n != "" {
+			t += "\n" + n
 		}
 		return t
 	}
 	return vs + ref
+}
+
+// finalNotes: how a final score came about, when not from the players' reports: the modded ROM (with the Dispute
+// deadline while it runs) or a mod who entered it. "" otherwise.
+func finalNotes(m *Match) string {
+	r := m.Report
+	var notes []string
+	if r.FinalBy == FinalByModded {
+		t := "Score filled in by your games."
+		if !m.AutoWindowDone {
+			t += " Wrong? Select **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+		}
+		notes = append(notes, t)
+	}
+	if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
+		notes = append(notes, "Entered by a mod.")
+	}
+	return strings.Join(notes, "\n")
+}
+
+// battleHead: the post's head line, "**@A vs @B** · <time> · 12 min · `#7`" (both players mentioned: the post's
+// pings, batch 21: each in their home server only).
+func battleHead(m *Match) string {
+	return iconPrefix("ui_vs") + fmt.Sprintf("**%s vs %s** · %s · %s · `#%d`", mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), m.ID)
 }
 
 // FinalLine: "@W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more

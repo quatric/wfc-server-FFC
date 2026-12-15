@@ -1162,6 +1162,23 @@ text as it was then. Where an emoji carried meaning, the words now carry it ("No
 - `emoji_policy_test.go` fails on any emoji in a string or rune literal of the bot, in the shipped data, or in any
   request the tests send to the fake Discord.
 
+## Result cards (batch 36, owner, 2026-12-15)
+
+A finished battle's public post is a card (embed) with the game's Win or Draw banner as the thumbnail
+(result_card.go):
+
+- Content: the post's head line, "**@Nate vs @Tyra** · <time> · 12 min · `#7`" (with the tournament or daily-limit
+  label above it as before). The same allowed mentions and the same home-server rule: the mentions are in the
+  content, embeds never ping.
+- Card title "#7 · rated" ("· tournament", "· not rated", or just "#7" while the rating replay is pending);
+  text "@Nate won **3–2** vs @Tyra" and "Nate 1512 ↑12 · Tyra 1488 ↓12" (the ui_up/ui_down icons when uploaded),
+  or why it isn't rated; the modded-ROM Dispute line and "Entered by a mod." stay on the card.
+- Thumbnail: the banner `data/ui/card_win.png` / `card_draw.png`, uploaded at start as the application emoji
+  `ffc_card_win` / `ffc_card_draw` (per key, a failure only leaves that banner out) and linked by its CDN URL
+  `https://cdn.discordapp.com/emojis/<id>.png`. No banner: no thumbnail. The Lose banner is not used.
+- Pending, waiting, disputed, voided, expired, skipped and didn't-finish posts stay text; an edit to such a state
+  removes the card (a void after a final). The buttons are unchanged.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
