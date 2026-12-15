@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Batch 36 (B) against the throwaway Postgres: a battle that is final when posted (modded ROM) goes out with its
@@ -99,5 +100,55 @@ func TestBatch36ResultCardPostsPostgres(t *testing.T) {
 	}
 	if voided == 0 {
 		t.Fatal("no edit after the void")
+	}
+}
+
+// Batch 36 (owner): /error 91010 has its own row (just that code): added to a database seeded before, a row a mod
+// made for 91010 is kept as they wrote it.
+func TestBatch36Error91010Postgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	ctx := context.Background()
+	if _, err := s.pool.Exec(ctx, "DELETE FROM error_codes"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.pool.Exec(context.Background(), "DELETE FROM error_codes") })
+	// A database seeded before batch 36 (every row but 91010).
+	var before []ErrorEntry
+	for _, e := range ErrorTable {
+		if e.From != 91010 {
+			before = append(before, e)
+		}
+	}
+	if err := s.SeedErrorCodes(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+	b.b17.errSeeded, b.b17.errTable = false, nil
+	b.cool.Reset()
+	b.onInteraction(b.s, slash(testMain, member("1"), "error", strOpt("code", "91010")))
+	out := sentText(fd.take())
+	if !strings.Contains(out, "Couldn't keep the connection to the friend server") ||
+		!strings.Contains(out, "Check your friend roster: delete your own friend code if it's in there. Then restart the game or emulator. "+
+			"Don't reset the DS Wi-Fi settings: that gives you a new friend code.") {
+		t.Fatal(out)
+	}
+	rows, _ := s.ErrorRows(ctx)
+	if r, ok := ErrorRowFor(rows, 91010); !ok || r.From != 91010 || r.To != 91010 || r.EditedBy != "" {
+		t.Fatal(r, ok)
+	}
+	if _, ok := ErrorRowFor(rows, 91011); ok {
+		t.Fatal("the row covers more than 91010")
+	}
+	// A mod's own 91010 row: the seed leaves it.
+	if _, err := s.pool.Exec(ctx, "DELETE FROM error_codes WHERE from_code = 91010"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveErrorRow(ctx, 91010, 91010, "Mod title", "Mod steps", "4242", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b.b17.errSeeded, b.b17.errTable = false, nil
+	b.cool.Reset()
+	b.onInteraction(b.s, slash(testMain, member("1"), "error", strOpt("code", "91010")))
+	if out := sentText(fd.take()); !strings.Contains(out, "Mod title") || strings.Contains(out, "friend server") {
+		t.Fatal(out)
 	}
 }

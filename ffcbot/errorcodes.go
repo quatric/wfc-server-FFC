@@ -126,6 +126,12 @@ var ErrorTable = []ErrorEntry{
 	{80000, 89999, "Matchmaking problem",
 		"Something failed while finding or connecting to an opponent. Try again; if one code keeps coming back, tell us here with it.",
 		false, "DWC structure (8xxxx = matchmaking); exact sub-codes unverified"},
+	// Batch 36 (owner): the seed adds this row to the database copy (ON CONFLICT DO NOTHING: a row a mod made for
+	// 91010 stays as they wrote it).
+	{91010, 91010, "Couldn't keep the connection to the friend server",
+		"Check your friend roster: delete your own friend code if it's in there. Then restart the game or emulator. " +
+			"Don't reset the DS Wi-Fi settings: that gives you a new friend code.",
+		false, "ops notes 2026-12-15 (player report, melonDS): own friend code in the roster, GP connection dropped at login; wwfc gpcm/friend.go"},
 }
 
 // threeDSEntry: 003-xxxx codes come from the 3DS's own connection test, not the DS game.
