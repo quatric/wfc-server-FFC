@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,20 @@ func TestBatch36ResultCard(t *testing.T) {
 	}
 	if len(postEmbeds(nil)) != 0 || postEmbeds(nil) == nil {
 		t.Fatal("an edit without a card must clear the embeds")
+	}
+}
+
+// Batch 36 (red team): forget_me unlinks as the player (mod=false: only while each link is still theirs), not with a
+// mod's any-owner unlink.
+func TestBatch36ForgetMeOwnUnlink(t *testing.T) {
+	_ = captureLog(t)
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	b, fd := b31Bot(t, api)
+	b.onInteraction(b.s, b31Prompt(testMain, member(b31Owner), "forget:"+b31Owner+":yes"))
+	fd.take()
+	got := api.got()
+	if len(got) != 1 || got[0]["mod"] != false || got[0]["discord_id"] != b31Owner {
+		t.Fatal(got)
 	}
 }

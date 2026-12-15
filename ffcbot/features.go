@@ -834,7 +834,8 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	for _, p := range ps {
-		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, true); err != nil || !ok {
+		// Batch 36 (red team): the player's own unlink (only while the link is still theirs), not a mod's (any owner).
+		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
 			log.Printf("forget-me %s: unlink %d: ok=%v err=%v", user, p.ProfileID, ok, err)
 			b.editComponentMessage(i, "Couldn't unlink all your games. Nothing else was deleted; try again in a minute.", promptButtons(i))
 			return
