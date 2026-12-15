@@ -82,6 +82,7 @@ func StartBounded(config common.Config, b Bounds) Connection {
 		panic(err)
 	}
 	b.apply(dbConf)
+	pinSessionUTC(dbConf)
 
 	ctx, cancel := context.WithTimeout(conn.ctx, 15*time.Second)
 	defer cancel()
@@ -91,6 +92,16 @@ func StartBounded(config common.Config, b Bounds) Connection {
 	}
 
 	return conn
+}
+
+// pinSessionUTC (DST audit 2026-12-15): every wwfc session runs in UTC whatever the cluster or role TimeZone is. The
+// tables use "timestamp without time zone" holding UTC: DEFAULT CURRENT_TIMESTAMP (events.event_time, match_results,
+// users.created_at, ...), CURRENT_TIMESTAMP - interval and "col < now() - make_interval(...)" (purge, abandon,
+// bans) all convert through the session TimeZone. postgresql.conf has Etc/UTC today; if it were ever set to
+// America/New_York those columns would silently get Eastern wall-clock times (repeated hour at fall back, 4/5 h
+// offsets against every reader that treats them as UTC).
+func pinSessionUTC(dbConf *pgxpool.Config) {
+	dbConf.ConnConfig.RuntimeParams["timezone"] = "UTC"
 }
 
 func (b Bounds) apply(dbConf *pgxpool.Config) {
