@@ -332,7 +332,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `POST link/start {"discord_id","friend_code"}`, `GET link/status?id=`, `POST unlink {"discord_id","profile_id","mod"}`,
   `GET profiles?discord_id=|all=1` (each with `name`, `ign` = the save's in-game name, `lb_name` = the modded
   leaderboard name, `banned` = an active /api/ban), `GET battles?after=&limit=` (connected + ended only, with both
-  Discord ids when linked and `host_banned`/`guest_banned`), `GET playtime?discord_id=`, `GET banned` (linked
+  Discord ids when linked, `host_banned`/`guest_banned`, and batch 42's `same_console`/`same_network` booleans: the
+  two profiles share a console device id / an IPv4 /24 (IPv6 /64) at reservation; never an address or a device id), `GET playtime?discord_id=`, `GET banned` (linked
   profiles with an active ban), `POST transfer {"from","to"}` (moves every link of one Discord account to another; the
   bot moves the ratings), `GET results?a=PID&b=PID&from=RFC3339&to=RFC3339` (confirmed modded-ROM battle reports of
   the pair, either order, window at most 24 h; abandon and single rows left out). Restore reviews (batch 13):

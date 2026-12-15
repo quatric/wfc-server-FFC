@@ -1,0 +1,89 @@
+package gpcm
+
+import (
+	"net"
+	"wwfc/database"
+)
+
+// Batch 42 (owner, anti-alt rating rule): when a battle is reserved (RESV_OK), the server works out two booleans for
+// the FFC battle record (ffcplay), so the Discord bot can leave the session unrated: same_console (the two profiles
+// share a console device id) and same_network (their live GP login addresses share an IPv4 /24 or an IPv6 /64).
+// Only the booleans are stored and served (api/ffc_bot.go); no address, prefix or device id leaves this file.
+
+// sameConsole: the two sessions' device ids overlap: the device each logged in with (DeviceId) or any device the
+// profile ever logged in from (users.ng_device_id). The publicly shared default ids (commonDeviceIds: emulator and
+// dumped keys used by many people) and 0 never count.
+func sameConsole(a, b *GameSpySession) bool {
+	ids := func(s *GameSpySession) map[uint32]bool {
+		m := map[uint32]bool{}
+		for _, id := range append([]uint32{s.DeviceId}, s.User.NgDeviceId...) {
+			if id != 0 && !isCommonDeviceID(id) {
+				m[id] = true
+			}
+		}
+		return m
+	}
+	ia := ids(a)
+	for id := range ids(b) {
+		if ia[id] {
+			return true
+		}
+	}
+	return false
+}
+
+func isCommonDeviceID(id uint32) bool {
+	for _, c := range commonDeviceIds {
+		if c == id {
+			return true
+		}
+	}
+	return false
+}
+
+// sameNetwork: the sessions' live login addresses (RemoteAddr) share a /24 (IPv4) or /64 (IPv6); when a live
+// address can't be read, the profile's users.last_ip_address stands in.
+func sameNetwork(a, b *GameSpySession) bool {
+	return SameNetworkAddr(sessionIP(a), sessionIP(b))
+}
+
+func sessionIP(s *GameSpySession) net.IP {
+	if ip := parseHostIP(s.RemoteAddr); ip != nil {
+		return ip
+	}
+	return parseHostIP(s.User.LastIPAddress)
+}
+
+// parseHostIP reads "1.2.3.4:5", "[::1]:5" or a bare address (nil when it is none of those).
+func parseHostIP(s string) net.IP {
+	if s == "" {
+		return nil
+	}
+	if host, _, err := net.SplitHostPort(s); err == nil {
+		s = host
+	}
+	return net.ParseIP(s)
+}
+
+// SameNetworkAddr: a and b (nil = unknown, never the same) share an IPv4 /24 or an IPv6 /64. An IPv4-mapped IPv6
+// address counts as IPv4; an IPv4 and an IPv6 address are never the same network.
+func SameNetworkAddr(a, b net.IP) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	a4, b4 := a.To4(), b.To4()
+	switch {
+	case a4 != nil && b4 != nil:
+		m := net.CIDRMask(24, 32)
+		return a4.Mask(m).Equal(b4.Mask(m))
+	case a4 == nil && b4 == nil:
+		m := net.CIDRMask(64, 128)
+		return a.To16().Mask(m).Equal(b.To16().Mask(m))
+	}
+	return false
+}
+
+// battleOrigin: the flags for a battle between sessions a and b.
+func battleOrigin(a, b *GameSpySession) database.BattleOrigin {
+	return database.BattleOrigin{SameConsole: sameConsole(a, b), SameNetwork: sameNetwork(a, b)}
+}

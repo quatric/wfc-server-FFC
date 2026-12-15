@@ -414,7 +414,17 @@ func side(k [2]uint32, pid uint32) string {
 // Reserved: host answered guest's RESERVATION with RESV_OK. mtype is the reservation's match type.
 func Reserved(host, guest uint32, mtype byte) { t.reserved(host, guest, mtype) }
 
+// ReservedWith is Reserved with the batch 42 same-console / same-network flags (gpcm works them out; only the
+// booleans reach the battle row).
+func ReservedWith(host, guest uint32, mtype byte, origin database.BattleOrigin) {
+	t.reservedWith(host, guest, mtype, origin)
+}
+
 func (tr *tracker) reserved(host, guest uint32, mtype byte) {
+	tr.reservedWith(host, guest, mtype, database.BattleOrigin{})
+}
+
+func (tr *tracker) reservedWith(host, guest uint32, mtype byte, origin database.BattleOrigin) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	if !tr.enabled || host == 0 || guest == 0 || host == guest {
@@ -431,7 +441,8 @@ func (tr *tracker) reserved(host, guest uint32, mtype byte) {
 		logging.Warn("FFCPLAY", "Too many open battles, not recording", aurora.Cyan(host), aurora.Cyan(guest))
 		return
 	}
-	tr.battles[[2]uint32{host, guest}] = &battle{b: database.Battle{HostPID: host, GuestPID: guest, MType: int(mtype), ReservedAt: now}}
+	tr.battles[[2]uint32{host, guest}] = &battle{b: database.Battle{HostPID: host, GuestPID: guest, MType: int(mtype), ReservedAt: now,
+		SameConsole: origin.SameConsole, SameNetwork: origin.SameNetwork}}
 	if tr.stats {
 		for _, p := range [2]uint32{host, guest} {
 			if s := tr.searches[p]; s != nil {

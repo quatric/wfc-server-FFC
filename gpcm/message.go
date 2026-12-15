@@ -394,7 +394,8 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 
 	// FFC battle record (ffcplay): this profile accepted toProfileId's RESERVATION.
 	if toSession.Reservation.Reservation != nil && toSession.ReservationPID == g.User.ProfileId {
-		ffcplay.Reserved(g.User.ProfileId, toProfileId, toSession.Reservation.Reservation.MatchType)
+		// Batch 42: same console / same network flags (booleans only; ffc_same_origin.go).
+		ffcplay.ReservedWith(g.User.ProfileId, toProfileId, toSession.Reservation.Reservation.MatchType, battleOrigin(g, toSession))
 	}
 	return true
 }

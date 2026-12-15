@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS public.ffc_battles (
 CREATE INDEX IF NOT EXISTS ffc_battles_host_idx ON public.ffc_battles (host_pid);
 CREATE INDEX IF NOT EXISTS ffc_battles_guest_idx ON public.ffc_battles (guest_pid);
 ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS who_left character varying NOT NULL DEFAULT '' CHECK (LENGTH(who_left) <= 8);
+-- Batch 42: the two players share a console device id / an IPv4 /24 (IPv6 /64) at reservation; booleans only.
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS same_console boolean NOT NULL DEFAULT false;
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS same_network boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS public.ffc_playtime_daily (
 	profile_id bigint NOT NULL,
@@ -133,16 +136,27 @@ type Battle struct {
 	EndedAt      *time.Time `json:"ended_at"`
 	EndReason    string     `json:"end_reason"`
 	WhoLeft      string     `json:"who_left"` // host, guest, both, unknown or "" (stats off)
+	// Batch 42: worked out once at reservation (gpcm ffc_same_origin.go); never an address or a device id.
+	SameConsole bool `json:"same_console"`
+	SameNetwork bool `json:"same_network"`
+}
+
+// BattleOrigin (batch 42): whether a battle's two profiles share a console device id (SameConsole) or a home
+// connection (SameNetwork: the same IPv4 /24 or IPv6 /64 at reservation). The Discord bot leaves such a session
+// unrated unless mods allowed the pair.
+type BattleOrigin struct {
+	SameConsole, SameNetwork bool
 }
 
 func (c *Connection) InsertBattle(b Battle) (int64, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	var id int64
-	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, natneg_result, natneg_at, connected, ended_at, end_reason, who_left)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, natneg_result, natneg_at, connected, ended_at, end_reason, who_left,
+		same_console, same_network)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
 		int64(b.HostPID), int64(b.GuestPID), b.MType, b.ReservedAt.UTC(), b.NatnegResult, utcPtr(b.NatnegAt), b.Connected, utcPtr(b.EndedAt), truncate(b.EndReason, 32),
-		truncate(b.WhoLeft, 8)).Scan(&id)
+		truncate(b.WhoLeft, 8), b.SameConsole, b.SameNetwork).Scan(&id)
 	return id, err
 }
 
@@ -538,6 +552,9 @@ type BotBattle struct {
 	EndReason    string    `json:"end_reason"`
 	HostBanned   bool      `json:"host_banned"`
 	GuestBanned  bool      `json:"guest_banned"`
+	// Batch 42: booleans only (no address, prefix or device id is ever served).
+	SameConsole bool `json:"same_console"`
+	SameNetwork bool `json:"same_network"`
 }
 
 // BattlesSince: connected, ended battles with id > after (oldest first), with the players' Discord ids when
@@ -552,7 +569,8 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 		COALESCE(NULLIF(nh.name, ''), uh.last_ingamesn, ''), COALESCE(NULLIF(ng.name, ''), ug.last_ingamesn, ''),
 		b.mtype, COALESCE(b.natneg_at, b.reserved_at), b.ended_at, b.end_reason,
 		COALESCE(uh.has_ban, false) AND (uh.ban_expires IS NULL OR uh.ban_expires > (now() AT TIME ZONE 'UTC')),
-		COALESCE(ug.has_ban, false) AND (ug.ban_expires IS NULL OR ug.ban_expires > (now() AT TIME ZONE 'UTC'))
+		COALESCE(ug.has_ban, false) AND (ug.ban_expires IS NULL OR ug.ban_expires > (now() AT TIME ZONE 'UTC')),
+		b.same_console, b.same_network
 		FROM ffc_battles b
 		LEFT JOIN ffc_discord_links lh ON lh.profile_id = b.host_pid LEFT JOIN ffc_discord_links lg ON lg.profile_id = b.guest_pid
 		LEFT JOIN users uh ON uh.profile_id = b.host_pid LEFT JOIN users ug ON ug.profile_id = b.guest_pid
@@ -568,7 +586,7 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 		var h, g int64
 		var hb, gb *bool
 		if err := rows.Scan(&b.ID, &h, &g, &b.HostDiscord, &b.GuestDiscord, &b.HostName, &b.GuestName, &b.MType, &b.StartedAt, &b.EndedAt, &b.EndReason,
-			&hb, &gb); err != nil {
+			&hb, &gb, &b.SameConsole, &b.SameNetwork); err != nil {
 			return nil, err
 		}
 		b.HostBanned, b.GuestBanned = hb != nil && *hb, gb != nil && *gb
