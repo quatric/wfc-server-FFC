@@ -54,7 +54,16 @@ func TestFeatureGuides(t *testing.T) {
 			}
 		}
 	}
-	if p := PanelMessage("x"); len(p.Embeds) != 2 || p.Embeds[1].Title != "What else FFC BOT does" {
-		t.Fatal("panel has no features embed")
+	p := PanelMessage("x")
+	if len(p.Embeds) != 1 || len(p.Components) != 2 {
+		t.Fatal("panel: one embed, two button rows")
+	}
+	if bt := p.Components[1].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Features" || bt.CustomID != uxPrefix+"p:feat" {
+		t.Fatal("panel Features button:", bt)
+	}
+	rows := DashboardButtons(DashData{})
+	last := rows[len(rows)-1].(discordgo.ActionsRow).Components
+	if bt := last[len(last)-1].(discordgo.Button); bt.Label != "Mod features" || bt.CustomID != b17Prefix+"df" {
+		t.Fatal("dashboard Mod features button:", bt)
 	}
 }

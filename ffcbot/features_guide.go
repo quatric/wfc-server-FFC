@@ -3,8 +3,8 @@ package main
 import "github.com/bwmarrin/discordgo"
 
 // Feature guides (owner 2026-12-15: "add a features section of the start here page? Then a separate one on the mod
-// page for mod features"): a second, static embed under the Get-started panel (players) and under the mod dashboard
-// (mods). Plain text, no Unicode emoji (emoji_policy.go); each line names the command so it can be typed directly.
+// page for mod features"; batch 40: "it should be a button like the other ones"): shown privately by the panel's
+// Features button (players) and the mod dashboard's Mod features button (mods only). Plain text, no Unicode emoji (emoji_policy.go); each line names the command so it can be typed directly.
 
 // PlayerFeaturesEmbed: what players can do, shown under the Get-started panel.
 func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
@@ -27,7 +27,7 @@ func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
 func ModFeaturesEmbed() *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{
 		Title: "Mod features",
-		Description: "• **Disputes and results:** the list above. `/mod match set-score` decides or corrects a score, `/mod match void` cancels one, `/mod match create` enters a missed match (head mods).\n" +
+		Description: "• **Disputes and results:** the dashboard list. `/mod match set-score` decides or corrects a score, `/mod match void` cancels one, `/mod match create` enters a missed match (head mods).\n" +
 			"• **Friend-code restores (R-codes):** `/mod restore list`, `check` (the player proves their console), `dismiss`, `undo`. `resolve`: head mods.\n" +
 			"• **Tournaments:** `/mod tournament create`, `start`, `next-round`, `set-result`, `forfeit`, `cancel`, `export`.\n" +
 			"• **Players:** `/mod unlink-player` (others: head mods), `/mod transfer` (head mods), `/mod regulars`: regulars not seen 5+ days (head mods).\n" +

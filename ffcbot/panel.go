@@ -40,13 +40,16 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 			Title:       "New here? Get started",
 			Description: desc,
 			Footer:      &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
-		}, PlayerFeaturesEmbed()},
+		}},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link"},
 			discordgo.Button{Label: "My friend code", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:code"},
 			discordgo.Button{Label: "Connection help", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:conn"},
 			discordgo.Button{Label: "How it works", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:how"},
 			discordgo.Button{Label: "Leaderboard", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:lb"},
+		}}, discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			// batch 40 (owner: "it should be a button like the other ones"): the feature list, privately
+			discordgo.Button{Label: "Features", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:feat"},
 		}}},
 		AllowedMentions: noMentions(),
 	}
@@ -108,6 +111,10 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 	case "how":
 		if err := b.respondPrivate(i, b.helpCard(g, i.Member, "")); err != nil {
 			log.Printf("panel help: %v", err)
+		}
+	case "feat": // batch 40: what else the bot does, privately
+		if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{PlayerFeaturesEmbed()}}); err != nil {
+			log.Printf("panel features: %v", err)
 		}
 	case "lb": // batch 29: the leaderboard, privately (the leaderboard channel is gone from the default layout)
 		b.deferPrivate(i)

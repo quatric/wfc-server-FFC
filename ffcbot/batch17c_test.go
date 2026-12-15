@@ -490,7 +490,7 @@ func TestDashboardTexts(t *testing.T) {
 	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
 	var d DashData
 	d.Now = now
-	if got := DashboardText(d); !strings.Contains(got, "**Open disputes (0)**\nNone.") || strings.Contains(got, "Integrity") || len(DashboardButtons(d)) != 0 {
+	if got := DashboardText(d); !strings.Contains(got, "**Open disputes (0)**\nNone.") || strings.Contains(got, "Integrity") || len(DashboardButtons(d)) != 1 { // batch 40: only the Mod features button
 		t.Fatal(got)
 	}
 	for k := 0; k < 30; k++ {

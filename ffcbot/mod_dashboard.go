@@ -181,9 +181,11 @@ func DashboardButtons(d DashData) []discordgo.MessageComponent {
 	if d.Integrity != nil && integrityCounts(*d.Integrity) != "" {
 		bs = append(bs, discordgo.Button{Label: "Integrity details", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "di"})
 	}
-	if len(bs) > dashButtons {
-		bs = bs[:dashButtons]
+	if len(bs) > dashButtons-1 {
+		bs = bs[:dashButtons-1]
 	}
+	// batch 40 (owner): the mod feature list behind a button, always present (so the cap above keeps one place)
+	bs = append(bs, discordgo.Button{Label: "Mod features", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "df"})
 	rows := []discordgo.MessageComponent{}
 	for k := 0; k < len(bs); k += 5 {
 		var row []discordgo.MessageComponent
@@ -298,7 +300,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	}
 	full := text + "\nUpdated " + ts(b.now(), "R") + "."
 	if msgID != "" {
-		embeds := []*discordgo.MessageEmbed{ModFeaturesEmbed()}
+		embeds := []*discordgo.MessageEmbed{} // batch 40: clears the batch 39 features embed; the list is a button now
 		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &full, Components: &comps, Embeds: &embeds, AllowedMentions: noMentions()})
 		if err == nil {
 			b.dash.mu.Lock()
@@ -312,7 +314,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 			return
 		}
 	}
-	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, Embeds: []*discordgo.MessageEmbed{ModFeaturesEmbed()}, AllowedMentions: noMentions()})
+	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("mod dashboard post in %s: %v", g.GuildID, err)
 		return
@@ -454,6 +456,10 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 			restoreCheckSummary(cs, ref, uint32(pid), offered)), "Resolve", restoreConfirmID("resolve", ref, uint32(pid), i.Member.User.ID, b.now()))
 	case "di":
 		b.dashIntegrity(i)
+	case "df": // batch 40: the mod feature list, privately (mods only: checked above)
+		if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{ModFeaturesEmbed()}}); err != nil {
+			log.Printf("dashboard mod features: %v", err)
+		}
 	}
 }
 

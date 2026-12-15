@@ -326,7 +326,7 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 	d := b.dashData(ctx, g)
 	text, comps := DashboardText(d), DashboardButtons(d)
 	full := text + "\nUpdated " + ts(b.now(), "R") + "."
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: full, Components: comps, Embeds: []*discordgo.MessageEmbed{ModFeaturesEmbed()}, AllowedMentions: noMentions()}))
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
 		return
