@@ -109,8 +109,12 @@ func TestBotAPIGuard(t *testing.T) {
 	for i := 0; i < authFailMax; i++ {
 		botReq(t, "GET", "/api/ffc/bot/battles", "", "wrong", "127.0.0.1:6")
 	}
-	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", testBotKey, "127.0.0.1:6"); rec.Code != http.StatusTooManyRequests {
+	// Batch 37: over the limit, a wrong key gets 429 but the right key still passes.
+	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", "wrong", "127.0.0.1:6"); rec.Code != http.StatusTooManyRequests {
 		t.Fatal("rate limit:", rec.Code)
+	}
+	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", testBotKey, "127.0.0.1:6"); rec.Code != http.StatusOK {
+		t.Fatal("right key while limited:", rec.Code)
 	}
 	if rec := botReq(t, "GET", "/api/ffc/bot/battles?after=41", "", testBotKey, "[::1]:5"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":42`) {
 		t.Fatal("ok:", rec.Code, rec.Body.String())
@@ -192,7 +196,7 @@ func TestBotAPIOwnAuthLimit(t *testing.T) {
 	for i := 0; i < authFailMax; i++ {
 		botReq(t, "GET", "/api/ffc/bot/battles", "", "wrong", "127.0.0.1:7")
 	}
-	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", testBotKey, "127.0.0.1:7"); rec.Code != http.StatusTooManyRequests {
+	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", "wrong", "127.0.0.1:7"); rec.Code != http.StatusTooManyRequests {
 		t.Fatal("bot limit:", rec.Code)
 	}
 	if authLimited("127.0.0.1") {

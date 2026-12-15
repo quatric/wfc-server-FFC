@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 	"wwfc/database"
+	"wwfc/ffclimit"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -119,14 +120,17 @@ func botGuard(h http.HandlerFunc) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		ip := clientIP(r)
-		if botAuthLimited(ip) {
-			w.Header().Set("Retry-After", strconv.Itoa(int(authFailWindow/time.Second)))
-			replyError(w, http.StatusTooManyRequests, APIErrorFailedAuthentication)
-			return
-		}
+		// Batch 37 (red team B9): the key is checked first, so the right key always passes. Before, ten bad keys from
+		// any local process locked the real bot out for a minute. Bad keys are still limited (429 while over the
+		// limit); the key is >= 32 random characters, so the limit is not what keeps it from being guessed.
+		ip := ffclimit.IPv6KeyBy64(clientIP(r))
 		got := r.Header.Get(BotKeyHeader)
 		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(botAPIKey)) != 1 {
+			if botAuthLimited(ip) {
+				w.Header().Set("Retry-After", strconv.Itoa(int(authFailWindow/time.Second)))
+				replyError(w, http.StatusTooManyRequests, APIErrorFailedAuthentication)
+				return
+			}
 			botAuthFailed(ip)
 			replyError(w, http.StatusUnauthorized, APIErrorFailedAuthentication)
 			return
