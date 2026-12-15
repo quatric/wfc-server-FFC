@@ -14,7 +14,7 @@ import (
 const (
 	newsMax  = 0x3ff
 	newsCols = 36 // measured ~37-38 (s104-online)
-	newsRows = 8 // s113: 10 rows ran off the top of the box in melonDS (box grows upward); 7 lines fit
+	newsRows = 8  // s113: 10 rows ran off the top of the box in melonDS (box grows upward); 7 lines fit
 )
 
 func newsName(s string) string {
