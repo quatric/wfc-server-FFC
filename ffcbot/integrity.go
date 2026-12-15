@@ -81,6 +81,7 @@ type IntegrityReport struct {
 	Pairs, OneSided, Focus, Bursts []IntegrityRow
 	Disputes, LostDisputes         []IntegrityRow
 	Sessions                       int
+	SameOrigin                     int // batch 42: sessions from one console or home connection (a count only)
 }
 
 // DisputeSides: who disputed session m (both players for a disagreement; only the disputer of a modded result) and
@@ -130,6 +131,9 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 			continue
 		}
 		r.Sessions++
+		if m.SameOrigin {
+			r.SameOrigin++
+		}
 		in, lo := DisputeSides(m)
 		for _, id := range in {
 			disputes[id]++
@@ -277,7 +281,10 @@ func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time
 	section(fmt.Sprintf("**Lost most disputes** (%d+ where a mod used the other report):", th.DisputeMin), r.LostDisputes, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s: lost %d of %d disputes", mention(x.A), x.N, x.Of)
 	})
-	if len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes) == 0 {
+	if r.SameOrigin > 0 { // batch 42: a count only (rules42.go)
+		fmt.Fprintf(&sb, "**Same console or home connection:** %s (unrated unless the pair is allowed)\n", plural(r.SameOrigin, "session", "sessions"))
+	}
+	if len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes)+r.SameOrigin == 0 {
 		sb.WriteString("Nothing over the thresholds this week.")
 	}
 	return sb.String()

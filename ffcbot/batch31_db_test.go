@@ -81,7 +81,7 @@ func TestBatch31WeeklyPostNoPageTextPostgres(t *testing.T) {
 	_ = s.SetMeta(ctx, "achievements_seeded", "1")
 	for k := 0; k < 25; k++ {
 		if _, err := s.pool.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, draws, battle_wins, battle_losses,
-			battle_draws, last_rated_at) VALUES ($1, $2, 10, 5, 5, 0, 10, 10, 0, $3)`, fmt.Sprint(900+k), 1000+k, now.Add(-time.Hour)); err != nil {
+			battle_draws, last_rated_at, opponents) VALUES ($1, $2, 10, 5, 5, 0, 10, 10, 0, $3, 5)`, fmt.Sprint(900+k), 1000+k, now.Add(-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}

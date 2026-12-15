@@ -1285,6 +1285,14 @@ Tests: batch38_usage_test.go, batch38_coverage_test.go, batch38_lfb_test.go, bat
 batch38_besttime_test.go, batch38_regulars_test.go, batch38_restore_test.go, batch38_policy_test.go (the …Postgres ones need
 FFCBOT_TEST_PG).
 
+## Batch 42: anti-alt rating protection (owner @totomam, "Do 1-4", 2026-12-15; rules42.go)
+
+- Same console or same home connection (the game server's `same_console` / `same_network` booleans, IPv4 /24 or IPv6 /64 at reservation): posted, reportable, **unrated** ("you two played from the same console or home connection. A mod can allow this pair"). `/mod rating allow-pair|remove-pair a b` (any mod, mod log) lifts only this rule.
+- Weekly pair cap: **8** rated matches per pair in 7 server days (`pair_weekly_rated`), on top of 3 a day / 20 a day; over it: "you two reached this week's limit".
+- Established = rated matches of **10+ min** (`established_min_minutes`) vs **5** different players (`established_opponents`), counted from all history. Only established players are on every leaderboard view, get a rating-tier role or count as #1 for the Beat #1 badge; /profile shows "New: on the leaderboard after rated games vs 5 different players (3/5)".
+- Vs a player who isn't established, an established player's change is scaled to **25%** (`unestablished_opponent_factor`), gains and losses; the new player's own change stays whole. Only for sessions started after the deploy (meta `rules42_scale_from`); the card says "Rating change reduced: Tyra is still new (vs 3/5 different players)".
+- Schema (additive): matches `same_origin`, `new_side`, `new_opps`, `new_need`; ratings `opponents`; table `rating_allowed_pairs`. The mod dashboard and the weekly integrity summary count same console / connection matches.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and

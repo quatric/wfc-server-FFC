@@ -424,8 +424,12 @@ func TestBoardRules(t *testing.T) {
 		in = append(in, m(int64(i+1), "x", "p"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-time.Duration(i)*time.Hour)))
 		in = append(in, m(int64(i+100), "y", "q"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-40*24*time.Hour)))
 	}
+	for k := range in {
+		in[k].DurationS = 900 // batch 42: established = 5 opponents in 10+ min matches
+	}
 	// "w": one session with many battles is still 1 rated session: not on the board.
 	in = append(in, m(200, "w", "v", sc(9, 8, 3), t0.Add(-2*time.Hour)))
+	in[len(in)-1].DurationS = 900
 	players, _ := Replay(in)
 	board := Board(players, t0)
 	if RankOf(board, "x") == 0 || RankOf(board, "y") != 0 || RankOf(board, "w") != 0 || players["w"].Rated != 1 {

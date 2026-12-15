@@ -379,7 +379,7 @@ func TestProfileCard(t *testing.T) {
 		t.Fatal(bar)
 	}
 	c := ProfileCard{Name: "Nate", Level: 3, XP: 365, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
-		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30}
+		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30, Opponents: 7}
 	h := c.Headline()
 	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
 		"12 matches won · 31 battles won"} {
@@ -387,16 +387,16 @@ func TestProfileCard(t *testing.T) {
 			t.Fatal(want, "\n", h)
 		}
 	}
-	if strings.Contains(h, "Provisional") || strings.Contains(h, "Playtime") {
+	if strings.Contains(h, "New:") || strings.Contains(h, "Playtime") {
 		t.Fatal(h)
 	}
-	c.Rated, c.Place, c.MatchesWon, c.BattlesWon = 3, 0, 1, 1
-	if h := c.Headline(); !strings.Contains(h, "Provisional (3/10 matches)") || !strings.Contains(h, "not on the leaderboard yet") ||
+	c.Rated, c.Place, c.MatchesWon, c.BattlesWon, c.Opponents = 3, 0, 1, 1, 3 // batch 42: the established line
+	if h := c.Headline(); !strings.Contains(h, "New: on the leaderboard after rated games vs 5 different players (3/5)") || !strings.Contains(h, "not on the leaderboard yet") ||
 		!strings.Contains(h, "1 match won · 1 battle won") {
 		t.Fatal(h)
 	}
-	c.Rated, c.PlaytimeOK = 0, false
-	if h := c.Headline(); !strings.Contains(h, "no rated match yet") || !strings.Contains(h, "Provisional (0/10") || !strings.Contains(h, "Playtime unavailable") {
+	c.Rated, c.PlaytimeOK, c.Opponents = 0, false, 0
+	if h := c.Headline(); !strings.Contains(h, "no rated match yet") || !strings.Contains(h, "(0/5)") || !strings.Contains(h, "Playtime unavailable") {
 		t.Fatal(h)
 	}
 }

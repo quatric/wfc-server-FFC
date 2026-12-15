@@ -206,6 +206,10 @@ func CapText(kind string) string {
 		return "(didn't count for rating: you two reached today's limit)"
 	case CapPlayer:
 		return "(didn't count for rating: one of you reached today's limit)"
+	case CapPairWeek: // batch 42
+		return "(didn't count for rating: you two reached this week's limit)"
+	case CapOrigin: // batch 42: never says console or connection
+		return "(didn't count for rating: same console or home connection; a mod can allow this pair)"
 	}
 	return "(didn't count for rating: daily limit)"
 }

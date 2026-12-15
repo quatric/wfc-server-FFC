@@ -121,7 +121,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -169,11 +169,15 @@ type Match struct {
 	ModqReminded       bool   // the 48 h dispute reminder was posted
 	AutoWindowDone     bool   // the 24 h dispute window of a modded result is over (button removed)
 	DecidedIn          string // batch 21: the server whose mod settled, voided or corrected it ("" = none)
+	SameOrigin         bool   // batch 42: same console or same home connection (the game server's flags; rules42.go)
+	NewSide            string // batch 42: the side whose newness scaled the other's change ("a" / "b"; "" = none)
+	NewOpps, NewNeed   int    // batch 42: that player's qualifying opponents before the session, of how many needed
 }
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
-	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind, decided_in`
+	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind, decided_in,
+	same_origin, new_side, new_opps, new_need`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -183,7 +187,8 @@ func scanMatch(row pgx.Row) (*Match, error) {
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
 		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
-		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind, &m.DecidedIn)
+		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind, &m.DecidedIn,
+		&m.SameOrigin, &m.NewSide, &m.NewOpps, &m.NewNeed)
 	if err != nil {
 		return nil, err
 	}
@@ -209,9 +214,10 @@ func (s *Store) InsertMatch(ctx context.Context, m *Match) (bool, error) {
 		state = StatePending
 	}
 	tag, err := s.pool.Exec(ctx, `INSERT INTO matches (id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, state,
-		posted, skip_reason, long_window) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (id) DO NOTHING`,
+		posted, skip_reason, long_window, same_origin) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		ON CONFLICT (id) DO NOTHING`,
 		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS, state, state == StateSkipped, m.SkipReason,
-		m.Report.LongWindow)
+		m.Report.LongWindow, m.SameOrigin)
 	if err != nil {
 		return false, err
 	}
@@ -471,8 +477,8 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 	}
 	for _, p := range players {
 		if _, err := tx.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, draws, battle_wins, battle_losses,
-			battle_draws, last_rated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, p.DiscordID, p.Rating, p.Rated, p.Wins, p.Losses,
-			p.Draws, p.BattleWins, p.BattleLosses, p.BattleDraws, nullTime(p.LastRatedAt)); err != nil {
+			battle_draws, last_rated_at, opponents) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, p.DiscordID, p.Rating, p.Rated,
+			p.Wins, p.Losses, p.Draws, p.BattleWins, p.BattleLosses, p.BattleDraws, nullTime(p.LastRatedAt), p.Opponents); err != nil {
 			return nil, err
 		}
 	}
@@ -480,22 +486,25 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 	for _, m := range finals {
 		d := deltas[m.ID]
 		if m.Frozen && d.Rated == m.Rated && d.Capped == m.Capped && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB &&
-			Shown(d.AfterA) == Shown(m.AfterA) && Shown(d.AfterB) == Shown(m.AfterB) && d.CapKind == m.CapKind {
+			Shown(d.AfterA) == Shown(m.AfterA) && Shown(d.AfterB) == Shown(m.AfterB) && d.CapKind == m.CapKind &&
+			d.NewSide == m.NewSide && d.NewOpps == m.NewOpps && d.NewNeed == m.NewNeed {
 			continue
 		}
 		// Every final session's rated status is frozen from its first replay on (elo.go).
 		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, capped = $7,
-			frozen = true, cap_kind = $8 WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.Capped, d.CapKind); err != nil {
+			frozen = true, cap_kind = $8, new_side = $9, new_opps = $10, new_need = $11 WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB,
+			d.AfterA, d.AfterB, d.Capped, d.CapKind, d.NewSide, d.NewOpps, d.NewNeed); err != nil {
 			return nil, err
 		}
 		if d.Rated != m.Rated || d.Capped != m.Capped || d.DeltaA != m.DeltaA || d.DeltaB != m.DeltaB || d.CapKind != m.CapKind ||
-			Shown(d.AfterA) != Shown(m.AfterA) || Shown(d.AfterB) != Shown(m.AfterB) {
+			Shown(d.AfterA) != Shown(m.AfterA) || Shown(d.AfterB) != Shown(m.AfterB) || d.NewSide != m.NewSide || d.NewOpps != m.NewOpps ||
+			d.NewNeed != m.NewNeed {
 			changed = append(changed, m.ID)
 		}
 	}
 	// Sessions no longer final (voided) lose their numbers.
-	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false, cap_kind = ''
-		WHERE state <> 'final' AND (rated OR capped)`); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false, cap_kind = '', new_side = '',
+		new_opps = 0, new_need = 0 WHERE state <> 'final' AND (rated OR capped)`); err != nil {
 		return nil, err
 	}
 	return changed, tx.Commit(ctx)
@@ -503,7 +512,7 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 
 func (s *Store) Ratings(ctx context.Context) (map[string]*PlayerRating, error) {
 	rows, err := s.pool.Query(ctx, `SELECT discord_id, rating, rated, wins, losses, draws, battle_wins, battle_losses, battle_draws,
-		last_rated_at FROM ratings`)
+		last_rated_at, opponents FROM ratings`)
 	if err != nil {
 		return nil, err
 	}
@@ -513,7 +522,7 @@ func (s *Store) Ratings(ctx context.Context) (map[string]*PlayerRating, error) {
 		var p PlayerRating
 		var last *time.Time
 		if err := rows.Scan(&p.DiscordID, &p.Rating, &p.Rated, &p.Wins, &p.Losses, &p.Draws, &p.BattleWins, &p.BattleLosses,
-			&p.BattleDraws, &last); err != nil {
+			&p.BattleDraws, &last, &p.Opponents); err != nil {
 			return nil, err
 		}
 		if last != nil {

@@ -11,7 +11,8 @@ import (
 )
 
 // /profile (batch 17a, owner: simpler): one card (an embed) with the headline: the level with a progress bar, the
-// rating with its leaderboard place, "Provisional (n/10 matches)" while a player is new, and the record in one line
+// rating with its leaderboard place, "New: on the leaderboard after rated games vs 5 different players (3/5)" while a
+// player isn't established (batch 42, rules42.go; was "Provisional (n/10 matches)"), and the record in one line
 // ("12 matches won · 31 battles won"). A "More stats" button answers privately with everything else (the full
 // match and battle records, playtime, season XP, past seasons, streak, best rating, rival, in-game names). Your own
 // /profile still lists your last matches under the card; a mod (any approved server, batch 21) looking at someone else's gets them
@@ -50,7 +51,8 @@ type ProfileCard struct {
 	Rating     int
 	Rated      int // matches that counted for rating
 	Place      int // leaderboard place, 0 = not on it
-	MinN, Days int // what it takes to be on the leaderboard
+	MinN, Days int // what it takes to be on the leaderboard (batch 42: MinN = different opponents to be established)
+	Opponents  int // batch 42: different qualifying opponents so far
 	MatchesWon int // rated matches won
 	BattlesWon int // battles won in every final match
 	Inactive   bool
@@ -84,8 +86,8 @@ func (c ProfileCard) Headline() string {
 	default:
 		fmt.Fprintf(&rating, "**Rating %d** · not on the leaderboard yet", c.Rating)
 	}
-	if c.Rated < ProvisionalN {
-		fmt.Fprintf(&rating, "\n%sProvisional (%d/%d matches)", iconPrefix("ui_new"), c.Rated, ProvisionalN)
+	if l := NewPlayerLine(c.Opponents, c.MinN); l != "" { // batch 42: rules42.go (was "Provisional (n/10 matches)")
+		rating.WriteString("\n" + l)
 	}
 	fmt.Fprintf(&rating, "\n%s won · %s won", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
 	parts := []string{level.String(), rating.String()}
@@ -156,9 +158,9 @@ func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileD
 func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
 	cfg := b.cfg()
 	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, XP: d.xp, PlaytimeOK: d.ptOK,
-		Rating: Shown(StartRating), MinN: LeaderboardMinN, Days: cfg.InactiveDays()}
+		Rating: Shown(StartRating), MinN: cfg.RatingRules().EstOpponents, Days: cfg.InactiveDays()}
 	if p := d.p; p != nil {
-		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins
+		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon, c.Opponents = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins, p.Opponents
 		c.Place = RankOf(d.board, target)
 		c.Inactive = p.Rated > 0 && InactiveText(p, b.now(), cfg.InactiveWindow()) != ""
 	}

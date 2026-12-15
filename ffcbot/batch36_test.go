@@ -32,8 +32,8 @@ func TestBatch36NewMark(t *testing.T) {
 	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0 (new)\n") || !strings.Contains(s, "-# (new) = under 10 rated matches") || strings.Contains(s, "Tyra · 1490 · 0–0–0 (new)") {
 		t.Fatal(s)
 	}
-	c := ProfileCard{Name: "Nate", Level: 1, PlaytimeOK: true, Rating: 1500, Rated: 3}
-	if h := c.Headline(); !strings.Contains(h, "\nProvisional (3/10 matches)") {
+	c := ProfileCard{Name: "Nate", Level: 1, PlaytimeOK: true, Rating: 1500, Rated: 3, Opponents: 3, MinN: 5} // batch 42: was Provisional
+	if h := c.Headline(); !strings.Contains(h, "\nNew: on the leaderboard after rated games vs 5 different players (3/5)") {
 		t.Fatal(h)
 	}
 	setUIIcons(t, map[string]string{"ui_new": "<:ffc_ui_new:55>"})
@@ -41,7 +41,7 @@ func TestBatch36NewMark(t *testing.T) {
 	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0 <:ffc_ui_new:55>\n") || !strings.Contains(s, "-# <:ffc_ui_new:55> = under 10 rated matches") || strings.Contains(s, "(new)") {
 		t.Fatal(s)
 	}
-	if h := c.Headline(); !strings.Contains(h, "\n<:ffc_ui_new:55> Provisional (3/10 matches)") {
+	if h := c.Headline(); !strings.Contains(h, "\n<:ffc_ui_new:55> New: on the leaderboard after rated games vs 5 different players (3/5)") {
 		t.Fatal(h)
 	}
 }

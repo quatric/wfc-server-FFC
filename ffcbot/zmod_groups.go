@@ -45,7 +45,7 @@ func init() {
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubConsolidate,
 			Description: "Admins: move every setting to the 3 channels (preview first)"},
 	}
-	modCommand.Description = "Mods: matches, restores, tournaments, setup, accounts, errors and tiers"
+	modCommand.Description = "Mods: matches, restores, tournaments, setup, accounts, rating, errors and tiers"
 	modCommand.Options = append(modCommand.Options,
 		group("match", "Enter, correct or void a match result (final ones: head mods)", matchCommand.Options),
 		group("restore", "Friend-code restore reviews (R-codes)", restoreCommand.Options),

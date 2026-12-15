@@ -80,6 +80,8 @@ type AchInputs struct {
 	Links       map[string]time.Time // Discord id -> first link
 	Tournaments []AchTournament      // finished tournaments
 	Seasons     []Season             // ENDED seasons (Season 1's Start may be zero: then it starts at the first match)
+	// Rules: who counts as #1 (batch 42: established players only, rules42.go); zero = the defaults.
+	Rules *RatingRules
 }
 
 // Earned: player -> badge -> when the history shows it was reached.
@@ -123,12 +125,16 @@ func ComputeAchievements(in AchInputs) Earned {
 	streak := map[string]int{}
 	opps := map[string]map[string]bool{}
 	rating := map[string]float64{} // the Elo after each player's last rated match so far
-	rated := map[string]int{}
+	rules := DefaultRatingRules(nil)
+	if in.Rules != nil {
+		rules = *in.Rules
+	}
+	est := OpponentSet{} // batch 42: qualifying opponents so far (rules42.go)
 	for _, m := range ms {
 		sc, _ := ParseClaim(m.Report.Outcome)
 		at := m.EndedAt
-		// The #1 BEFORE this match: the highest rating among players with LeaderboardMinN rated matches.
-		no1 := numberOne(rating, rated)
+		// The #1 BEFORE this match: the highest rating among established players (batch 42).
+		no1 := numberOne(rating, est, rules)
 		for _, side := range []struct {
 			me, other string
 			won, lost int
@@ -168,8 +174,9 @@ func ComputeAchievements(in AchInputs) Earned {
 		}
 		if m.Rated {
 			rating[m.A], rating[m.B] = m.AfterA, m.AfterB
-			rated[m.A]++
-			rated[m.B]++
+			if rules.Counts(m.DurationS) {
+				est.Add(m.A, m.B)
+			}
 		}
 	}
 	// Every week of an ended season: the season split into 7-day weeks from its start (the last one may be shorter),
@@ -218,12 +225,12 @@ func ComputeAchievements(in AchInputs) Earned {
 	return out
 }
 
-// numberOne: the id holding the #1 rating among the players with LeaderboardMinN rated matches (ties by id; "" when
-// nobody has that many yet).
-func numberOne(rating map[string]float64, rated map[string]int) string {
+// numberOne: the id holding the #1 rating among the established players (batch 42, rules42.go; ties by id; "" when
+// nobody is established yet).
+func numberOne(rating map[string]float64, est OpponentSet, r RatingRules) string {
 	best := ""
-	for id, n := range rated {
-		if n < LeaderboardMinN {
+	for id := range rating {
+		if !r.Established(est.Count(id)) {
 			continue
 		}
 		if best == "" || rating[id] > rating[best] || (rating[id] == rating[best] && id < best) {
@@ -314,7 +321,8 @@ func (b *Bot) updateAchievements(ctx context.Context) error {
 // achievementInputs reads the history: final matches, finished tournaments, ended seasons, link times (the bot's
 // finished link requests; accounts linked through the game server without one count from now).
 func (b *Bot) achievementInputs(ctx context.Context) (AchInputs, error) {
-	var in AchInputs
+	rules := b.cfg().RatingRules()
+	in := AchInputs{Rules: &rules}
 	var err error
 	if in.Finals, err = b.store.FinalMatches(ctx); err != nil {
 		return in, err

@@ -152,6 +152,9 @@ type ServerBattle struct {
 	EndReason    string    `json:"end_reason"`
 	HostBanned   bool      `json:"host_banned"`
 	GuestBanned  bool      `json:"guest_banned"`
+	// Batch 42: the two profiles share a console / a home connection (booleans only; rules42.go).
+	SameConsole bool `json:"same_console"`
+	SameNetwork bool `json:"same_network"`
 }
 
 func (a *ServerAPI) Battles(ctx context.Context, after int64, limit int) ([]ServerBattle, error) {

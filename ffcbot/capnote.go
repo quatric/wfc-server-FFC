@@ -14,24 +14,44 @@ import (
 // pair, PlayerDailyRated per player). Counted from the rated final matches of the same server day; the replay stays
 // the authority (a mod's void can free a cap, a later dispute result can take one).
 
-// DayCount: a player's rated matches on one server day: in total and per opponent.
+// DayCount: a player's rated matches on one server day: in total and per opponent. Batch 42: Week = per opponent in
+// the 7 server days ending with that day, WeekCap = the weekly pair cap (rules42.go; 0 = none).
 type DayCount struct {
-	Total int
-	Pair  map[string]int
+	Total   int
+	Pair    map[string]int
+	Week    map[string]int
+	WeekCap int
 }
 
 // RatedOnDay: player id's rated matches (from finals, any order) that started on server day `day`, leaving out
-// match skip (the match being posted).
+// match skip (the match being posted); Week the same over that day and the 6 before (the default weekly cap).
 func RatedOnDay(finals []*Match, id, day string, dayOf DayFunc, skip int64) DayCount {
-	c := DayCount{Pair: map[string]int{}}
+	c := DayCount{Pair: map[string]int{}, Week: map[string]int{}, WeekCap: DefaultPairWeeklyRated}
+	week := map[string]bool{}
+	for _, d := range weekDays(day) {
+		week[d] = true
+	}
 	for _, m := range finals {
-		if m.ID == skip || !m.Rated || m.Report.State != StateFinal || (m.A != id && m.B != id) || dayOf(m.StartedAt) != day {
+		if m.ID == skip || !m.Rated || m.Report.State != StateFinal || (m.A != id && m.B != id) {
 			continue
 		}
-		c.Total++
-		c.Pair[OtherPlayer(m, SideOf(m, id))]++
+		d := dayOf(m.StartedAt)
+		if !week[d] {
+			continue
+		}
+		opp := OtherPlayer(m, SideOf(m, id))
+		c.Week[opp]++
+		if d == day {
+			c.Total++
+			c.Pair[opp]++
+		}
 	}
 	return c
+}
+
+// pairFull: no rated match left vs opp today (the daily or the weekly pair cap).
+func (c DayCount) pairFull(opp string) bool {
+	return c.Pair[opp] >= PairDailyRated || (c.WeekCap > 0 && c.Week[opp] >= c.WeekCap)
 }
 
 // CapsLeftText: "Rated matches left today: 17 (none left vs Tyra, Max)". names = display names of opponents.
@@ -45,8 +65,14 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 		return t + " (new day at 6 AM Eastern)"
 	}
 	var full []string
-	for opp, n := range c.Pair {
-		if n >= PairDailyRated && !IsTombstone(opp) {
+	seen := map[string]bool{}
+	for _, m := range []map[string]int{c.Pair, c.Week} {
+		for opp := range m {
+			seen[opp] = true
+		}
+	}
+	for opp := range seen {
+		if c.pairFull(opp) && !IsTombstone(opp) {
 			full = append(full, opp)
 		}
 	}
@@ -61,11 +87,19 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 	return t
 }
 
+// SameOriginNote (batch 42): the battle post's first line for a same console / same home connection session that
+// mods haven't allowed. It never says which of the two it is.
+func SameOriginNote() string {
+	return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two played from the same console or home connection. A mod can allow this pair."
+}
+
 // CapNote: the battle post's first line when a cap is already full for the match's day ("" = it can still count).
 func CapNote(a, b DayCount, bID string) string {
 	switch { // batch 20: the limits are explained in /help Rating only
 	case a.Pair[bID] >= PairDailyRated:
 		return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two reached today's limit (" + HelpRef(HelpRating) + ")."
+	case a.WeekCap > 0 && a.Week[bID] >= a.WeekCap: // batch 42
+		return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two reached this week's limit (" + HelpRef(HelpRating) + ")."
 	case a.Total >= PlayerDailyRated || b.Total >= PlayerDailyRated:
 		return iconPrefix("ui_warn") + "Note: **won't count for rating**: one of you reached today's limit (" + HelpRef(HelpRating) + ")."
 	}
@@ -87,9 +121,17 @@ func (b *Bot) capNote(ctx context.Context, m *Match) string {
 		log.Printf("cap note %d: %v", m.ID, err)
 		return ""
 	}
+	if m.SameOrigin { // batch 42: rules42.go
+		rules, err := b.ratingRules(ctx)
+		if err == nil && !rules.allowed(m.A, m.B) {
+			return SameOriginNote()
+		}
+	}
 	dayOf := b.cfg().DayOf()
 	day := dayOf(m.StartedAt)
-	return CapNote(RatedOnDay(fa, m.A, day, dayOf, m.ID), RatedOnDay(fb, m.B, day, dayOf, m.ID), m.B)
+	ca, cb := RatedOnDay(fa, m.A, day, dayOf, m.ID), RatedOnDay(fb, m.B, day, dayOf, m.ID)
+	ca.WeekCap, cb.WeekCap = b.cfg().RatingRules().PairWeekly, b.cfg().RatingRules().PairWeekly
+	return CapNote(ca, cb, m.B)
 }
 
 // capsLine: the /profile line for player id today ("" without data).
@@ -102,5 +144,7 @@ func (b *Bot) capsLine(ctx context.Context, guildID, id string) string {
 		return ""
 	}
 	dayOf := b.cfg().DayOf()
-	return CapsLeftText(RatedOnDay(fin, id, dayOf(b.now()), dayOf, 0), func(o string) string { return b.displayName(guildID, o) })
+	c := RatedOnDay(fin, id, dayOf(b.now()), dayOf, 0)
+	c.WeekCap = b.cfg().RatingRules().PairWeekly
+	return CapsLeftText(c, func(o string) string { return b.displayName(guildID, o) })
 }

@@ -95,7 +95,8 @@ func integrityCounts(r IntegrityReport) string {
 		one, many string
 	}{{len(r.Pairs), "busy pair", "busy pairs"}, {len(r.OneSided), "one-sided pair", "one-sided pairs"},
 		{len(r.Focus), "player mostly vs one opponent", "players mostly vs one opponent"}, {len(r.Bursts), "report burst", "report bursts"},
-		{len(r.Disputes), "player in many disputes", "players in many disputes"}, {len(r.LostDisputes), "player losing disputes", "players losing disputes"}} {
+		{len(r.Disputes), "player in many disputes", "players in many disputes"}, {len(r.LostDisputes), "player losing disputes", "players losing disputes"},
+		{r.SameOrigin, "match from one console or connection", "matches from one console or connection"}} { // batch 42
 		if c.n > 0 {
 			parts = append(parts, plural(c.n, c.one, c.many))
 		}

@@ -51,7 +51,7 @@ func TestLFBConfig(t *testing.T) {
 
 // achM: a final match A vs B with score a-b at start (rated with the given ratings after).
 func achM(id int64, a, bb string, sa, sb int, start time.Time, rated bool, afterA, afterB float64) *Match {
-	m := &Match{ID: id, A: a, B: bb, StartedAt: start, EndedAt: start.Add(10 * time.Minute), Rated: rated, AfterA: afterA, AfterB: afterB}
+	m := &Match{ID: id, A: a, B: bb, StartedAt: start, EndedAt: start.Add(10 * time.Minute), DurationS: 600, Rated: rated, AfterA: afterA, AfterB: afterB}
 	m.Report = Report{State: StateFinal, Outcome: sc(sa, sb, 0)}
 	return m
 }
@@ -254,15 +254,15 @@ func TestSeasonRecap(t *testing.T) {
 func TestTierFor(t *testing.T) {
 	tiers := DefaultTiers
 	for _, c := range []struct {
-		r     float64
-		rated int
-		want  int
+		r    float64
+		opps int // batch 42: established = 5 different opponents
+		want int
 	}{{900, 5, 0}, {999.6, 5, 1}, {1000, 5, 1}, {1150, 9, 2}, {1300, 5, 3}, {1300, 4, -1}} {
-		if got := TierFor(tiers, &PlayerRating{Rating: c.r, Rated: c.rated}); got != c.want {
-			t.Errorf("%v/%d: %d", c.r, c.rated, got)
+		if got := TierFor(tiers, &PlayerRating{Rating: c.r, Rated: 20, Opponents: c.opps}, DefaultRatingRules(nil)); got != c.want {
+			t.Errorf("%v/%d: %d", c.r, c.opps, got)
 		}
 	}
-	if TierFor(tiers, nil) != -1 {
+	if TierFor(tiers, nil, DefaultRatingRules(nil)) != -1 {
 		t.Fatal("nil")
 	}
 	c := &Config{Guilds: []GuildConfig{{GuildID: "100000000000000001", Main: true}}}

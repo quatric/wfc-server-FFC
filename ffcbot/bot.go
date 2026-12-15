@@ -189,6 +189,8 @@ func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo
 		b.cmdTierMod(i, g, sub, opts)
 	case "tier-image": // batch 23: tierimage.go
 		b.cmdTierImage(i, g, d, opts)
+	case ratingGroup: // batch 42: mod_rating42.go
+		b.cmdRatingPair(i, g, opts)
 	}
 }
 
@@ -703,7 +705,7 @@ func (b *Bot) visibleBoard(ctx context.Context, guildID string, serverOnly bool)
 // visibleBoardFrom is visibleBoard for given ratings, without players inactive for longer than
 // leaderboard_inactive_days.
 func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly bool, ratings map[string]*PlayerRating) []*PlayerRating {
-	board := FilterBoard(BoardWindow(ratings, b.now(), b.cfg().InactiveWindow()), b.boardShown(ctx))
+	board := FilterBoard(BoardRules(ratings, b.now(), b.cfg().InactiveWindow(), b.cfg().RatingRules()), b.boardShown(ctx)) // batch 42: established
 	if serverOnly {
 		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
 	}
@@ -840,7 +842,7 @@ func LinkedCount(sb ServerBattle) int {
 // NewMatch turns a server battle into the bot's session row: pending, or skipped (too short, or a banned player).
 func NewMatch(sb ServerBattle) *Match {
 	m := &Match{ID: sb.ID, A: sb.HostDiscord, B: sb.GuestDiscord, APID: sb.HostPID, BPID: sb.GuestPID, MType: sb.MType,
-		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS)}
+		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS), SameOrigin: sb.SameConsole || sb.SameNetwork}
 	m.Report = Report{EndedAt: sb.EndedAt, State: StatePending}
 	switch {
 	case sb.HostBanned || sb.GuestBanned:
@@ -1386,7 +1388,12 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 		log.Printf("replay read: %v", err)
 		return nil
 	}
-	players, deltas := ReplayWith(ratedInputs(finals), b.cfg().DayOf())
+	rules, err := b.ratingRules(ctx)
+	if err != nil {
+		log.Printf("replay rules: %v", err) // retried next tick (NeedsReplay)
+		return nil
+	}
+	players, deltas := ReplayRules(ratedInputs(finals), rules)
 	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
 	if err != nil {
 		// The sessions stay unfrozen; tick() retries the replay every minute (NeedsReplay).

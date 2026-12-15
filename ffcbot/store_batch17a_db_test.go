@@ -207,7 +207,11 @@ func TestLeaderboardButtonsPostgres(t *testing.T) {
 	now := time.Now()
 	var id int64 = 100
 	// 25 players with 5 rated wins each against "opp" (opp is on the board too), every 5 hours over the last 26
-	// days (inside the inactivity window, under the daily caps).
+	// days (inside the inactivity window, under the daily caps). Batch 42: one opponent makes a player established
+	// here (the rule itself: batch42_test.go).
+	cfg := *b.cfg()
+	cfg.EstablishedOpponents = 1
+	b.cfgp.Store(&cfg)
 	n := 0
 	for r := 0; r < 5; r++ {
 		for k := 0; k < 25; k++ {
@@ -266,6 +270,9 @@ func TestLiveLeaderboardPostgres(t *testing.T) {
 		m.Report.Answer(ClaimB, sc(2, 0, 0), at.Add(time.Hour))
 		_ = s.SaveReport(ctx, m)
 	}
+	cfg := *b.cfg() // batch 42: one opponent makes a player established here (the rule itself: batch42_test.go)
+	cfg.EstablishedOpponents = 1
+	b.cfgp.Store(&cfg)
 	for k := int64(0); k < 5; k++ {
 		rate(200+k, "111", "222", now.Add(-time.Duration(k+1)*25*time.Hour))
 	}

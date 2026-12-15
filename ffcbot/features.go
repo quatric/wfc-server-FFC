@@ -319,7 +319,8 @@ func (b *Bot) startupMessage() {
 //   - the 24 h windows (one-sided reports and the unreported expiry; batch 21: 24 h for everyone), Fix mine / Send to
 //     mods, the modded-ROM Dispute: HelpDeadlines
 //   - where reports ping you (your home server, batch 21): HelpBattles
-//   - Elo, daily rating limits, provisional, leaderboard entry: HelpRating
+//   - Elo, daily and weekly rating limits, same console / connection, provisional, leaderboard entry (batch 42:
+//     established players, rules42.go): HelpRating
 //   - XP, levels, seasons, badges: HelpLevels
 //   - the looking-for-battle board (batch 22: and its tier choice), battle pings, rematch: HelpFinding
 //   - the vivosaur tier list, /tierlist (batch 22), and /vivo, one vivosaur's card (batch 25): HelpTierList
@@ -414,12 +415,14 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Modded ROM: the score fills in by itself. Wrong? Select **Dispute** within **24 h**."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating**",
-			"• One rating (Elo) per Discord account. Everyone starts at **1000**.",
+			"• One rating (Elo) per Discord account, starting at **1000**.",
 			"• Each match changes it once: more battle wins = you won. Same wins = a draw.",
-			fmt.Sprintf("• Daily limit: only your first **%d** matches vs the same player and **%d** in total change it. The day starts at 6 AM Eastern.", PairDailyRated, PlayerDailyRated),
-			"• Matches over the limit still count in your battle record. Your own `/profile` shows how many rated matches are left today.",
+			fmt.Sprintf("• Rated vs the same player: **%d** a day, **%d** a week; **%d** a day in all (day starts 6 AM Eastern).",
+				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated),
+			"• Over a limit, or one console or home connection: no rating change. A mod can allow a pair.", // batch 42
 			fmt.Sprintf("• Your first **%d** rated matches move your rating faster.", ProvisionalN),
-			fmt.Sprintf("• `/leaderboard`: after **%d** rated matches, with one in the last 30 days.", LeaderboardMinN)}, "\n")
+			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in the last 30 days. Until then, others get **%d%%** vs you.",
+				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents, int(DefaultUnestablishedFactor*100))}, "\n")
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
 			fmt.Sprintf("• Earn XP: **36 XP** per hour you play (up to 4 h a day) and **%d XP** per rated match, win or lose.", XPMatch),

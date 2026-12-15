@@ -67,6 +67,12 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 	case m.Rated:
 		title += " · rated"
 		line += fmt.Sprintf("\n%s %d %s · %s %d %s", nw, Shown(rw), ratingMove(dw), nl, Shown(rl), ratingMove(dl))
+		switch m.NewSide { // batch 42: the established player's change was scaled down (rules42.go)
+		case "a":
+			line += "\n" + ReducedLine(nA, m.NewOpps, m.NewNeed)
+		case "b":
+			line += "\n" + ReducedLine(nB, m.NewOpps, m.NewNeed)
+		}
 	case m.TID != 0 && !m.TRated:
 		title += " · tournament"
 		line += "\nTournament match: ratings don't change."

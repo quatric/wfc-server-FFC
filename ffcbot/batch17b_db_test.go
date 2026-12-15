@@ -553,7 +553,7 @@ func TestRatingTiersPostgres(t *testing.T) {
 	rd.routes["POST /api/v9/guilds/"+testMain+"/roles"] = func() (int, string) { n++; return 200, `{"id":"tier` + strconv.Itoa(n) + `"}` }
 	rd.mu.Unlock()
 	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":[]}`)
-	_, _ = s.pool.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses) VALUES ('111', 1120, 6, 4, 2)`)
+	_, _ = s.pool.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, opponents) VALUES ('111', 1120, 6, 4, 2, 5)`)
 	// Off by default: no roles at all.
 	b.syncTiers()
 	if c := rd.take(); len(callsTo(c, "POST", "/guilds/"+testMain+"/roles")) != 0 {

@@ -29,7 +29,7 @@ const (
 	ProvisionalN     = 10
 	PairDailyRated   = 3  // rated sessions per pair per server day (serverday.go)
 	PlayerDailyRated = 20 // rated sessions per player per server day (all opponents)
-	LeaderboardMinN  = 5  // rated sessions to appear on the board
+	LeaderboardMinN  = 5  // legacy (batch 42: the board needs an established player, rules42.go)
 	ActiveWindow     = 30 * 24 * time.Hour
 )
 
@@ -38,7 +38,8 @@ func ratedInputs(finals []*Match) []RatedInput {
 	in := make([]RatedInput, 0, len(finals))
 	for _, m := range finals {
 		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
-			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated})
+			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated,
+			DurationS: m.DurationS, SameOrigin: m.SameOrigin})
 	}
 	return in
 }
@@ -54,19 +55,29 @@ type RatedInput struct {
 	Unrated, NoCap bool
 	// Frozen: the session's rated status was fixed when it was posted as final; FrozenRated is that status.
 	Frozen, FrozenRated bool
+	// Batch 42: the session's length (established players, rules42.go) and the game server's same console /
+	// same network flag (unrated unless mods allowed the pair).
+	DurationS  int
+	SameOrigin bool
 }
 
 // Which daily cap stopped a session from being rated (MatchDelta.CapKind; shown to players, batch 16).
 const (
 	CapPair   = "pair"   // the pair already had PairDailyRated rated sessions that server day
 	CapPlayer = "player" // one of them already had PlayerDailyRated rated sessions that server day
+	// Batch 42 (rules42.go):
+	CapPairWeek = "pair_week" // the pair already had RatingRules.PairWeekly rated sessions in the last 7 server days
+	CapOrigin   = "origin"    // same console or same home connection, and mods haven't allowed the pair
 )
 
-// capKind: the cap that is full for this pair/day ("" = neither).
-func capKind(pairN, aN, bN int) string {
+// capKind: the cap that is full for this pair/day ("" = none). pairWeekN: the pair's rated sessions in the 7 server
+// days up to this one (batch 42).
+func (r RatingRules) capKind(pairN, pairWeekN, aN, bN int) string {
 	switch {
 	case pairN >= PairDailyRated:
 		return CapPair
+	case r.PairWeekly > 0 && pairWeekN >= r.PairWeekly:
+		return CapPairWeek
 	case aN >= PlayerDailyRated || bN >= PlayerDailyRated:
 		return CapPlayer
 	}
@@ -80,6 +91,10 @@ type MatchDelta struct {
 	CapKind        string  // batch 16: which cap (CapPair or CapPlayer; "" = not capped or unknown), for the post
 	DeltaA, DeltaB int     // rounded change shown to players
 	AfterA, AfterB float64 // ratings after the session
+	// Batch 42 (rules42.go): NewSide = the side ("a" / "b") whose player was not established yet, so the other,
+	// established player's change was scaled down; NewOpps = that player's qualifying opponents before the session.
+	NewSide          string
+	NewOpps, NewNeed int // NewNeed: the opponents it takes (the rule at the time)
 }
 
 // PlayerRating is a player's state after the replay.
@@ -92,6 +107,8 @@ type PlayerRating struct {
 	// Battle record over every final session score, rated or not.
 	BattleWins, BattleLosses, BattleDraws int
 	LastRatedAt                           time.Time
+	// Batch 42: different opponents in rated sessions of at least the established length (rules42.go Established).
+	Opponents int
 }
 
 func expected(ra, rb float64) float64 { return 1 / (1 + math.Pow(10, (rb-ra)/400)) }
@@ -126,8 +143,17 @@ func Replay(in []RatedInput) (map[string]*PlayerRating, map[int64]MatchDelta) {
 	return ReplayWith(in, defaultServerDay)
 }
 
-// ReplayWith is Replay with the server-day function from the config.
+// ReplayWith is Replay with the server-day function from the config (the other batch 42 rules at their defaults).
 func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[int64]MatchDelta) {
+	return ReplayRules(in, DefaultRatingRules(dayOf))
+}
+
+// ReplayRules is Replay with every configurable rule (rules42.go).
+func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[int64]MatchDelta) {
+	dayOf := r.DayOf
+	if dayOf == nil {
+		dayOf = defaultServerDay
+	}
 	ms := append([]RatedInput(nil), in...)
 	sort.Slice(ms, func(i, j int) bool {
 		if !ms[i].StartedAt.Equal(ms[j].StartedAt) {
@@ -146,6 +172,14 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 	}
 	perPairDay := map[string]int{}
 	perPlayerDay := map[string]int{}
+	// pairWeek: the pair's rated sessions in the 7 server days ending with day (batch 42; days as dayOf gives them).
+	pairWeek := func(pair, day string) int {
+		n := 0
+		for _, d := range weekDays(day) {
+			n += perPairDay[pair+"@"+d]
+		}
+		return n
+	}
 	// Frozen rated sessions use up their day's budgets first (whenever they started that day).
 	for _, m := range ms {
 		if _, ok := ParseClaim(m.Outcome); !ok || m.A == m.B || m.Unrated || m.NoCap || !m.Frozen || !m.FrozenRated {
@@ -156,14 +190,17 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 		perPlayerDay[m.A+day]++
 		perPlayerDay[m.B+day]++
 	}
+	opps := OpponentSet{}
 	deltas := map[int64]MatchDelta{}
 	for _, m := range ms {
 		sc, ok := ParseClaim(m.Outcome)
 		if m.A == m.B || !ok {
 			continue
 		}
-		day := "@" + dayOf(m.StartedAt)
-		pairDay, aDay, bDay := pairKey(m.A, m.B)+day, m.A+day, m.B+day
+		dayKey := dayOf(m.StartedAt)
+		day := "@" + dayKey
+		pair := pairKey(m.A, m.B)
+		pairDay, aDay, bDay := pair+day, m.A+day, m.B+day
 		pa, pb := get(m.A), get(m.B)
 		pa.BattleWins += sc.A
 		pa.BattleLosses += sc.B
@@ -175,19 +212,26 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 			deltas[m.ID] = MatchDelta{AfterA: pa.Rating, AfterB: pb.Rating}
 			continue
 		}
+		capped := func(kind string) {
+			deltas[m.ID] = MatchDelta{Capped: true, CapKind: kind, AfterA: pa.Rating, AfterB: pb.Rating}
+		}
+		// Batch 42: same console / same home connection: unrated unless mods allowed the pair (never a rated tournament
+		// set, and never a session already shown as rated).
+		if m.SameOrigin && !m.NoCap && !(m.Frozen && m.FrozenRated) && (m.Frozen || !r.allowed(m.A, m.B)) {
+			capped(CapOrigin)
+			continue
+		}
 		switch {
 		case m.Frozen && !m.NoCap:
 			if !m.FrozenRated {
 				// The cap that is full now (every frozen-rated session of the day counted) is the likely reason.
-				deltas[m.ID] = MatchDelta{Capped: true, CapKind: capKind(perPairDay[pairDay], perPlayerDay[aDay], perPlayerDay[bDay]),
-					AfterA: pa.Rating, AfterB: pb.Rating}
+				capped(r.capKind(perPairDay[pairDay], pairWeek(pair, dayKey), perPlayerDay[aDay], perPlayerDay[bDay]))
 				continue
 			}
 			// Frozen rated: rated, its budget already counted above.
 		case m.NoCap:
-		case perPairDay[pairDay] >= PairDailyRated || perPlayerDay[aDay] >= PlayerDailyRated || perPlayerDay[bDay] >= PlayerDailyRated:
-			deltas[m.ID] = MatchDelta{Capped: true, CapKind: capKind(perPairDay[pairDay], perPlayerDay[aDay], perPlayerDay[bDay]),
-				AfterA: pa.Rating, AfterB: pb.Rating}
+		case r.capKind(perPairDay[pairDay], pairWeek(pair, dayKey), perPlayerDay[aDay], perPlayerDay[bDay]) != "":
+			capped(r.capKind(perPairDay[pairDay], pairWeek(pair, dayKey), perPlayerDay[aDay], perPlayerDay[bDay]))
 			continue
 		default:
 			perPairDay[pairDay]++
@@ -198,6 +242,20 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 		ea := expected(pa.Rating, pb.Rating)
 		da := kFor(pa.Rated) * (sa - ea)
 		db := kFor(pb.Rated) * ((1 - sa) - (1 - ea))
+		// Batch 42 (option 1): an established player's change against a player who isn't established yet is scaled
+		// down (gains and losses alike); the new player's own change stays whole.
+		d := MatchDelta{Rated: true}
+		if r.scales(m.StartedAt) {
+			estA, estB := r.Established(opps.Count(m.A)), r.Established(opps.Count(m.B))
+			switch {
+			case estA && !estB:
+				da *= r.NewFactor
+				d.NewSide, d.NewOpps, d.NewNeed = "b", opps.Count(m.B), r.EstOpponents
+			case estB && !estA:
+				db *= r.NewFactor
+				d.NewSide, d.NewOpps, d.NewNeed = "a", opps.Count(m.A), r.EstOpponents
+			}
+		}
 		pa.Rating += da
 		pb.Rating += db
 		pa.Rated++
@@ -214,12 +272,20 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 			pb.Draws++
 		}
 		pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
-		deltas[m.ID] = MatchDelta{Rated: true, DeltaA: int(math.Round(da)), DeltaB: int(math.Round(db)), AfterA: pa.Rating, AfterB: pb.Rating}
+		if r.Counts(m.DurationS) {
+			opps.Add(m.A, m.B)
+		}
+		d.DeltaA, d.DeltaB, d.AfterA, d.AfterB = int(math.Round(da)), int(math.Round(db)), pa.Rating, pb.Rating
+		deltas[m.ID] = d
+	}
+	for id, p := range players {
+		p.Opponents = opps.Count(id)
 	}
 	return players, deltas
 }
 
-// Board is the leaderboard order: >= LeaderboardMinN rated sessions and one in the last ActiveWindow, by rating.
+// Board is the leaderboard order: established players (batch 42: rated sessions vs EstablishedOpponents different
+// players, rules42.go) with one rated session in the last ActiveWindow, by rating.
 func Board(players map[string]*PlayerRating, now time.Time) []*PlayerRating {
 	return BoardWindow(players, now, ActiveWindow)
 }
@@ -227,9 +293,14 @@ func Board(players map[string]*PlayerRating, now time.Time) []*PlayerRating {
 // BoardWindow is Board with the configured inactivity window (batch 14: leaderboard_inactive_days). Players outside
 // it keep their rating and are back on the board with their next rated session.
 func BoardWindow(players map[string]*PlayerRating, now time.Time, window time.Duration) []*PlayerRating {
+	return BoardRules(players, now, window, DefaultRatingRules(nil))
+}
+
+// BoardRules is BoardWindow with the configured established rule (batch 42).
+func BoardRules(players map[string]*PlayerRating, now time.Time, window time.Duration, r RatingRules) []*PlayerRating {
 	var out []*PlayerRating
 	for _, p := range players {
-		if p.Rated >= LeaderboardMinN && now.Sub(p.LastRatedAt) <= window {
+		if r.EstablishedPlayer(p) && now.Sub(p.LastRatedAt) <= window {
 			out = append(out, p)
 		}
 	}

@@ -214,6 +214,7 @@ func TestInactiveBoard(t *testing.T) {
 	var in []RatedInput
 	for i := 0; i < 5; i++ {
 		in = append(in, m(int64(i+1), "x", "p"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-20*24*time.Hour+time.Duration(i)*time.Hour)))
+		in[i].DurationS = 900 // batch 42: established = 5 opponents in 10+ min matches
 	}
 	players, _ := Replay(in)
 	x := players["x"]

@@ -11,17 +11,17 @@ import (
 // Rating-tier roles (batch 17b, owner): OPTIONAL twice over. A server gives them only when the config says so
 // (rating_tiers.guilds; off everywhere by default), and a player only gets one after `/settings rating_tier:on`
 // (off by default; table rating_tier_optin). The tier is the highest band of rating_tiers.tiers (default Bronze 0,
-// Silver 1000, Gold 1100, Platinum 1200) whose min the player's shown rating reaches, once they have LeaderboardMinN
-// rated matches (like the leaderboard). Banned and deleted players get none. The roles ("FFC Bronze", ...) are
+// Silver 1000, Gold 1100, Platinum 1200) whose min the player's shown rating reaches, once they are established
+// (batch 42, rules42.go: like the leaderboard). Banned and deleted players get none. The roles ("FFC Bronze", ...) are
 // created when missing, never mentionable and never hoisted, and found again by their stored id (tier_roles), never
 // deleted. Checked every tierSyncEvery and right after /settings. `rating_tier:off` (or /forget-me, or /mod transfer
 // for the old account) removes the role at the next check.
 
 const tierSyncEvery = 15 * time.Minute
 
-// TierFor: the tier index for a rating (-1 = none: not enough rated matches).
-func TierFor(tiers []Tier, p *PlayerRating) int {
-	if p == nil || p.Rated < LeaderboardMinN {
+// TierFor: the tier index for a rating (-1 = none: not established yet, rules42.go).
+func TierFor(tiers []Tier, p *PlayerRating, r RatingRules) int {
+	if !r.EstablishedPlayer(p) {
 		return -1
 	}
 	best := -1
@@ -125,7 +125,7 @@ func (b *Bot) syncTiers() {
 		for _, r := range rows {
 			want := -1
 			if r.On && !r.Gone && !banned[r.ID] && !IsTombstone(r.ID) {
-				want = TierFor(tiers, ratings[r.ID])
+				want = TierFor(tiers, ratings[r.ID], b.cfg().RatingRules())
 			}
 			mem, err := b.s.GuildMember(g.GuildID, r.ID)
 			if err != nil {

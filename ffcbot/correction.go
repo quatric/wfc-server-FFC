@@ -32,6 +32,11 @@ type RatingChange struct {
 // CorrectionEffect replays the ratings without and with `changed` (a modified copy of one session; it counts when
 // final) and returns the players whose shown rating moves, biggest change first (ties by id).
 func CorrectionEffect(finals []*Match, changed *Match, dayOf DayFunc) []RatingChange {
+	return CorrectionEffectRules(finals, changed, DefaultRatingRules(dayOf))
+}
+
+// CorrectionEffectRules is CorrectionEffect with the configured rating rules (batch 42).
+func CorrectionEffectRules(finals []*Match, changed *Match, rules RatingRules) []RatingChange {
 	var with []*Match
 	for _, m := range finals {
 		if m.ID != changed.ID {
@@ -41,8 +46,8 @@ func CorrectionEffect(finals []*Match, changed *Match, dayOf DayFunc) []RatingCh
 	if changed.Report.State == StateFinal {
 		with = append(with, changed)
 	}
-	before, _ := ReplayWith(ratedInputs(finals), dayOf)
-	after, _ := ReplayWith(ratedInputs(with), dayOf)
+	before, _ := ReplayRules(ratedInputs(finals), rules)
+	after, _ := ReplayRules(ratedInputs(with), rules)
 	shown := func(ps map[string]*PlayerRating, id string) int {
 		if p := ps[id]; p != nil {
 			return Shown(p.Rating)
@@ -179,7 +184,12 @@ func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.editReply(i, "Couldn't read the matches. Try again.")
 		return
 	}
-	text := CorrectionPreviewText(head, CorrectionEffect(finals, &cp, b.cfg().DayOf()), m.TID != 0)
+	rules, err := b.ratingRules(ctx)
+	if err != nil {
+		b.editReply(i, "Couldn't read the matches. Try again.")
+		return
+	}
+	text := CorrectionPreviewText(head, CorrectionEffectRules(finals, &cp, rules), m.TID != 0)
 	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim, b.now()))
 }
 
