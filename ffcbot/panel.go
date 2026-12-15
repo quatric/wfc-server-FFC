@@ -40,7 +40,7 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 			Title:       "New here? Get started",
 			Description: desc,
 			Footer:      &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
-		}},
+		}, PlayerFeaturesEmbed()},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link"},
 			discordgo.Button{Label: "My friend code", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:code"},

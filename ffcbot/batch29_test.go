@@ -137,7 +137,7 @@ func TestBatch29Panel(t *testing.T) {
 	}
 	raw, _ := json.Marshal(m)
 	for _, r := range string(raw) {
-		if emojiRune27(r) {
+		if isEmojiRune(r) { // the batch 36 policy: the plain check mark (U+2713) is allowed (owner 2026-12-15)
 			t.Fatalf("emoji %q in the panel", r)
 		}
 	}

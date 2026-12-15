@@ -298,7 +298,8 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	}
 	full := text + "\nUpdated " + ts(b.now(), "R") + "."
 	if msgID != "" {
-		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &full, Components: &comps, AllowedMentions: noMentions()})
+		embeds := []*discordgo.MessageEmbed{ModFeaturesEmbed()}
+		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &full, Components: &comps, Embeds: &embeds, AllowedMentions: noMentions()})
 		if err == nil {
 			b.dash.mu.Lock()
 			b.dash.hash[g.GuildID] = hash
@@ -311,7 +312,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 			return
 		}
 	}
-	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
+	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, Embeds: []*discordgo.MessageEmbed{ModFeaturesEmbed()}, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("mod dashboard post in %s: %v", g.GuildID, err)
 		return
