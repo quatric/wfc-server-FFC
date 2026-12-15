@@ -319,10 +319,7 @@ func (b *Bot) reloadConfig() {
 	cur := b.cfg()
 	nc, err := LoadConfig(b.cfgPath)
 	if err != nil {
-		log.Printf("config reload refused: %v", err)
-		ctx, cancel := b.ctx()
-		b.modLogAll(ctx, iconPrefix("ui_warn")+"Config reload refused (the running config stays): "+truncRunes(err.Error(), 300))
-		cancel()
+		log.Printf("config reload refused (the running config stays): %v", err) // batch 43: the journal only
 		return
 	}
 	merged := *cur
@@ -349,6 +346,5 @@ func (b *Bot) reloadConfig() {
 			}
 		}
 	}
-	log.Printf("config reloaded: %d server(s)", len(merged.Guilds))
-	b.modLogAll(ctx, fmt.Sprintf("Config reloaded: %d server(s).", len(merged.Guilds)))
+	log.Printf("config reloaded: %d server(s)", len(merged.Guilds)) // batch 43: the journal only
 }

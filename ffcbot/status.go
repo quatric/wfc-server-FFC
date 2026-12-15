@@ -62,58 +62,30 @@ func (a *ServerAPI) Status(ctx context.Context) (ServerStatus, error) {
 	return st, nil
 }
 
-// PresenceText: the bot's custom status.
+// PresenceText: the bot's custom status. Batch 43: "Game server: offline" when it doesn't answer (players only ever
+// see online or offline; the reason is in the journal).
 func PresenceText(st ServerStatus, err error) string {
 	if err != nil {
-		return "Game server: no answer"
+		return "Game server: offline"
 	}
 	return fmt.Sprintf("%d online · %d battling", st.Online, st.InBattle)
 }
 
-// fmtUptime: coarse on purpose (hours, then days), so the embed changes at most once an hour.
-func fmtUptime(s int64) string {
-	h := s / 3600
-	switch {
-	case h < 1:
-		return "under 1 h"
-	case h < 48:
-		return fmt.Sprintf("%d h", h)
-	}
-	return fmt.Sprintf("%d d %d h", h/24, h%24)
-}
-
-// StatusEmbed: the status channel's embed (without timestamp).
+// StatusEmbed: the status channel's embed (without timestamp). Batch 43 (owner: nothing about the server's insides in
+// Discord): players see whether the game server is online and how many play; the database state, uptime, version and
+// room count are the journal's and ops' (/api/ffc/bot/status), not shown here.
 func StatusEmbed(st ServerStatus, err error) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{Title: "FFC server status", Color: 0x2a7a3b,
 		Footer: &discordgo.MessageEmbedFooter{Text: "Checked every minute"}}
 	if err != nil {
 		e.Color = 0xb3261e
-		e.Description = iconPrefix("ui_cross") + "The game server isn't answering right now."
+		e.Description = iconPrefix("ui_cross") + "Game server: offline"
 		return e
 	}
-	health := iconText("ui_check", "OK")
-	if !st.DB {
-		health, e.Color = iconText("ui_warn", "database not answering"), 0xc77700
-	}
-	if !st.Partial {
-		health += " · up " + fmtUptime(st.UptimeS)
-	}
-	version := "unknown"
-	if len(st.Commit) >= 7 {
-		version = st.Commit[:7]
-	} else if st.Commit != "" {
-		version = st.Commit
-	}
-	rooms := "—"
-	if !st.Partial {
-		rooms = fmt.Sprint(st.Rooms)
-	}
+	e.Description = iconPrefix("ui_check") + "Game server: online"
 	e.Fields = []*discordgo.MessageEmbedField{
 		{Name: "Online", Value: fmt.Sprint(st.Online), Inline: true},
 		{Name: "In battle", Value: fmt.Sprint(st.InBattle), Inline: true},
-		{Name: "Rooms", Value: rooms, Inline: true},
-		{Name: "Server", Value: health, Inline: true},
-		{Name: "Version", Value: "`" + version + "`", Inline: true},
 	}
 	return e
 }

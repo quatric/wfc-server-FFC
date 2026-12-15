@@ -201,8 +201,9 @@ func (b *Bot) modLog(ctx context.Context, guildID, text string) {
 }
 
 // modLogAll posts in every approved server's mod log, without pings (batch 21: every mod decision, whichever
-// server it was made in, plus season rollovers, bans, the bot's start and health alerts; was the main server's for
-// mod actions).
+// server it was made in, plus season rollovers and bans; was the main server's for mod actions). Batch 43 (owner):
+// moderation only. The bot's own state (start, health, config reloads, missing permissions) goes to the journal
+// (log.Printf), never to Discord: ops reads the journal.
 func (b *Bot) modLogAll(ctx context.Context, text string) {
 	for _, g := range b.guildList() {
 		b.modLog(ctx, g.GuildID, text)
@@ -217,10 +218,11 @@ type healthState struct {
 	alerted      bool
 }
 
-// HealthAlertAfter: how long polling must fail before the mod logs are told.
+// HealthAlertAfter: how long polling must fail before the journal gets the alert line.
 const HealthAlertAfter = 5 * time.Minute
 
-// healthFail records a failed poll; after HealthAlertAfter of failures, one alert in every mod log.
+// healthFail records a failed poll; after HealthAlertAfter of failures, one alert line in the journal (batch 43: no
+// longer in the mod logs).
 func (b *Bot) healthFail(ctx context.Context, what string, err error) {
 	h := &b.health
 	h.mu.Lock()
@@ -235,11 +237,11 @@ func (b *Bot) healthFail(ctx context.Context, what string, err error) {
 	since := h.failingSince
 	h.mu.Unlock()
 	if alert {
-		b.modLogAll(ctx, iconPrefix("ui_warn")+fmt.Sprintf("Note: the %s has been failing since %s: battle reports are delayed. (%s)", what, ts(since, "t"), truncRunes(err.Error(), 200)))
+		log.Printf("health: the %s has been failing since %s: battle reports are delayed (%v)", what, since.Format(time.RFC3339), err)
 	}
 }
 
-// healthOK records a successful poll; after an alert, one recovery message.
+// healthOK records a successful poll; after an alert, one recovery line in the journal.
 func (b *Bot) healthOK(ctx context.Context) {
 	h := &b.health
 	h.mu.Lock()
@@ -248,7 +250,7 @@ func (b *Bot) healthOK(ctx context.Context) {
 	h.failingSince, h.alerted, h.what = time.Time{}, false, ""
 	h.mu.Unlock()
 	if recovered {
-		b.modLogAll(ctx, iconPrefix("ui_check")+"The "+what+" is answering again; battle reports are back to normal.")
+		log.Printf("health: the %s is answering again; battle reports are back to normal", what)
 	}
 }
 
@@ -273,8 +275,8 @@ func Version() string {
 	return "dev"
 }
 
-// startupMessage: "bot started <version>, API ok, DB ok" in every mod log (batch 21; was the main server's), with
-// how many servers still lack a mod queue or mod log channel.
+// startupMessage: "bot started <version>, API ok, DB ok", with how many servers still lack a mod queue or mod log
+// channel. Batch 43: the journal only (it was in every mod log).
 func (b *Bot) startupMessage() {
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -282,7 +284,9 @@ func (b *Bot) startupMessage() {
 	if _, err := b.api.Banned(ctx); err != nil {
 		api = "NOT answering"
 	}
-	if _, err := b.store.Meta(ctx, "battle_cursor"); err != nil {
+	if b.store == nil { // tests
+		db = "not set"
+	} else if _, err := b.store.Meta(ctx, "battle_cursor"); err != nil {
 		db = "NOT answering"
 	}
 	line := fmt.Sprintf("FFC BOT started %s · game API %s · database %s · %d server(s)", Version(), api, db, len(b.guildList()))
@@ -301,8 +305,7 @@ func (b *Bot) startupMessage() {
 	if noLog > 0 {
 		line += fmt.Sprintf(" · %d without a mod log channel", noLog)
 	}
-	log.Print(line) // the journal gets the startup line too (modLog also logs it for servers without a log channel)
-	b.modLogAll(ctx, line)
+	log.Print(line)
 }
 
 // ---------------------------------------------------------------- /help and the rules post

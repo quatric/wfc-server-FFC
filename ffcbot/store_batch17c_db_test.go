@@ -423,9 +423,8 @@ func TestTournamentThreadFallbacksPostgres(t *testing.T) {
 	tr := b17Start(t, b, rd, s, FormatSwiss)
 	calls := rd.take()
 	out := sent17(calls)
-	// The mod log (the offshoot's "offlog") gets the thread reason and the role reason, once each.
-	if countCalls(calls, "POST", "/channels/offlog/messages") != 3 || // and "started" strings.Count(out, "couldn't create a thread") != 1 ||
-		strings.Count(out, `couldn't create the \"In tournament\" role`) != 1 {
+	// Batch 43: the thread and role reasons are the bot's own permissions: journal only; the mod log gets "started".
+	if countCalls(calls, "POST", "/channels/offlog/messages") != 1 || strings.Contains(out, "couldn't create") || strings.Contains(out, "Give the bot") {
 		t.Fatal(out)
 	}
 	if countCalls(calls, "POST", "/channels/tch/messages") != 2 || countCalls(calls, "POST", "/threads") != 2 { // both pairings in the channel; threads tried once
@@ -442,7 +441,7 @@ func TestTournamentThreadFallbacksPostgres(t *testing.T) {
 	tr2 := b17Start(t, b2, rd2, s2, FormatSwiss)
 	calls = rd2.take()
 	out = sent17(calls)
-	if !strings.Contains(out, `"type":11`) || strings.Count(out, "couldn't create private threads") != 1 {
+	if !strings.Contains(out, `"type":11`) || strings.Contains(out, "couldn't create private threads") { // batch 43: journal only
 		t.Fatal(out)
 	}
 	if ths, _ := s2.TournamentThreads(context.Background(), tr2.ID); len(ths) != 2 || ths[0].Private {
@@ -510,12 +509,12 @@ func TestTournamentEventPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
 	rd.take()
-	// No permission: no event, one mod-log line.
+	// No permission: no event; the reply says so (batch 43: no mod-log line, the journal has it).
 	rd.fail["POST /api/v9/guilds/off/scheduled-events"] = true
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Late Cup"), strOpt("format", FormatSwiss),
 		intOpt("best_of", 1), strOpt("starts_at", "in 3 hours"))))
 	out = sent17(rd.take())
-	if strings.Count(out, "no Discord event was made (Missing Permissions (50013))") != 1 || !strings.Contains(out, "may not make events here") {
+	if strings.Contains(out, "no Discord event was made") || !strings.Contains(out, "may not make events here") {
 		t.Fatal(out)
 	}
 	late, _ := s.ActiveTournament(ctx, testOff)

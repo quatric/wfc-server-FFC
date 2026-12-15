@@ -65,8 +65,8 @@ func TestUIIconsInText(t *testing.T) {
 	if b := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); b.Emoji != nil || b.Label != "✓ Agree: Nate 3–2 Tyra (1 draw)" {
 		t.Fatal(b)
 	}
-	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Fields[3].Value != "✓ OK" {
-		t.Fatal(e.Fields)
+	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Description != "✓ Game server: online" {
+		t.Fatal(e.Description)
 	}
 	setUIIcons(t, map[string]string{"ui_vs": "<:ffc_ui_vs:12>", "ui_warn": "<:ffc_ui_warn:13>"})
 	s := BattleText(m)
@@ -85,8 +85,8 @@ func TestUIIconsInText(t *testing.T) {
 	if s := FinalLine(m, Score{A: 2, B: 2}); !strings.HasPrefix(s, "<@111> drew 2–2 vs <@222>") {
 		t.Fatal(s)
 	}
-	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Fields[3].Value != "✓ OK" {
-		t.Fatal(e.Fields)
+	if e := StatusEmbed(ServerStatus{DB: true, Partial: true}, nil); e.Description != "✓ Game server: online" {
+		t.Fatal(e.Description)
 	}
 	if l := BadgesLine(map[string]bool{BadgeChampion: true, BadgeFirstMatch: true}); l != "Badges: First match · Tournament champion" {
 		t.Fatal(l) // ui_trophy has no art

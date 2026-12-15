@@ -424,26 +424,26 @@ func TestStatusTexts(t *testing.T) {
 	if p := PresenceText(st, nil); p != "5 online · 2 battling" {
 		t.Fatal(p)
 	}
-	if p := PresenceText(st, errors.New("x")); !strings.Contains(p, "no answer") {
-		t.Fatal(p)
-	}
+	// Batch 43: players see online/offline and the counts; nothing about the database, uptime, version or rooms.
 	raw, _ := json.Marshal(StatusEmbed(st, nil))
-	for _, want := range []string{`"Online","value":"5"`, `"In battle","value":"2"`, `"Rooms","value":"3"`, "9a1fda6", "OK · up 3 d 4 h"} {
+	for _, want := range []string{`"Online","value":"5"`, `"In battle","value":"2"`, "Game server: online"} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %s: %s", want, raw)
 		}
 	}
-	if fmtUptime(59*60) != "under 1 h" || fmtUptime(5*3600+10) != "5 h" || fmtUptime(47*3600) != "47 h" {
-		t.Fatal("uptime")
-	}
 	st.DB, st.Partial = false, true
 	raw, _ = json.Marshal(StatusEmbed(st, nil))
-	if !strings.Contains(string(raw), "database not answering") || strings.Contains(string(raw), "up ") || !strings.Contains(string(raw), `"Rooms","value":"—"`) {
-		t.Fatal(string(raw))
+	for _, bad := range []string{"database", "answering", "9a1fda6", "Rooms", "up ", "Version"} {
+		if strings.Contains(string(raw), bad) {
+			t.Fatalf("internal detail %q shown: %s", bad, raw)
+		}
 	}
 	raw, _ = json.Marshal(StatusEmbed(st, errors.New("down")))
-	if !strings.Contains(string(raw), "isn't answering") {
+	if !strings.Contains(string(raw), "Game server: offline") || strings.Contains(string(raw), "down") {
 		t.Fatal(string(raw))
+	}
+	if p := PresenceText(st, errors.New("x")); p != "Game server: offline" {
+		t.Fatal(p)
 	}
 }
 

@@ -31,15 +31,17 @@ import (
 // threadArchiveMinutes: a set thread auto-archives after a week without messages (Discord's longest).
 const threadArchiveMinutes = 10080
 
-// noteOnce: mod-log notes already made this run (key "<tournament>:<what>"), so a missing permission is logged once
+// noteOnce: notes already made this run (key "<tournament>:<what>"), so a missing permission is logged once
 // per tournament, not once per set.
 var noteOnce sync.Map
 
-func (b *Bot) modLogOnce(ctx context.Context, guildID, key, text string) {
+// modLogOnce: a note about the bot's own permissions (no thread, no role, no event). Batch 43 (owner: server and bot
+// matters are the owner's): the journal only, once per key; it was a mod-log post.
+func (b *Bot) modLogOnce(_ context.Context, guildID, key, text string) {
 	if _, dup := noteOnce.LoadOrStore(key, true); dup {
 		return
 	}
-	b.modLog(ctx, guildID, text)
+	log.Printf("bot permissions in %s: %s", guildID, text)
 }
 
 // threadRetry: after a refused thread, the bot posts in the channel without trying again for this long (a mod who
