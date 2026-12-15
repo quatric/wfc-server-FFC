@@ -30,10 +30,15 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 		mutex.Unlock()
 	} else {
 		mutex.Unlock()
-		user, ok = db.GetProfile(uint32(profileId))
-		if !ok {
-			// The profile info was requested on is invalid.
-			g.replyError(ErrGetProfileBadProfile)
+		user, ok = getProfileFromDB(uint32(profileId))
+		if !ok || len(user.GsbrCode) < 4 {
+			// Batch 37 (decomp of the game's GP error handling): any GP error but 0x0603, 0x0901 and 0x0B01 makes the
+			// DS drop its connection (91010), and ErrGetProfileBadProfile (0x0A01) did that for a friend code in the
+			// roster that has no profile here. 0x0901 carrying the request's \id\ makes the game cancel the lookup
+			// quietly; without the id it is never cancelled, and an empty \pi\ would read as a blank-named success.
+			logging.Info(g.ModuleName, "No profile", aurora.Cyan(profileId), "- lookup cancelled (0x0901)")
+			g.replyError(GPError{ErrorCode: ErrMessageNotFriends.ErrorCode, ErrorString: "The profile info was requested on is invalid.",
+				Fatal: false, ID: command.OtherValues["id"]})
 			return
 		}
 	}
@@ -80,6 +85,9 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 		})
 	}
 }
+
+// getProfileFromDB is db.GetProfile (a test replaces it).
+var getProfileFromDB = func(pid uint32) (database.User, bool) { return db.GetProfile(pid) }
 
 func (g *GameSpySession) updateProfile(command common.GameSpyCommand) {
 	if openHost, ok := command.OtherValues["wl:oh"]; ok {

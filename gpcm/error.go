@@ -36,6 +36,9 @@ type GPError struct {
 	Fatal       bool
 	WWFCMessage WWFCErrorMessage
 	Reason      string
+	// ID (batch 37): the request's \id\ value, sent back so the client can match the error to its pending request
+	// (the DS cancels a \getprofile\ quietly only when an 0x0901 error carries its id). Empty = no \id\ key.
+	ID string
 }
 
 func MakeGPError(errorCode int, errorString string, fatal bool) GPError {
@@ -401,6 +404,9 @@ func (err GPError) GetMessage() string {
 	if err.Fatal {
 		command.OtherValues["fatal"] = ""
 	}
+	if err.ID != "" {
+		command.OtherValues["id"] = err.ID
+	}
 
 	return common.CreateGameSpyMessage(command)
 }
@@ -417,6 +423,9 @@ func (err GPError) GetMessageTranslate(gameName string, region byte, lang byte, 
 
 	if err.Fatal {
 		command.OtherValues["fatal"] = ""
+	}
+	if err.ID != "" {
+		command.OtherValues["id"] = err.ID
 	}
 
 	if !err.Fatal || err.WWFCMessage.ErrorCode == 0 {
