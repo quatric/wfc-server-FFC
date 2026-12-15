@@ -43,7 +43,7 @@ func handleAuthAccountEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logging.Error(moduleName, "Unknown action:", aurora.Cyan(action))
+	logging.Error(moduleName, "Unknown action:", aurora.Cyan(logging.SafeValue(action)))
 	replyHTTPError(w, 400, "400 Bad Request")
 }
 

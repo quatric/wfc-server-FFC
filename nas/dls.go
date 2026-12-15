@@ -149,7 +149,7 @@ func handleDownloadEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logging.Error(moduleName, "Unknown action:", aurora.Cyan(action))
+	logging.Error(moduleName, "Unknown action:", aurora.Cyan(logging.SafeValue(action)))
 	replyHTTPError(w, 400, "400 Bad Request")
 }
 
@@ -183,7 +183,7 @@ func dlsList(ctx context.Context, moduleName string, fields map[string][]byte) [
 	offset, _ := strconv.Atoi(string(fields["offset"]))
 	num, err := strconv.Atoi(string(fields["num"]))
 	if offset < 0 || (err == nil && num < 0) {
-		logging.Error(moduleName, "Negative list offset/num:", aurora.Cyan(string(fields["offset"])), aurora.Cyan(string(fields["num"])))
+		logging.Error(moduleName, "Negative list offset/num:", aurora.Cyan(logging.SafeValue(string(fields["offset"]))), aurora.Cyan(logging.SafeValue(string(fields["num"]))))
 		return nil
 	}
 	if err != nil || num == 0 {
@@ -220,7 +220,7 @@ func dlsContents(ctx context.Context, moduleName string, fields map[string][]byt
 			return data
 		}
 	}
-	logging.Error(moduleName, "Unknown Bonus Data file:", aurora.Cyan(want))
+	logging.Error(moduleName, "Unknown Bonus Data file:", aurora.Cyan(logging.SafeValue(want)))
 	return nil
 }
 

@@ -182,7 +182,7 @@ func dlsResult(ctx context.Context, moduleName string, fields map[string][]byte)
 	}
 	userID, ok := dlsUser(fields) // NET-10: userid + its SVCLOC token
 	if !ok {
-		logging.Error(moduleName, "result: userid", aurora.Cyan(string(fields["userid"])), "without a valid token")
+		logging.Error(moduleName, "result: userid", aurora.Cyan(logging.SafeValue(string(fields["userid"]))), "without a valid token")
 		return []byte("err token")
 	}
 	if resultDB == nil {
