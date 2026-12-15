@@ -17,6 +17,30 @@ import (
 // whenLayout: the canonical value of a picked preset (Eastern, the bot's zone).
 const whenLayout = "2006-01-02 15:04"
 
+// whenLayoutZone: the canonical value for a time in the repeated hour of the fall-back night, whose plain form would
+// read back as the first (EDT) occurrence.
+const whenLayoutZone = "2006-01-02 15:04 MST"
+
+// whenValue: the canonical value of t (whenLayout, plus the zone abbreviation only when the plain form is ambiguous).
+func whenValue(t time.Time, loc *time.Location) string {
+	l := t.In(loc)
+	plain := l.Format(whenLayout)
+	if back, err := time.ParseInLocation(whenLayout, plain, loc); err == nil && back.Equal(l.Truncate(time.Minute)) {
+		return plain
+	}
+	return l.Format(whenLayoutZone)
+}
+
+// wallForward: t was built from the wall clock want ("2006-01-02 15:04") in loc. When that wall time does not exist
+// (the spring-forward gap, 02:00-02:59), Go's time.Date moves it BACK an hour (02:30 -> 01:30 EST); move it forward
+// instead (02:30 -> 03:30 EDT), so a time typed in the gap is never earlier than the clock time asked for.
+func wallForward(t time.Time, want string, loc *time.Location) time.Time {
+	if t.In(loc).Format(whenLayout) != want {
+		return t.Add(time.Hour)
+	}
+	return t
+}
+
 var (
 	reIn      = regexp.MustCompile(`^in (\d{1,3}) ?(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$`)
 	reClock   = regexp.MustCompile(`^(\d{1,2})(?::(\d{2}))? ?(am|pm|a\.m\.|p\.m\.)?$`)
@@ -75,8 +99,16 @@ func ParseWhen(raw string, now time.Time, loc *time.Location) (time.Time, bool) 
 	if s == "" {
 		return time.Time{}, false
 	}
+	// DST audit 2026-12-15: a canonical value in the repeated fall-back hour carries its zone abbreviation
+	// ("2027-11-07 01:40 EST", see whenValue); read it before the suffix is stripped.
+	// Only the exact canonical form is read this way: "20:00 EST" typed in summer keeps meaning 8 PM Eastern below.
+	if z := strings.Join(strings.Fields(raw), " "); len(z) > len(whenLayout) {
+		if t, err := time.ParseInLocation(whenLayoutZone, z, loc); err == nil && whenValue(t, loc) == z {
+			return t, true
+		}
+	}
 	if t, err := time.ParseInLocation(whenLayout, s, loc); err == nil {
-		return t, true
+		return wallForward(t, s, loc), true
 	}
 	now = now.In(loc)
 	if m := reIn.FindStringSubmatch(s); m != nil {
@@ -86,12 +118,15 @@ func ParseWhen(raw string, now time.Time, loc *time.Location) (time.Time, bool) 
 		case 'h':
 			unit = time.Hour
 		case 'd':
-			unit = 24 * time.Hour
+			// DST audit 2026-12-15: "in 1 day" is the same clock time tomorrow, also across a DST change (it was
+			// now + 24 h: 9 PM on the spring-forward day for "in 1 day" at 8 PM the evening before).
+			return now.AddDate(0, 0, n).Truncate(time.Minute), true
 		}
 		return now.Add(time.Duration(n) * unit).Truncate(time.Minute), true
 	}
 	day := func(offset int, h, mi int) time.Time {
-		return time.Date(now.Year(), now.Month(), now.Day()+offset, h, mi, 0, 0, loc)
+		t := time.Date(now.Year(), now.Month(), now.Day()+offset, h, mi, 0, 0, loc)
+		return wallForward(t, time.Date(now.Year(), now.Month(), now.Day()+offset, h, mi, 0, 0, time.UTC).Format(whenLayout), loc)
 	}
 	first, rest, _ := strings.Cut(s, " ")
 	clock := func(def int) (int, int, bool) {
@@ -199,19 +234,19 @@ func WhenChoices(typed string, now time.Time, loc *time.Location) [][2]string {
 	var out [][2]string
 	typed = strings.TrimSpace(typed)
 	if t, ok := ParseWhen(typed, now, loc); ok && t.After(now) {
-		out = append(out, [2]string{truncRunes(fmt.Sprintf("%s → %s", typed, whenShort(t, loc)), 100), t.In(loc).Format(whenLayout)})
+		out = append(out, [2]string{truncRunes(fmt.Sprintf("%s → %s", typed, whenShort(t, loc)), 100), whenValue(t, loc)})
 	}
 	ps := WhenPresets(now, loc)
 	low := strings.ToLower(typed)
 	var match [][2]string
 	for _, p := range ps {
 		if low == "" || strings.Contains(strings.ToLower(p.Label), low) {
-			match = append(match, [2]string{p.Label + " · " + whenShort(p.At, loc), p.At.Format(whenLayout)})
+			match = append(match, [2]string{p.Label + " · " + whenShort(p.At, loc), whenValue(p.At, loc)})
 		}
 	}
 	if len(match) == 0 {
 		for _, p := range ps {
-			match = append(match, [2]string{p.Label + " · " + whenShort(p.At, loc), p.At.Format(whenLayout)})
+			match = append(match, [2]string{p.Label + " · " + whenShort(p.At, loc), whenValue(p.At, loc)})
 		}
 	}
 	return append(out, match...)

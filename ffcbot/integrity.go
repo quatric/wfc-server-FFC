@@ -336,7 +336,7 @@ func (b *Bot) integrityWeekly() {
 		return
 	}
 	to := b.now()
-	from := to.Add(-7 * 24 * time.Hour)
+	from := WeekBefore(to, sched.loc) // DST audit: same clock time a week ago (was to-168 h)
 	ms, err := b.store.MatchesStartedSince(ctx, from)
 	if err != nil {
 		log.Printf("integrity summary: %v", err)

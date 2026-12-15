@@ -18,8 +18,18 @@ import (
 // deleted players are left out (boardShown, like the leaderboard); a server whose weekly post shows only its own
 // members gets only its members' highlights.
 
-// HighlightsWindow: what "this week" covers.
+// HighlightsWindow: what "this week" covers (outside the DST weeks; WeekBefore is used for the post).
 const HighlightsWindow = 7 * 24 * time.Hour
+
+// WeekBefore: the same local clock time 7 days before now in loc (DST audit 2026-12-15). now-168 h is an hour off in
+// the week of a DST change: the weekly post's window then overlapped the previous one by an hour (spring) or left an
+// hour out (fall). nil loc = 168 h.
+func WeekBefore(now time.Time, loc *time.Location) time.Time {
+	if loc == nil {
+		return now.Add(-7 * 24 * time.Hour)
+	}
+	return now.In(loc).AddDate(0, 0, -7)
+}
 
 // highlightsMaxNames: names listed per line before "and N more".
 const highlightsMaxNames = 15
@@ -168,7 +178,7 @@ func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) []*discordgo.M
 		return nil
 	}
 	now := b.now()
-	from := now.Add(-HighlightsWindow)
+	from := WeekBefore(now, b.cfg().integritySchedule().loc) // DST audit: same clock time a week ago (was now-168 h)
 	if err := b.updateAchievements(ctx); err != nil {
 		log.Printf("weekly highlights: achievements: %v", err)
 	}
