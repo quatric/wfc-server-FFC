@@ -1185,7 +1185,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			if winner != "" {
 				SetResult(set, aw, bw, "play")
 			} else {
-				Reopen(set)
+				Reopen(set, b.now(), t.RoundHours)
 				set.AWins, set.BWins = aw, bw
 				notes = append(notes, iconPrefix("ui_restore")+fmt.Sprintf("**%s** match %d: a mod cancelled a match. The set is open again at %d–%d (first to %d).",
 					escapeName(t.Name), set.Key+1, aw, bw, Need(t.BestOf)))

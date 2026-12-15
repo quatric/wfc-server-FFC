@@ -226,7 +226,7 @@ func TestRollbackDoubleElim(t *testing.T) {
 	if ok, _ := CanRollback(ms, r1[0].Key, false, nil); ok {
 		t.Fatal("decided dependent")
 	}
-	Reopen(r1[0])
+	Reopen(r1[0], t0, 0)
 	if r1[0].State != TMPlayable || r1[0].Winner != "" || r1[0].AWins != 0 {
 		t.Fatal(r1[0])
 	}

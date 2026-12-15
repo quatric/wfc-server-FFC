@@ -241,7 +241,7 @@ func TestDoubleElimCorrectionAfterLaterSets(t *testing.T) {
 	}
 	// Corrected newest first: w2 then w1; the bracket follows the new w1 winner.
 	Rollback(ms, w2.Key)
-	Reopen(w2)
+	Reopen(w2, t0, 0)
 	if ok, _ := CanRollback(ms, w1.Key, false, nil); !ok {
 		t.Fatal("w2 is open again")
 	}

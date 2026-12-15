@@ -690,9 +690,17 @@ func Rollback(ms []*TMatch, key int) []PostRef {
 	return refs
 }
 
-// Reopen makes a decided set playable again (its result was voided).
-func Reopen(m *TMatch) {
+// Reopen makes a decided set playable again (its result was voided). Batch 36 (red team): as a set that just became
+// playable: playable from now, a fresh deadline (roundHours, 0 = none), no Ready yet, no reminders or flags shown,
+// so the next tick doesn't forfeit it on the old deadline or the old Ready presses.
+func Reopen(m *TMatch, now time.Time, roundHours int) {
 	m.State, m.Winner, m.Loser, m.DecidedBy, m.Forfeit = TMPlayable, "", "", "", false
 	m.AWins, m.BWins = 0, 0
 	m.TieFlagged = false
+	m.PlayableAt, m.Deadline = now, time.Time{}
+	if roundHours > 0 {
+		m.Deadline = now.Add(time.Duration(roundHours) * time.Hour)
+	}
+	m.ReadyA, m.ReadyB = false, false
+	m.Flagged, m.NoShowFlagged, m.RemindHalf, m.RemindHour = false, false, false, false
 }
