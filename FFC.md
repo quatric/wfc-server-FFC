@@ -523,3 +523,10 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `<sourceURL>request</sourceURL>` (absent = `https://github.com/totomam/wfc-server-FFC`; or set it to that URL),
   then restart. The footer then links `https://github.com/totomam/wfc-server-FFC/tree/<running commit>` (the commit
   comes from the binary's build info; update.sh builds from the git checkout, so it is set).
+- GP error replies (decomp: only 0x0603, 0x0901, 0x0B01 are non-fatal; any other error drops the DS: 61010 login,
+  81010 matchmaking, 91010 otherwise): `\getprofile\` of an unknown profile -> 0x0901 with the request's `\id\` (was
+  0x0A01); unrelayable match messages (no QR2 address yet, QR2 session gone, stale reservation, no search id) ->
+  dropped, no reply (were 0x0900); `\authadd\` from a non-friend -> ignored (was 0x0701). Unchanged on purpose:
+  `\bm\` to an offline friend (no GP error; RESV_DENY in the friend's name), `\addbuddy\` of an unknown/offline
+  profile (no reply), 0x0901 for a `\bm\` to a non-buddy (non-fatal), malformed messages and parse errors (only a
+  modified client), and every login failure, ban, kick, rate limit and "disconnected by another login".
