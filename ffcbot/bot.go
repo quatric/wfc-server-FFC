@@ -63,6 +63,7 @@ type Bot struct {
 	vivoEmoji atomic.Pointer[VivoIcons] // batch 25: the icon emojis of /vivo (vivo_emoji.go); nil = plain labels
 
 	acProf acProfileCache // batch 31: autocomplete's last answer per player (pickers.go)
+	usage  usageState     // batch 38: command and button counts, no user ids (batch38_usage.go)
 }
 
 type nameEntry struct {
@@ -309,6 +310,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			log.Printf("panic in interaction: %v", r)
 		}
 	}()
+	b.countInteraction(i) // batch 38: counts only (batch38_usage.go)
 	unwrapInteraction(i)  // batch 29: /mod <group> ... reads as the old command (zmod_groups.go)
 	if b.route17b(i, g) { // batch 17b: hooks17b.go
 		return
@@ -1536,6 +1538,7 @@ func (b *Bot) tick() {
 	b.weekly()
 	b.integrityWeekly() // batch 14: integrity.go
 	b.tick17b()         // batch 17b: hooks17b.go
+	b.usageTick()       // batch 38: batch38_usage.go
 	b.seasonRollover()
 	sctx, scancel := b.ctx()
 	b.seasonEndPosts(sctx) // batch 16: retries of failed season-end posts

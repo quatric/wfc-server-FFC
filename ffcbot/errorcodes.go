@@ -244,7 +244,8 @@ var errorCommand = &discordgo.ApplicationCommand{Name: "error", Description: "Fi
 
 // cmdError answers publicly (help text, no pings).
 func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	b.replyPublic(i, ErrorTextFor(b.cfg(), b.errorTable(), optString(opts, "code"))) // batch 17b: mods' table; batch 27: owner contact
+	b.countUsage(UsageErrorCode, ErrorCodeUsageName(b.errorTable(), optString(opts, "code"))) // batch 38: code and count only
+	b.replyPublic(i, ErrorTextFor(b.cfg(), b.errorTable(), optString(opts, "code")))          // batch 17b: mods' table; batch 27: owner contact
 }
 
 // replyPublic: a public interaction answer with no pings.

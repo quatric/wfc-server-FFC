@@ -98,4 +98,5 @@ func main() {
 		break
 	}
 	log.Printf("stopping")
+	b.usageTick() // batch 38: the last minute's counts
 }
