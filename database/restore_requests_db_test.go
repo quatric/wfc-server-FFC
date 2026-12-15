@@ -647,8 +647,9 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 					t.Fatalf("restore_conflict without the id of its request row: %+v", r)
 				}
 				sawConflict = true
-			case r.Reason == "friend_code_in_use":
-				// One call committed before the other's in-use check ran: no race this time; try again.
+			case r.Reason == "friend_code_in_use", r.Reason == ReasonRecentlyActive:
+				// One call committed before the other's in-use check ran: no race this time; try again. Batch 37: or
+				// after it, but before its recently-active check, which then sees the winner's restore row (review).
 			default:
 				t.Fatalf("attempt %d: unexpected result: %+v", attempt, r)
 			}

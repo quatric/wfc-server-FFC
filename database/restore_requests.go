@@ -314,6 +314,9 @@ const (
 	ReasonAlreadyRestoredSave = "already_restored_save"
 	// ReasonDeviceLimit: a valid attempt over the per-console speed limit, kept as a pending mod review.
 	ReasonDeviceLimit = "device_limit"
+	// ReasonRecentlyActive (batch 37, red team "restore squatting"): the friend code's own profile was active on this
+	// server within RecentlyActiveWindow, so whoever knows the code could be claiming someone else's: a mod reviews.
+	ReasonRecentlyActive = "old_profile_recently_active"
 )
 
 // SelfServiceRestore performs one self-service restore attempt atomically: see the package comment above.
@@ -423,6 +426,13 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	// Batch 24: the per-console speed limit, checked only now that the attempt is otherwise valid (a typo or an
 	// in-use code still gets its own answer). Over it, the attempt becomes a pending mod review of this one
 	// candidate - the batch 12 flow: same name + friend code = same R-code on a retry, a mod resolves it.
+	// Batch 37: the old profile was in use here recently (someone else's code?): a mod reviews it (same flow).
+	if active, err := oldProfileRecentlyActive(ctx, tx, pid, candidate.UserId); err != nil {
+		return SelfServiceRestoreResult{}, err
+	} else if active {
+		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, ReasonRecentlyActive, "recently_active_review_limit")
+	}
+
 	over, err := c.deviceOverLimit(ctx, tx, candidate.UserId)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
@@ -701,4 +711,31 @@ func (c *Connection) CountRestoreRejectionReasons(since time.Time) (map[string]i
 		out[reason] = count
 	}
 	return out, rows.Err()
+}
+
+// RecentlyActiveWindow: how far back oldProfileRecentlyActive looks (batch 37).
+const RecentlyActiveWindow = 30 * 24 * time.Hour
+
+// Signs that profile $1 was active on this server in the last $2 seconds (LOCALTIMESTAMP, like the columns' defaults):
+//   - a GP login or logout as that profile (events logged_in / logged_out): it was a real profile here and has since
+//     been moved away (a restore that was undone, an admin move);
+//   - a login from ANOTHER console whose save asked for that id (ffc_profile_id_mismatch, requested_profile_id): its
+//     owner is trying to come back; the candidate's own console ($3) asking for it is the normal error-60000 case;
+//   - a restore of that id to another console (ffc_restore_requests.old_profile_id) since then, undone or not
+//     (the same console restoring it again after an undo is its own case).
+// The leftover-data check (checkRestore) already refuses an id with any stats, battle, playtime or Plaza rows.
+const queryOldProfileRecentlyActive = `SELECT
+	EXISTS(SELECT 1 FROM events WHERE event_time > LOCALTIMESTAMP - make_interval(secs => $2) AND (
+		(event_type IN ('logged_in', 'logged_out') AND event_data->>'profile_id' = $1::bigint::text) OR
+		(event_type = 'ffc_profile_id_mismatch' AND event_data->>'requested_profile_id' = $1::bigint::text
+			AND COALESCE(event_data->>'user_id', '') <> $3::bigint::text))) OR
+	EXISTS(SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = $1 AND new_user_id <> $3
+		AND created_at > LOCALTIMESTAMP - make_interval(secs => $2))`
+
+// oldProfileRecentlyActive reports whether the friend code's profile pid was active within RecentlyActiveWindow
+// (queryOldProfileRecentlyActive); userID is the console asking for the restore.
+func oldProfileRecentlyActive(ctx context.Context, tx pgx.Tx, pid uint32, userID uint64) (bool, error) {
+	var active bool
+	err := tx.QueryRow(ctx, queryOldProfileRecentlyActive, int64(pid), RecentlyActiveWindow.Seconds(), int64(userID)).Scan(&active)
+	return active, err
 }

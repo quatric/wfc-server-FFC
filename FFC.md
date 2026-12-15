@@ -474,3 +474,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `qr2_ip_check` {would_refuse, refused} in `/api/ffc/admin/dashboard` (since start). `qr2StrictIP` (exact IP) still
   wins when on. Before installing: `journalctl -u wwfc --since -14d | grep -c "QR2 challenge OK"` must be > 0 and
   `... | grep -c "QR2 challenge MISMATCH"` 0 for real players; otherwise set `<qr2ChallengeCheck>log</qr2ChallengeCheck>`.
+- Restore squatting (red team S-P2): a valid self-service restore whose friend code's profile was active here in the
+  last 30 days (a `logged_in`/`logged_out` event as that profile, another console's save asking for it in
+  `ffc_profile_id_mismatch`, or a restore of it to another console) becomes a pending mod review, reason
+  `old_profile_recently_active` (the batch 12 flow: `needs_admin` + R-code; mods use `/restore`). The candidate's own
+  console asking for the id (the normal error-60000 case) does not count. Needs `<eventReporting><logToDatabase>`.

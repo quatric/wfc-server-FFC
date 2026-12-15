@@ -425,3 +425,71 @@ func TestRestoreRequestsGsbrcdBackfillPostgres(t *testing.T) {
 		t.Fatalf("the legacy row's own save: %+v %v", r, err)
 	}
 }
+
+// Batch 37 (red team "restore squatting"): a valid self-service restore of a friend code whose profile was active
+// here in the last 30 days (a login as it, another console's save asking for it, or a restore to it) is not done
+// automatically: it becomes a pending mod review (reason old_profile_recently_active). The candidate's own console
+// asking for the id (the normal error-60000 case) and old activity do not count.
+func TestSelfServiceRestoreRecentlyActivePostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+	const (
+		console, other = 7703701, 7703702
+		old1, old2     = 123463701, 123463702
+		old3, old4     = 123463703, 123463704
+	)
+	f.users = append(f.users, console, other)
+	f.clean()
+	defer f.clean()
+	events := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.pool.Exec(db.ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleanEvents := func() {
+		db.pool.Exec(db.ctx, `DELETE FROM events WHERE event_data->>'profile_id' IN ('123463701','123463702','123463703','123463704')
+			OR event_data->>'requested_profile_id' IN ('123463701','123463702','123463703','123463704')`) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE old_profile_id IN (123463701,123463702,123463703,123463704)`) //nolint:errcheck
+	}
+	cleanEvents()
+	defer cleanEvents()
+	since := time.Now().Add(-time.Hour)
+
+	// old1: logged in here 3 days ago (its profile has since moved away) -> review.
+	events(`INSERT INTO events (event_type, event_data, event_time) VALUES ('logged_in', jsonb_build_object('profile_id', $1::bigint), LOCALTIMESTAMP - interval '3 days')`, old1)
+	f.user(900003701, console, "VDEE3701", "Squat1")
+	r, err := db.SelfServiceRestore("Squat1", since, common.CalcFriendCodeString(old1, "VDEE"), "")
+	if err != nil || r.Success || !r.PendingReview || r.Reason != ReasonRecentlyActive {
+		t.Fatalf("recently logged-in code: %+v %v", r, err)
+	}
+	if got := f.pidOf(console, "VDEE3701"); got != 900003701 {
+		t.Fatal("moved before review", got)
+	}
+
+	// old2: ANOTHER console's save asked for it yesterday (its owner hitting 60000) -> review.
+	events(`INSERT INTO events (event_type, event_data, event_time) VALUES ('ffc_profile_id_mismatch',
+		jsonb_build_object('requested_profile_id', $1::bigint, 'user_id', $2::bigint, 'reason', 'in_use'), LOCALTIMESTAMP - interval '1 day')`, old2, other)
+	f.user(900003702, console, "VDEE3702", "Squat2")
+	if r, err := db.SelfServiceRestore("Squat2", since, common.CalcFriendCodeString(old2, "VDEE"), ""); err != nil || !r.PendingReview || r.Reason != ReasonRecentlyActive {
+		t.Fatalf("another console asking for the code: %+v %v", r, err)
+	}
+
+	// old3: only the candidate's own console asked for it, and a login 40 days ago -> restored as before.
+	events(`INSERT INTO events (event_type, event_data, event_time) VALUES ('ffc_profile_id_mismatch',
+		jsonb_build_object('requested_profile_id', $1::bigint, 'user_id', $2::bigint, 'reason', 'in_use'), LOCALTIMESTAMP - interval '1 hour')`, old3, console)
+	events(`INSERT INTO events (event_type, event_data, event_time) VALUES ('logged_in', jsonb_build_object('profile_id', $1::bigint), LOCALTIMESTAMP - interval '40 days')`, old3)
+	f.user(900003703, console, "VDEE3703", "Owner3")
+	if r, err := db.SelfServiceRestore("Owner3", since, common.CalcFriendCodeString(old3, "VDEE"), ""); err != nil || !r.Success || r.OldProfileID != old3 {
+		t.Fatalf("own console only: %+v %v", r, err)
+	}
+
+	// old4: an earlier restore to it this month (since undone) -> review.
+	events(`INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code, new_gsbrcd, undone)
+		VALUES ($1, 900003799, $2, 'success', '', '', 'x', 'x', 'VDEE3799', true)`, old4, other)
+	f.user(900003704, console, "VDEE3704", "Squat4")
+	if r, err := db.SelfServiceRestore("Squat4", since, common.CalcFriendCodeString(old4, "VDEE"), ""); err != nil || !r.PendingReview || r.Reason != ReasonRecentlyActive {
+		t.Fatalf("restored to recently: %+v %v", r, err)
+	}
+}
