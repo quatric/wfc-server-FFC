@@ -89,8 +89,11 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 	}
 
 	if newProfileId == uint64(g.User.ProfileId) {
-		logging.Error(g.ModuleName, "Attempt to add self as friend")
-		g.replyError(ErrAddFriendBadNew)
+		// The player's own friend code is in their save's friend roster, so the DS sends it at every login. Answering
+		// with an error (ErrAddFriendBadNew, even non-fatal) made the game drop its GP connection a few seconds later
+		// with error 91010, before matchmaking, on every login until the entry is deleted (player report
+		// 2026-12-15, melonDS). Ignore it instead, like an add of a friend who is already authorized.
+		logging.Warn(g.ModuleName, "Ignored an add of self as friend (own friend code in the roster)")
 		return
 	}
 
