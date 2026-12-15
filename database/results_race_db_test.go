@@ -17,7 +17,7 @@ func TestStoreMatchReportConcurrentPairs(t *testing.T) {
 		t.Skip("FFC_TEST_PG != 1")
 	}
 	// pool_max_conns: let all 80 reports hold a connection at once, as 80 NAS requests would.
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc?pool_max_conns=100"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc?pool_max_conns=100"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)

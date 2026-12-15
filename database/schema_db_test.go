@@ -11,12 +11,12 @@ import (
 // Live Postgres check that UpdateTables backfills users.created_at to a clearly past date for rows that predate
 // the column, never to "now" - a DEFAULT CURRENT_TIMESTAMP applied directly to the ADD COLUMN would stamp every
 // pre-existing profile with the migration's own run time, making all of them look newly created (and therefore
-// restorable, restore_requests.go) for the next 24 hours. Skipped unless FFC_TEST_PG=1; local db wwfc/CHANGEME@127.0.0.1.
+// restorable, restore_requests.go) for the next 24 hours. Skipped unless FFC_TEST_PG=1; db wwfc/CHANGEME@FFC_TEST_PG_ADDR.
 func TestCreatedAtBackfillPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 
 	const oldPID, newPID = 900000301, 900000302
@@ -81,7 +81,7 @@ func TestUpdateUsersUserIDGsbrcdConstraintAddedWhenClean(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 
 	old := usersUserIDGsbrcdUnique.Load()
@@ -148,7 +148,7 @@ func TestUpdateUsersUserIDGsbrcdConstraintSkippedOnDuplicates(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	// db.Close() must run after the cleanup below (which still needs db.pool) - deferred first, so it's the
 	// last of this function's defers to actually run (LIFO), same convention every other *_db_test.go in this
 	// package uses for its own clean()/defer clean() pair.

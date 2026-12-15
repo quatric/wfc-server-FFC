@@ -229,20 +229,20 @@ func TestNdSlowSenderClosed(t *testing.T) {
 	}
 }
 
-// Live Postgres (FFC_TEST_PG=1, local wwfc/CHANGEME@127.0.0.1): with the real NAS pool limits (ndDBBounds), an lbname
+// Live Postgres (FFC_TEST_PG=1, wwfc/CHANGEME@FFC_TEST_PG_ADDR): with the real NAS pool limits (ndDBBounds), an lbname
 // request whose query waits on a lock held by another session answers "err" within the 10 s Nd limit.
 func TestNdPostgresLockStall(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	cfg := common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"}
+	cfg := common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"}
 	db := database.StartBounded(cfg, ndDBBounds)
 	defer db.Close()
 	old := lbNameDB
 	lbNameDB = &db
 	defer func() { lbNameDB = old }()
 
-	holder, err := pgx.Connect(context.Background(), "postgres://wwfc:CHANGEME@127.0.0.1/wwfc")
+	holder, err := pgx.Connect(context.Background(), "postgres://wwfc:CHANGEME@"+testPGAddr(t)+"/wwfc")
 	if err != nil {
 		t.Fatal(err)
 	}

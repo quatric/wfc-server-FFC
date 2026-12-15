@@ -8,13 +8,13 @@ import (
 	"wwfc/common"
 )
 
-// Live Postgres (FFC_TEST_PG=1, local wwfc/CHANGEME@127.0.0.1): Bounds reach the server, and a stalled statement ends
+// Live Postgres (FFC_TEST_PG=1, wwfc/CHANGEME@FFC_TEST_PG_ADDR): Bounds reach the server, and a stalled statement ends
 // at statement_timeout (pool) or at the caller's deadline (WithContext) instead of running on.
 func TestBoundsPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	cfg := common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"}
+	cfg := common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"}
 	c := StartBounded(cfg, Bounds{Statement: 500 * time.Millisecond, Lock: 300 * time.Millisecond, IdleInTx: time.Second, Connect: 2 * time.Second})
 	defer c.Close()
 	for name, want := range map[string]string{"statement_timeout": "500ms", "lock_timeout": "300ms", "idle_in_transaction_session_timeout": "1s"} {

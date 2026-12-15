@@ -14,12 +14,12 @@ import (
 
 // Live Postgres check of the atomic self-service restore (audit follow-up to f43b8b4): two concurrent attempts
 // against the very same candidate profile must not both succeed. Skipped unless FFC_TEST_PG=1; local db
-// wwfc/CHANGEME@127.0.0.1.
+// wwfc/CHANGEME@FFC_TEST_PG_ADDR.
 func TestSelfServiceRestoreConcurrentPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -307,7 +307,7 @@ func TestUndoRestorePostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func TestUndoRestoreRefusesWithActivityPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -473,7 +473,7 @@ func TestUndoRestoreForcePostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -569,7 +569,7 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateMatchResultsTable(); err != nil {
 		t.Fatal(err)
@@ -669,7 +669,7 @@ func TestRestoreRequestsSuccessIndexPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
 	if err := db.CreateRestoreRequestsTable(); err != nil {
 		t.Fatal(err)

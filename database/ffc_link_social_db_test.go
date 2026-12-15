@@ -18,10 +18,7 @@ func TestLinkSocialEngineeringConsoleGuardPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	addr := os.Getenv("FFC_TEST_PG_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1"
-	}
+	addr := testPGAddr(t)
 	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
 	defer db.Close()
 	db.UpdateTables()

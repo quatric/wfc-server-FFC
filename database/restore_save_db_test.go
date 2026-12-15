@@ -12,17 +12,14 @@ import (
 // Batch 24 (owner): one self-service restore per SAVE (user_id, gsbrcd), not per console; a per-console speed limit
 // (default 3 per rolling 7 days) whose overflow becomes a pending mod review; already_restored_save for a save that
 // already has its old friend code; new_gsbrcd backfilled idempotently. Live Postgres, skipped unless FFC_TEST_PG=1
-// (address from FFC_TEST_PG_ADDR, default 127.0.0.1).
+// (address from FFC_TEST_PG_ADDR (host:port, required)).
 
 func startRestoreTestDB(t *testing.T) Connection {
 	t.Helper()
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	addr := os.Getenv("FFC_TEST_PG_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1"
-	}
+	addr := testPGAddr(t)
 	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
 	db.UpdateTables()
 	if err := db.CreateMatchResultsTable(); err != nil {

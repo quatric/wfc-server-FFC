@@ -9,16 +9,13 @@ import (
 	"wwfc/common"
 )
 
-// Live Postgres (FFC_TEST_PG=1; address from FFC_TEST_PG_ADDR, default 127.0.0.1, user wwfc/CHANGEME, database wwfc):
+// Live Postgres (FFC_TEST_PG=1; address from FFC_TEST_PG_ADDR (host:port, required), user wwfc/CHANGEME, database wwfc):
 // Discord link start/complete/unlink, the move through a self-service restore and its undo, battles and playtime.
 func TestFFCPlayPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	addr := os.Getenv("FFC_TEST_PG_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1"
-	}
+	addr := testPGAddr(t)
 	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
 	defer db.Close()
 	db.UpdateTables()
@@ -249,10 +246,7 @@ func TestFFCDiscordLinkFollowsRestorePostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	addr := os.Getenv("FFC_TEST_PG_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1"
-	}
+	addr := testPGAddr(t)
 	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
 	defer db.Close()
 	db.UpdateTables()

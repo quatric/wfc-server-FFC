@@ -12,17 +12,14 @@ import (
 	"wwfc/common"
 )
 
-// Live Postgres (FFC_TEST_PG=1; address from FFC_TEST_PG_ADDR, default 127.0.0.1): batch 12 audit item A, an
+// Live Postgres (FFC_TEST_PG=1; address from FFC_TEST_PG_ADDR (host:port, required)): batch 12 audit item A, an
 // ambiguous self-service restore becomes a mod review - one R-code per name + friend code across retries, new
 // candidates join it, typos and floods don't reach it, and a mod's pick runs the full restore rules.
 func TestRestoreReviewPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	addr := os.Getenv("FFC_TEST_PG_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1"
-	}
+	addr := testPGAddr(t)
 	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: addr, DatabaseName: "wwfc"})
 	defer db.Close()
 	db.UpdateTables()

@@ -29,14 +29,14 @@ func TestStuckLoginReason(t *testing.T) {
 	}
 }
 
-// The real error 60000 shapes through LoginUserToGPCM (live Postgres, FFC_TEST_PG=1, local wwfc/CHANGEME@127.0.0.1):
+// The real error 60000 shapes through LoginUserToGPCM (live Postgres, FFC_TEST_PG=1, wwfc/CHANGEME@FFC_TEST_PG_ADDR):
 // a console with a profile logs in with profile id 0 under a game code the server has not seen for it (new throwaway
 // profile, prior profile reported), and a save asks for a profile id that belongs to another console (refused).
 func TestStuckLoginRealFlowPostgres(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	cfg := common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"}
+	cfg := common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"}
 	d := database.Start(cfg)
 	defer d.Close()
 	d.UpdateTables()
