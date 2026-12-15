@@ -154,6 +154,18 @@ func (s *Store) HasTierImage(ctx context.Context) (bool, error) {
 	return ok, err
 }
 
+// TierImageInfo: the stored image without its bytes (batch 36: /tierlist reads the bytes only to upload them once);
+// ok=false when there is none.
+func (s *Store) TierImageInfo(ctx context.Context) (TierImage, bool, error) {
+	var img TierImage
+	err := s.pool.QueryRow(ctx, `SELECT content_type, uploaded_by, uploaded_at FROM tier_list_image WHERE id = 1`).
+		Scan(&img.ContentType, &img.UploadedBy, &img.UploadedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return img, false, nil
+	}
+	return img, err == nil, err
+}
+
 // TierImageNow: the stored image; ok=false when there is none.
 func (s *Store) TierImageNow(ctx context.Context) (TierImage, bool, error) {
 	var img TierImage

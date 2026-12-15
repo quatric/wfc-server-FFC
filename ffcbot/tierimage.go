@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -198,12 +199,83 @@ func (b *Bot) cmdTierImage(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 		kind, sizeText(len(data))))
 }
 
+// Batch 36 (red team 2026-12-14): /tierlist used to read the whole image (up to 8 MB) from the database and upload
+// it again on every call (~26 MB each; a few at once went past the bot's MemoryMax=64M). Now the image is uploaded
+// once: the CDN URL of the first successful post's attachment is kept in meta (metaTierImageURL, with the stored
+// image's version and the URL's expiry) and later answers embed that URL, without a file. A new image (another
+// version), an URL about to expire, or an answer with the URL that fails, uploads the file again. One upload at a
+// time (tierUploadSem): the others wait for it and then use its URL.
+const (
+	metaTierImageURL = "tier_image_url" // "<version>|<url>"
+	tierURLMargin    = 2 * time.Hour    // re-upload when the URL expires within this
+	tierUploadWait   = 30 * time.Second // how long an answer waits for another upload in flight
+)
+
+// tierUploadSem: one tier-image upload in flight at a time.
+var tierUploadSem = make(chan struct{}, 1)
+
+// tierImageVersion: the version of a stored image (its upload time).
+func tierImageVersion(img TierImage) string { return strconv.FormatInt(img.UploadedAt.UnixMicro(), 10) }
+
+// TierURLUsable: the stored "<version>|<url>" is for version and its URL is a Discord CDN URL that doesn't expire
+// within tierURLMargin of now ("ex" is the hex expiry Discord signs attachment URLs with; none = no expiry known).
+func TierURLUsable(stored, version string, now time.Time) (string, bool) {
+	v, u, ok := strings.Cut(stored, "|")
+	if !ok || v != version || !discordCDN(u) {
+		return "", false
+	}
+	if p, err := url.Parse(u); err == nil {
+		if ex := p.Query().Get("ex"); ex != "" {
+			sec, err := strconv.ParseInt(ex, 16, 64)
+			if err != nil || time.Unix(sec, 0).Before(now.Add(tierURLMargin)) {
+				return "", false
+			}
+		}
+	}
+	return u, true
+}
+
+// cachedTierURL: the usable CDN URL of the current image, "" when there is none.
+func (b *Bot) cachedTierURL(ctx context.Context, version string) string {
+	stored, err := b.store.Meta(ctx, metaTierImageURL)
+	if err != nil {
+		return ""
+	}
+	u, _ := TierURLUsable(stored, version, b.now())
+	return u
+}
+
 // postTierImage: the public /tierlist answer with the stored image (deferred: the upload can take a moment). If the
 // image is gone or unreadable after the check, the deferred answer is replaced by a private line.
 func (b *Bot) postTierImage(i *discordgo.InteractionCreate) {
 	b.defer_(i, false)
-	ctx, cancel := b.ctx()
+	ctx, cancel := context.WithTimeout(context.Background(), tierUploadWait+30*time.Second)
 	defer cancel()
+	info, ok, err := b.store.TierImageInfo(ctx)
+	switch {
+	case err != nil:
+		log.Printf("tier list image: %v", err)
+		b.replyPrivateAfterPublicDefer(i, "Couldn't read the tier list. Try again in a minute.")
+		return
+	case !ok:
+		b.replyPrivateAfterPublicDefer(i, tierNoImage)
+		return
+	}
+	version := tierImageVersion(info)
+	if u := b.cachedTierURL(ctx, version); u != "" && b.postTierURL(i, u) {
+		return
+	}
+	// Upload (one at a time); whoever waited uses the URL the upload before them left.
+	select {
+	case tierUploadSem <- struct{}{}:
+	case <-time.After(tierUploadWait):
+		b.replyPrivateAfterPublicDefer(i, "The tier list is busy. Try again in a minute.")
+		return
+	}
+	defer func() { <-tierUploadSem }()
+	if u := b.cachedTierURL(ctx, version); u != "" && b.postTierURL(i, u) {
+		return
+	}
 	img, ok, err := b.store.TierImageNow(ctx)
 	switch {
 	case err != nil:
@@ -215,8 +287,32 @@ func (b *Bot) postTierImage(i *discordgo.InteractionCreate) {
 		return
 	}
 	embeds := []*discordgo.MessageEmbed{TierImageEmbed(img.ContentType)}
-	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Embeds: &embeds, AllowedMentions: noMentions(),
-		Files: []*discordgo.File{{Name: tierImageName(img.ContentType), ContentType: img.ContentType, Reader: bytes.NewReader(img.Data)}}}); err != nil {
+	msg, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Embeds: &embeds, AllowedMentions: noMentions(),
+		Files: []*discordgo.File{{Name: tierImageName(img.ContentType), ContentType: img.ContentType, Reader: bytes.NewReader(img.Data)}}})
+	img.Data = nil
+	if err != nil {
 		log.Printf("tier list image post: %v", err)
+		return
 	}
+	if msg != nil && len(msg.Attachments) > 0 && msg.Attachments[0] != nil && discordCDN(msg.Attachments[0].URL) {
+		if err := b.store.SetMeta(ctx, metaTierImageURL, tierImageVersion(img)+"|"+msg.Attachments[0].URL); err != nil {
+			log.Printf("tier list image url: %v", err)
+		}
+	}
+}
+
+// postTierURL: the /tierlist answer with the image by its CDN URL (no file). false = it failed (the stored URL is
+// dropped, the caller uploads again).
+func (b *Bot) postTierURL(i *discordgo.InteractionCreate, u string) bool {
+	e := TierImageEmbed("")
+	e.Image = &discordgo.MessageEmbedImage{URL: u}
+	embeds := []*discordgo.MessageEmbed{e}
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Embeds: &embeds, AllowedMentions: noMentions()}); err != nil {
+		log.Printf("tier list image by url: %v (uploading it again)", err)
+		ctx, cancel := b.ctx()
+		defer cancel()
+		_ = b.store.SetMeta(ctx, metaTierImageURL, "")
+		return false
+	}
+	return true
 }
