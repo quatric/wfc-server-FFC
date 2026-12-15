@@ -516,3 +516,5 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   alt accounts and ran a recursive query for anyone. Friend code / profile id lookups (the /ffc/bans page) unchanged.
 - CORS: `Access-Control-Allow-Origin: *` is sent only on public routes; admin (`adminGuard`), loopback-only
   (`/api/groups`) and bot API answers and their OPTIONS preflights carry none.
+- IPv6: the public `/api/ffc/*` limit, the admin failed-auth limit and the bot failed-key limit count an IPv6 client by
+  its /64 (as the restore and patch limiters already did). The host has no IPv6 today.

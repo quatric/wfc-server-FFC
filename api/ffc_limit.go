@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 	"time"
+	"wwfc/ffclimit"
 	"wwfc/ffcstats"
 )
 
@@ -72,7 +73,9 @@ func ffcAllow(ip string) bool {
 
 func ffcLimited(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodOptions && !ffcAllow(ffcClientIP(r)) {
+		// Batch 37 (red team S5): keyed by the IPv6 /64 (one customer can rotate the host part freely), as the restore
+		// and patch limiters already are; IPv4 unchanged.
+		if r.Method != http.MethodOptions && !ffcAllow(ffclimit.IPv6KeyBy64(ffcClientIP(r))) {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Retry-After", "5")
 			replyError(w, http.StatusTooManyRequests, "rate_limited")

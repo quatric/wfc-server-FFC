@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"wwfc/ffclimit"
 )
 
 // SecretHeader carries the admin API secret (NET-14). GET requests take it only from this header (the old
@@ -79,7 +80,7 @@ func checkAuth(w http.ResponseWriter, r *http.Request, authInfo AuthInfo, requir
 	if requiredRole == RoleNone {
 		return true
 	}
-	ip := clientIP(r)
+	ip := ffclimit.IPv6KeyBy64(clientIP(r)) // batch 37: IPv6 failures counted per /64
 	if authLimited(ip) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(authFailWindow/time.Second)))
 		replyError(w, http.StatusTooManyRequests, APIErrorFailedAuthentication)
