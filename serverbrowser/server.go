@@ -371,5 +371,11 @@ func handleSendMessageRequest(moduleName string, connIndex uint64, address strin
 
 	logging.Notice(moduleName, "Send message from to", aurora.Cyan(fmt.Sprintf("%012x", searchID)))
 
-	go qr2.SendClientMessage(address, searchID, buffer[9:])
+	// Batch 37 (red team): copy the message. buffer is the connection's read buffer, which the caller reuses for the
+	// next packet while the goroutine may still be reading it.
+	msg := append([]byte(nil), buffer[9:]...)
+	go sendClientMessage(address, searchID, msg)
 }
+
+// sendClientMessage is qr2.SendClientMessage (a test replaces it).
+var sendClientMessage = qr2.SendClientMessage
