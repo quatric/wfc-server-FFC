@@ -153,7 +153,7 @@ func (s *Store) ReleaseRestoreDecision(ctx context.Context, ref int64, kind, mod
 }
 
 func init() {
-	// /forget-me drops the home server; /mod transfer moves it (the new account's own row wins).
+	// /forget-me drops the home server; /admin transfer moves it (the new account's own row wins).
 	memberRewriteHooks = append(memberRewriteHooks, func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
 		if !forget {
 			if _, err := tx.Exec(ctx, `INSERT INTO home_servers (discord_id, guild_id, source, updated_at)

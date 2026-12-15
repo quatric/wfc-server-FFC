@@ -146,8 +146,7 @@ func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 
 // cmdSetup: server admins (Manage Server) set this server's channels and mod role; stored in the bot database.
 func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !CanSetup(i.Member) {
-		b.replyEphemeral(i, "Only people with **Manage Server** can run /mod setup.")
+	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
 		return
 	}
 	if c, _ := optBool(opts, "consolidate"); c { // batch 29: consolidate.go
@@ -222,7 +221,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
-	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /mod setup.")
+	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /admin setup.")
 	b.editReply(i, text)
 }
 

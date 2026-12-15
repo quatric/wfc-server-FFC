@@ -102,27 +102,36 @@ func TestRedteamPartnerModFabricatesRatedMatchPostgres(t *testing.T) {
 	}
 }
 
-// Batch 36: /mod export (it lists players hidden from the leaderboard too) is a head mod's.
+// Batch 36: /mod export (it lists players hidden from the leaderboard too) was a head mod's; batch 43: /admin export,
+// the owner's (Administrator in the main server). Mods and head mods are refused, through /admin and an old /mod.
 func TestRedteamPartnerModExportPostgres(t *testing.T) {
 	b, fd, _, _ := rtBot(t)
-	b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("export")))
-	out := sentText(fd.take())
-	if strings.Contains(out, "ffc-ratings.csv") || !strings.Contains(out, HeadModActionText) {
-		t.Errorf("FINDING: a plain partner-server mod exported every player: %s", out)
+	for _, cmd := range []string{"admin", "mod"} {
+		b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), cmd, subOpt("export")))
+		out := sentText(fd.take())
+		if strings.Contains(out, "ffc-ratings.csv") || !strings.Contains(out, OwnerAdminText) {
+			t.Errorf("FINDING: a plain partner-server mod exported every player: %s", out)
+		}
+		b.onInteraction(b.s, slash(testMain, member("4243", testModRole, "head"), cmd, subOpt("export")))
+		if out := sentText(fd.take()); strings.Contains(out, "ffc-ratings.csv") || !strings.Contains(out, OwnerAdminText) {
+			t.Error("a head mod exported:", out)
+		}
 	}
-	b.onInteraction(b.s, slash(testMain, member("4243", testModRole, "head"), "mod", subOpt("export")))
+	owner := member("4244")
+	owner.Permissions = discordgo.PermissionAdministrator
+	b.onInteraction(b.s, slash(testMain, owner, "admin", subOpt("export")))
 	if out := sentText(fd.take()); !strings.Contains(out, "ffc-ratings.csv") {
-		t.Error("a head mod:", out)
+		t.Error("the owner:", out)
 	}
 }
 
-// Batch 36: /mod error-edit (the /help error text, links included, is the same in every server) is a head mod's;
-// error-list stays open to mods.
+// Batch 36: /mod error-edit (the /help error text, links included, is the same in every server) was a head mod's;
+// batch 43: /admin error-edit and error-list are the owner's.
 func TestRedteamPartnerModErrorEditPostgres(t *testing.T) {
 	b, fd, _, _ := rtBot(t)
 	rogue := member(rtRogueMod, "partnermods")
-	b.onInteraction(b.s, slash(testOff, rogue, "mod", subOpt("error-edit", intOpt("code", 86420))))
-	if out := sentText(fd.take()); strings.Contains(out, `"type":9`) || !strings.Contains(out, HeadModActionText) {
+	b.onInteraction(b.s, slash(testOff, rogue, "admin", subOpt("error-edit", intOpt("code", 86420))))
+	if out := sentText(fd.take()); strings.Contains(out, `"type":9`) || !strings.Contains(out, OwnerAdminText) {
 		t.Errorf("FINDING: a plain partner-server mod opened the global error editor: %s", out)
 	}
 	sub := &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i4", AppID: "app", Token: "tok4", Type: discordgo.InteractionModalSubmit,
@@ -141,12 +150,18 @@ func TestRedteamPartnerModErrorEditPostgres(t *testing.T) {
 		}
 	}
 	b.onInteraction(b.s, slash(testOff, rogue, "mod", subOpt("error-list")))
-	if out := sentText(fd.take()); strings.Contains(out, HeadModActionText) {
-		t.Error("error-list is for every mod:", out)
+	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
+		t.Error("error-list is the owner's now:", out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("4243", testModRole, "head"), "mod", subOpt("error-edit", intOpt("code", 86420))))
+	b.onInteraction(b.s, slash(testMain, member("4243", testModRole, "head"), "admin", subOpt("error-edit", intOpt("code", 86420))))
+	if out := sentText(fd.take()); strings.Contains(out, `"type":9`) {
+		t.Error("a head mod got the editor:", out)
+	}
+	owner := member("4244")
+	owner.Permissions = discordgo.PermissionAdministrator
+	b.onInteraction(b.s, slash(testMain, owner, "admin", subOpt("error-edit", intOpt("code", 86420))))
 	if out := sentText(fd.take()); !strings.Contains(out, `"type":9`) {
-		t.Error("a head mod gets the editor:", out)
+		t.Error("the owner gets the editor:", out)
 	}
 }
 

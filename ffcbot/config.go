@@ -114,8 +114,8 @@ type GuildConfig struct {
 	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
-	// LogChannel: the mod log (every mod action of every server, season rollovers, bans, the bot's start and health
-	// alerts). Optional; /setup can set it.
+	// LogChannel: the mod log (every mod action of every server, season rollovers, bans; batch 43: no longer the bot's
+	// start or health alerts, which are journal-only). Optional; /admin setup can set it.
 	LogChannel string `json:"log_channel,omitempty"`
 	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
 	// members). Empty = global (batch 21: the same default everywhere). /setup can override it.

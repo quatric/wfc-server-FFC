@@ -68,10 +68,13 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
 		t.Fatal(sentText(c))
 	}
+	// Batch 43: setup is /admin's; a mod is refused there and through an old /mod setup registration alike.
 	for _, sub := range []string{"channels", "create_channels", "consolidate"} {
-		b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "mod", groupOpt("setup", subOpt(sub))))
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Manage Server") || !strings.Contains(c[0].Body, "/mod setup") {
-			t.Fatal(sub, sentText(c))
+		for _, cmd := range []string{"admin", "mod"} {
+			b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), cmd, groupOpt("setup", subOpt(sub))))
+			if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, OwnerAdminText) || !strings.Contains(c[0].Body, `"flags":64`) {
+				t.Fatal(cmd, sub, sentText(c))
+			}
 		}
 	}
 	// The pickers see the old shape: /mod restore resolve ref autocomplete is the restore picker (mods only).

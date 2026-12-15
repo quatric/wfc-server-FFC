@@ -996,7 +996,7 @@ func (b *Bot) replayAndRender(ctx context.Context) {
 
 // ---------------------------------------------------------------- /transfer
 
-// /mod transfer (batch 16, owner): a confirm button first (only the mod who asked can press it), then the move, a
+// /admin transfer (batch 16, owner): a confirm button first (only the mod who asked can press it), then the move, a
 // mod-log line with how to undo it. The undo is the same command the other way round, and it is only clean when
 // the new account had nothing before (no linked profile, no match): then moving everything back restores exactly
 // the old state. Otherwise an undo would also take the new account's own earlier profiles and matches, so the log
@@ -1004,16 +1004,8 @@ func (b *Bot) replayAndRender(ctx context.Context) {
 
 const transferPrefix = "xfer:"
 
-// TransferHeadModText: why a mod who isn't a head mod can't move an account (red team 2026-12-14).
-const TransferHeadModText = "Only a head mod can move a player's account to another Discord account."
-
 func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
-		return
-	}
-	if !b.isHeadMod(g, i.Member) { // red team 2026-12-14: a move hands one account's games and history to another
-		b.replyEphemeral(i, TransferHeadModText)
+	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
 		return
 	}
 	oldU, newU := optUser(b.s, opts, "old"), optUser(b.s, opts, "new")
@@ -1055,23 +1047,18 @@ func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
 	return n == 0 && err == nil, err
 }
 
-// onTransferConfirm: the confirm button of /mod transfer, "xfer:<old>:<new>:<mod>".
+// onTransferConfirm: the confirm button of /admin transfer, "xfer:<old>:<new>:<mod>".
 func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	parts := strings.Split(strings.TrimPrefix(customID, transferPrefix), ":")
 	if len(parts) != 3 || parts[0] == parts[1] {
 		return
 	}
 	oldID, newID, mod := parts[0], parts[1], parts[2]
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
+	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
 		return
 	}
 	if mod != i.Member.User.ID {
 		b.replyEphemeral(i, "That button isn't yours.")
-		return
-	}
-	if !b.isHeadMod(g, i.Member) {
-		b.replyEphemeral(i, TransferHeadModText)
 		return
 	}
 	b.ackUpdate(i)
@@ -1112,7 +1099,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	}
 	b.removeMemberRoles(ctx, oldID)
 	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
-	undo := fmt.Sprintf("Undo: `/mod transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
+	undo := fmt.Sprintf("Undo: `/admin transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
 	if !clean {
 		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask an admin.", mention(newID))
 	}
@@ -1161,11 +1148,7 @@ func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessi
 }
 
 func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
-		return
-	}
-	if !b.requireHeadMod(i, g) { // batch 36 (red team): the export includes players hidden from the leaderboard
+	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
 		return
 	}
 	b.defer_(i, true)
@@ -1190,9 +1173,9 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 // ---------------------------------------------------------------- /match create, /match set-score
 
 var matchCommand = &discordgo.ApplicationCommand{
-	Name: "match", Description: "Mods: enter, correct or void a match result (final ones: head mods)", DefaultMemberPermissions: &permModOnly,
+	Name: "match", Description: "Mods: fix a score, cancel a match, or enter one the server missed", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Enter a match the server missed",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "enter", Description: "Enter a match the server missed",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "a", Description: "Player A", Required: true},
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "b", Description: "Player B", Required: true},
@@ -1201,7 +1184,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: YYYY-MM-DD HH:MM Eastern (default: now)"},
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-score", Description: "Correct (or decide) a match's score",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "fix-score", Description: "Fix a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
@@ -1209,7 +1192,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The match didn't finish (no result)"},
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "void", Description: "Void a match (within 7 days of its result)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel a match: it stops counting (within 7 days)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
 			}},
@@ -1222,15 +1205,15 @@ func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discord
 		return
 	}
 	sub, opts := subOpts(d)
-	switch sub {
-	case "create":
+	switch sub { // batch 43: enter, fix-score and cancel were create, set-score and void (old names still accepted)
+	case "enter", "create":
 		if !b.requireHeadMod(i, g) { // batch 36 (red team): an invented match is rated at once and can decide a set
 			return
 		}
 		b.matchCreate(i, g, opts)
-	case "set-score":
+	case "fix-score", "set-score":
 		b.matchSetScore(i, g, opts)
-	case "void":
+	case "cancel", "void":
 		b.cmdVoid(i, g, opts)
 	}
 }

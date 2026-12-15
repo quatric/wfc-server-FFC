@@ -211,7 +211,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("9"), goID))
-	if out := sentText(fg.take()); !strings.Contains(out, "Manage Server") {
+	if out := sentText(fg.take()); !strings.Contains(out, OwnerAdminText) { // batch 43
 		t.Fatal(out)
 	}
 	if len(fg.made()) != 0 {
@@ -293,6 +293,7 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 	b.cfg().LFB.Pings = map[string]bool{testOff: false}
 	fg.channels = `[{"id":"cat1","name":"ffc bot","type":4},{"id":"x","name":"general","type":0}]`
 	fg.perms = allCreatePerms &^ (discordgo.PermissionMentionEveryone | discordgo.PermissionManageMessages)
+	ownMain(t, b, "9") // batch 43: setup is /admin's: the owner, from the other server
 	out, goID := preview18(t, b, fg, testOff, admin("9"))
 	if !strings.Contains(out, "the existing category") || !strings.Contains(out, "#battles: battle reports, link announcements") ||
 		!strings.Contains(out, "#start-here") || !strings.Contains(out, "Manage Messages") || strings.Contains(out, "Battle pings") {

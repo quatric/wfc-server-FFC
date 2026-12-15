@@ -32,14 +32,14 @@ import (
 var restoreCommand = &discordgo.ApplicationCommand{
 	Name: "restore", Description: "Mods: friend-code restore reviews (R-codes)", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "The pending reviews, newest first"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Head mods: give the old friend code to one profile (confirm button)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "Restore requests waiting for a mod"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Head mods: give the old friend code to the new save (asks first)",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Close a review without restoring",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Not theirs: close a request without restoring",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "undo", Description: "Take back a resolved restore (confirm button)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "undo", Description: "Take back a restore (asks first)",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "check", Description: "The player proves which profile is their console", // batch 14, ownercheck.go
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "check", Description: "The player proves which new save is theirs", // batch 14, ownercheck.go
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption,
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The player who asked (the steps are posted in this channel)", Required: true}}},
 	},
@@ -47,9 +47,9 @@ var restoreCommand = &discordgo.ApplicationCommand{
 
 var (
 	restoreRefOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "ref",
-		Description: "The player's R-code, e.g. R-12 (pick from the list)", Required: true, Autocomplete: true}
+		Description: "The request (pick from the list)", Required: true, Autocomplete: true}
 	restoreProfileOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile",
-		Description: "The candidate's profile (pick from the list, or type its id)", Required: true, MinValue: ptrF(1), Autocomplete: true}
+		Description: "The new save (pick from the list)", Required: true, MinValue: ptrF(1), Autocomplete: true}
 )
 
 // cmdRestore: /restore <sub>.

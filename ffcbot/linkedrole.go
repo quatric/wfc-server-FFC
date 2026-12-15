@@ -14,9 +14,9 @@ import (
 // (2026-12-14, emoji_policy.go): the name is used without emoji, so a config that still says "Linked ✅" gives
 // "Linked" and the role the bot made under the old name is renamed in place, never made twice; a role of either name
 // that the bot has no id for (meta lost) is taken over when it is a plain one (no permissions, not managed). A member gets it after
-// a successful link (pollLinks) and from the sync below (players linked before, rejoins, /mod transfer's new
+// a successful link (pollLinks) and from the sync below (players linked before, rejoins, /admin transfer's new
 // account); it goes on /unlink of their last profile, /mod unlink-player of all of them, /forget-me and a
-// /mod transfer away (removeMemberRoles). The bot has no member list (no privileged intents), so it only removes the
+// /admin transfer away (removeMemberRoles). The bot has no member list (no privileged intents), so it only removes the
 // role on those events, never by scanning the server. Roles never ping: the role isn't mentionable and every post
 // uses allowed mentions.
 

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // Batch 38 (owner-approved, 2026-12-15). Database tests (…Postgres) need FFCBOT_TEST_PG.
@@ -61,14 +63,14 @@ func TestBatch38DashboardRegularsLine(t *testing.T) {
 
 func TestBatch38RegularsHeadModOnly(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
-	b.onInteraction(b.s, slash(testOff, member("5151", testModRole), "mod", subOpt("regulars")))
-	if out := sentText(fd.take()); !strings.Contains(out, HeadModActionText) || !strings.Contains(out, `"flags":64`) {
+	b.onInteraction(b.s, slash(testOff, member("5151", testModRole), "admin", subOpt("regulars"))) // batch 43: /admin
+	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	if r := fs.take(); len(r) != 0 {
 		t.Fatal(r)
 	}
-	b.onInteraction(b.s, slash(testMain, member("777"), "mod", subOpt("regulars")))
+	b.onInteraction(b.s, slash(testMain, member("777"), "mod", subOpt("regulars"))) // an old /mod registration: refused too
 	if out := sentText(fd.take()); strings.Contains(out, "Regulars not seen") {
 		t.Fatal("a player got the list", out)
 	}
@@ -82,7 +84,9 @@ func TestBatch38RegularsPostgres(t *testing.T) {
 	old := time.Now().AddDate(0, 0, -20)
 	days := fmt.Sprintf(`{"%s":600,"%s":600,"%s":600}`, old.Format("2006-01-02"), old.AddDate(0, 0, 1).Format("2006-01-02"), old.AddDate(0, 0, 2).Format("2006-01-02"))
 	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{"active_s":1800},"days":`+days+`}`)
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "mod", subOpt("regulars")))
+	owner := member(testMod, testModRole)
+	owner.Permissions = discordgo.PermissionAdministrator // batch 43: /admin regulars
+	b.onInteraction(b.s, slash(testMain, owner, "admin", subOpt("regulars")))
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)

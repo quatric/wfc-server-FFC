@@ -12,11 +12,11 @@ import (
 // /error code:<n> (batch 14): fix steps for the error codes Fossil Fighters: Champions shows online, from the table
 // below. Nothing is looked up live (no Wiimmfi or WiiLink calls). The reply is public: it is help text.
 //
-// Batch 17b: mods (batch 21: of any approved server) edit the titles and steps in Discord (/mod error-edit, errorcodes_db.go); that copy
+// Batch 17b: mods (batch 21: of any approved server) edit the titles and steps in Discord (/admin error-edit, errorcodes_db.go); that copy
 // lives in the bot database, seeded from this table, and wins. This table stays the fallback (database down) and the
 // seed for codes added here later.
 //
-// The Go table (developers edit it here; mods use /mod error-edit). Each entry is a code range [From, To] (one code:
+// The Go table (developers edit it here; mods use /admin error-edit). Each entry is a code range [From, To] (one code:
 // From == To); the narrowest range containing the code wins, so a single code can override its range. Src says where the meaning
 // comes from; "unverified" means we have no source for it and the text says so. Don't add meanings without a source.
 // Keep it in step with the server's /ffc/errors page (wwfc api/ffc_info_pages.go), which uses the same sources:

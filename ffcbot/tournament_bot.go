@@ -166,7 +166,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		startsAt = at
 	}
 	if g.TournamentChannel == "" && g.BattleChannel == "" {
-		b.editReply(i, "Set a tournament channel first with /mod setup.")
+		b.editReply(i, "No tournament channel is set yet. Ask @totomam to set one (/admin setup).")
 		return
 	}
 	ctx, cancel := b.ctx()

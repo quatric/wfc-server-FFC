@@ -37,7 +37,7 @@ const (
 var tierImageTypes = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 
 var tierImageSubcommand = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "tier-image",
-	Description: "Set the picture /tierlist shows (PNG, JPEG, WEBP or GIF, up to 8 MB)",
+	Description: "Upload the tier-list picture /tierlist shows (PNG, JPEG, WEBP, GIF, 8 MB)",
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionAttachment, Name: "image", Description: "The tier-list picture"},
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "remove", Description: "True: remove the picture"},

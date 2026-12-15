@@ -66,10 +66,20 @@ func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}
 }
 
+// admin: a server admin. Batch 43: Administrator too (/admin setup needs Administrator in the main server, or its
+// owner: ownMain).
 func admin(id string) *discordgo.Member {
 	m := member(id)
-	m.Permissions = discordgo.PermissionManageGuild
+	m.Permissions = discordgo.PermissionManageGuild | discordgo.PermissionAdministrator
 	return m
+}
+
+// ownMain makes id the main server's owner in the session state (batch 43: /admin from another server).
+func ownMain(t *testing.T, b *Bot, id string) {
+	t.Helper()
+	if err := b.s.State.GuildAdd(&discordgo.Guild{ID: testMain, OwnerID: id}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // callsTo: the calls with this method and path.
@@ -222,6 +232,7 @@ func TestLFBOffshootAndPickPostgres(t *testing.T) {
 	b, rd, fs, s := bot17b(t)
 	ctx := context.Background()
 	b.cfg().LFB.Pings = map[string]bool{testOff: false}
+	ownMain(t, b, "9") // batch 43: setup is /admin's: the owner, from the other server
 	b.onInteraction(b.s, slash(testOff, admin("9"), "setup", chanOpt("lfb_channel", "offlfb")))
 	calls := rd.take()
 	if p := callsTo(calls, "POST", "/channels/offlfb/messages"); len(p) != 1 || strings.Contains(p[0].Body, "lfb:ping") {
@@ -283,6 +294,7 @@ func TestStatusAdditionsPostgres(t *testing.T) {
 	if e := b.statusEmbed17b(StatusEmbed(ServerStatus{}, context.DeadlineExceeded)); len(e.Fields) != 0 {
 		t.Fatal("field on an error embed")
 	}
+	ownMain(t, b, "9") // batch 43: setup is /admin's: the owner, from the other server
 	b.onInteraction(b.s, slash(testOff, admin("9"), "setup", chanOpt("status_channel_name", "vc")))
 	rd.take()
 	renames := func() []string {
@@ -632,6 +644,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	b, rd, _, s := bot17b(t)
 	ctx := context.Background()
 	mod := member(testMod, testModRole)
+	mod.Permissions = discordgo.PermissionAdministrator // batch 43: /admin error-edit is the owner's (main-server Administrator)
 	// Seeded once from the Go table, idempotent.
 	b.errorCodesTick()
 	if err := s.SeedErrorCodes(ctx, ErrorTable); err != nil {
@@ -642,12 +655,12 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 		t.Fatal(len(rows), len(ErrorTable))
 	}
 	// A regular member can't edit.
-	b.onInteraction(b.s, slash(testMain, member("1"), "mod", subOpt("error-edit", intOpt("code", 86420))))
-	if out := sentText(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, "errmod:") {
+	b.onInteraction(b.s, slash(testMain, member("1"), "admin", subOpt("error-edit", intOpt("code", 86420))))
+	if out := sentText(rd.take()); !strings.Contains(out, OwnerAdminText) || strings.Contains(out, "errmod:") {
 		t.Fatal(out)
 	}
 	// A mod gets the form of the row /error shows (86420 has its own row; 86421 is in 86000-86999).
-	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("error-edit", intOpt("code", 86421))))
+	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("error-edit", intOpt("code", 86421))))
 	if out := sentText(rd.take()); !strings.Contains(out, "errmod:86000:86999") || !strings.Contains(out, "whole range") {
 		t.Fatal(out)
 	}
@@ -667,7 +680,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	if out := sentText(rd.take()); !strings.Contains(out, "Error 86420: Opponent unreachable") || !strings.Contains(out, DefaultRestoreURL) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("error-list")))
+	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("error-list")))
 	if out := sentText(rd.take()); !strings.Contains(out, "`86420` Opponent unreachable · edited by") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}

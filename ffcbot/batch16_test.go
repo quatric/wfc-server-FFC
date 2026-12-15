@@ -213,7 +213,11 @@ func TestCommandList(t *testing.T) {
 			t.Fatalf("/%s should be gone", gone)
 		}
 	}
-	if len(byName) != len(players)+len(mods)+len(contextMenus17b) { // batch 17b: + the two context menus
+	// Batch 43: /admin, Administrator only (admin43.go).
+	if c := byName["admin"]; c == nil || c.DefaultMemberPermissions == nil || *c.DefaultMemberPermissions != discordgo.PermissionAdministrator {
+		t.Fatal("/admin missing or not Administrator-only")
+	}
+	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b) { // batch 17b: + the two context menus; batch 43: + /admin
 		t.Fatalf("unexpected commands: %d", len(byName))
 	}
 	subs := func(os []*discordgo.ApplicationCommandOption) string {
@@ -224,7 +228,11 @@ func TestCommandList(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	group := func(name string) []*discordgo.ApplicationCommandOption {
-		for _, o := range byName["mod"].Options {
+		cmd := "mod"
+		if name == "setup" { // batch 43
+			cmd = "admin"
+		}
+		for _, o := range byName[cmd].Options {
 			if o.Name == name {
 				if o.Type != discordgo.ApplicationCommandOptionSubCommandGroup {
 					t.Fatal(name, "is not a group")
@@ -236,14 +244,15 @@ func TestCommandList(t *testing.T) {
 		return nil
 	}
 	for n, want := range map[string]string{
-		"mod":        "unlink-player,transfer,export,stats,regulars,error-edit,error-list,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup",
+		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament", // batch 43: moderation only
+		"admin":      "export,stats,transfer,regulars,error-edit,error-list,setup",
 		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
 		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rating_tier"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
-	for g, want := range map[string]string{"match": "create,set-score,void", "restore": "list,resolve,dismiss,undo,check",
+	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
 		"tournament": "create,start,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
 		"rating": "allow-pair,remove-pair"} {
 		if got := subs(group(g)); got != want {
@@ -281,11 +290,9 @@ func TestCommandList(t *testing.T) {
 	// The mod gate stays the bot's own: a regular member who calls a mod command is refused.
 	b, fd, fs := restoreTestBot(t)
 	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, member("1"), "mod", subOpt("stats")),
 		slash(testMain, member("1"), "match", subOpt("void", intOpt("match", 5))),
 		slash(testMain, member("1"), "restore", subOpt("list")),
 		slash(testMain, member("1"), "mod", subOpt("unlink-player", userOpt("user", "2"))),
-		slash(testOff, member("1"), "mod", subOpt("export")), // batch 21: any server's mods, but still mods only
 		// batch 22: the tier list's /mod subcommands
 		slash(testOff, member("1"), "mod", subOpt("tier-set", strOpt("vivosaur", "Aeros"), strOpt("tier", "S"))),
 		slash(testMain, member("1"), "mod", subOpt("tier-remove", strOpt("vivosaur", "Aeros"))),
@@ -293,6 +300,23 @@ func TestCommandList(t *testing.T) {
 		b.onInteraction(b.s, i)
 		calls := fd.take()
 		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Only mods") {
+			t.Fatal(sentText(calls))
+		}
+	}
+	// Batch 43: the owner's tools refuse everyone else, as /admin or through an old /mod registration.
+	for _, i := range []*discordgo.InteractionCreate{
+		slash(testMain, member("1"), "mod", subOpt("stats")),
+		slash(testOff, member("1"), "mod", subOpt("export")),
+		slash(testMain, member("1"), "admin", subOpt("stats")),
+	} {
+		b.onInteraction(b.s, i)
+		var calls []discordCall
+		for _, c := range fd.take() {
+			if c.Method != "GET" { // from another server: the bot reads the member's roles in the main server
+				calls = append(calls, c)
+			}
+		}
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, OwnerAdminText) {
 			t.Fatal(sentText(calls))
 		}
 	}

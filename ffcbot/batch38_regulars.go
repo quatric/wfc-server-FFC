@@ -14,7 +14,7 @@ import (
 
 // Batch 38 item 8 (owner-approved, data-ideas insight "Regulars not seen 5+ days"): a regular is a linked player
 // (Discord account) with playtime on 3+ different server days (the game server's playtime rows, as for XP); one not
-// seen for 5+ days is "gone quiet". The mod dashboard shows the count only. `/mod regulars` (head mods, private)
+// seen for 5+ days is "gone quiet". The mod dashboard shows the count only. `/admin regulars` (the owner, private)
 // lists them with the day they were last seen, so mods can nudge them in the server. The bot never DMs them.
 //
 // Read from the game server (one playtime call per linked player) at most once per regularsEvery; the last answer is
@@ -24,7 +24,7 @@ const (
 	RegularMinDays = 3
 	QuietDays      = 5
 	regularsEvery  = time.Hour
-	regularsShown  = 24 // names in /mod regulars (3 lines of 8)
+	regularsShown  = 24 // names in /admin regulars (3 lines of 8)
 )
 
 // QuietRegular: a regular not seen for QuietDays+ days.
@@ -153,17 +153,13 @@ func RegularsText(q []QuietRegular) string {
 }
 
 var regularsSubcommand = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "regulars",
-	Description: "Head mods: regulars not seen for 5+ days, with their last day (private)"}
+	Description: "Regulars not seen for 5+ days, with their last day (private)"}
 
-func init() { modCommand.Options = append(modCommand.Options, regularsSubcommand) }
+func init() { adminCommand.Options = append(adminCommand.Options, regularsSubcommand) } // batch 43: /admin regulars
 
-// cmdRegulars: /mod regulars (head mods; private; never pings).
+// cmdRegulars: /admin regulars (batch 43: the owner; was head mods; private; never pings).
 func (b *Bot) cmdRegulars(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
-		return
-	}
-	if !b.requireHeadMod(i, g) {
+	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
 		return
 	}
 	b.defer_(i, true)

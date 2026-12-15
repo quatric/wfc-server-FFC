@@ -113,9 +113,9 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 	typed := optRaw(f)
 	var out []*discordgo.ApplicationCommandOptionChoice
 	switch d.Name + " " + sub + " " + f.Name {
-	case "match set-score match", "match void match":
+	case "match fix-score match", "match cancel match", "match set-score match", "match void match": // batch 43: renamed
 		if CanModerate(g, i.Member) {
-			out = b.matchChoices(ctx, g, typed, sub == "void")
+			out = b.matchChoices(ctx, g, typed, sub == "cancel" || sub == "void")
 		}
 	case "restore resolve ref", "restore dismiss ref", "restore undo ref", "restore check ref":
 		if CanModerate(g, i.Member) {

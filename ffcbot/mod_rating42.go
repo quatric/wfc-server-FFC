@@ -27,12 +27,12 @@ func init() {
 	}
 	modCommand.Options = append(modCommand.Options, &discordgo.ApplicationCommandOption{
 		Type: discordgo.ApplicationCommandOptionSubCommandGroup, Name: ratingGroup,
-		Description: "Rating: pairs allowed to play rated from one console or home connection",
+		Description: "Siblings or housemates: let a pair's matches on one console or connection count",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingAllowSub,
-				Description: "Let two players play rated from one console or home connection", Options: pairOpts()},
+				Description: "Let two players' matches count from one console or home connection", Options: pairOpts()},
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingRemoveSub,
-				Description: "Take a pair off that list", Options: pairOpts()},
+				Description: "Take a pair off that list again", Options: pairOpts()},
 		}})
 }
 

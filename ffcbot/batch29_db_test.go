@@ -32,11 +32,11 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 		}
 	}
 	// Members can't; the preview is private and lists the moves and the old channels.
-	b.onInteraction(b.s, slash(testMain, member("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
-	if out := sentText(fg.take()); !strings.Contains(out, "Manage Server") {
+	b.onInteraction(b.s, slash(testMain, member("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
+	if out := sentText(fg.take()); !strings.Contains(out, OwnerAdminText) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, admin("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
+	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
 	calls := fg.take()
 	out := unesc29(sentText(calls))
 	for _, w := range []string{`"flags":64`, "Move this server to 3 channels?", "#start-here", "#battles", "#mod", "<#LB>",
@@ -115,7 +115,7 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 		fg.byName("FFC BOT").ID + `"},{"id":"` + battles + `","name":"battles","type":0,"parent_id":"` + fg.byName("FFC BOT").ID +
 		`"},{"id":"` + mod + `","name":"mod","type":0,"parent_id":"` + fg.byName("FFC BOT").ID + `"}]`
 	fg.take()
-	b.onInteraction(b.s, slash(testMain, admin("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
+	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
 	goID = ""
 	for _, id := range ccxID.FindAllString(sentText(fg.take()), -1) {
 		if strings.HasPrefix(id, "ccx:go:") {

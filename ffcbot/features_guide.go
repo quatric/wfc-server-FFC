@@ -27,13 +27,11 @@ func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
 func ModFeaturesEmbed() *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{
 		Title: "Mod features",
-		Description: "• **Disputes and results:** the dashboard list. `/mod match set-score` decides or corrects a score, `/mod match void` cancels one, `/mod match create` enters a missed match (head mods).\n" +
+		Description: "• **Disputes and results:** the dashboard list. `/mod match fix-score` decides or corrects a score, `/mod match cancel` cancels one, `/mod match enter` enters a missed match (head mods).\n" +
 			"• **Friend-code restores (R-codes):** `/mod restore list`, `check` (the player proves their console), `dismiss`, `undo`. `resolve`: head mods.\n" +
 			"• **Tournaments:** `/mod tournament create`, `start`, `next-round`, `set-result`, `forfeit`, `cancel`, `export`.\n" +
-			"• **Players:** `/mod unlink-player` (others: head mods), `/mod transfer` (head mods), `/mod regulars`: regulars not seen 5+ days (head mods).\n" +
-			"• **Numbers:** `/mod stats` (last 7 days). `/mod export`: ratings and matches as CSV (head mods).\n" +
-			"• **Tier list and errors:** `/mod tier-set`, `tier-remove`, `tier-image`. `/mod error-list`; `/mod error-edit` (head mods).\n" +
-			"• **Server setup:** `/mod setup channels`, `create_channels`, `consolidate` (Manage Server).\n" +
+			"• **Players:** `/mod unlink-player` (others: head mods).\n" +
+			"• **Tier list:** `/mod tier-set`, `tier-remove`, `tier-image`.\n" +
 			"Every answer here is private to you. The bot never DMs anyone.",
 	}
 }

@@ -46,14 +46,14 @@ var setupOptions17b = []*discordgo.ApplicationCommandOption{
 }
 
 func init() {
-	setupCommand.Options = append(setupCommand.Options, setupOptions17b...) // batch 29: /mod setup channels
+	setupCommand.Options = append(setupCommand.Options, setupOptions17b...) // batch 29: /admin setup channels
 	for _, c := range commands {
 		if c.Name == "settings" {
 			c.Options = append(c.Options, tierSettingOption) // tiers.go
 		}
 	}
-	modCommand.Options = append(modCommand.Options, errorSubcommands17b...) // errorcodes_db.go
-	commands = append(commands, contextMenus17b...)                         // contextmenu.go
+	adminCommand.Options = append(adminCommand.Options, errorSubcommands17b...) // errorcodes_db.go; batch 43: /admin
+	commands = append(commands, contextMenus17b...)                             // contextmenu.go
 }
 
 // route17b handles the interactions this batch adds; true = handled (onInteraction returns).
