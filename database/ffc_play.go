@@ -88,6 +88,8 @@ var (
 	ErrLinkTooManyRequests = errors.New("too_many_requests")
 	ErrLinkNoChallenge     = errors.New("no_free_challenge")
 	ErrBadDiscordID        = errors.New("bad_discord_id")
+	// ErrLinkConsoleOtherAccount (batch 37): CompleteDiscordLink refused, the console belongs to another account.
+	ErrLinkConsoleOtherAccount = errors.New("console_linked_to_other_account")
 )
 
 func (c *Connection) CreateFFCPlayTables() error {
@@ -291,6 +293,24 @@ func (c *Connection) CompleteDiscordLink(pid, challenge uint32, device string, n
 	}
 	if err != nil {
 		return false, "", err
+	}
+	// Batch 37 (red team B3, /link social engineering): the console already belongs to ANOTHER Discord account (one
+	// of its other saves is linked there). A player tricked into adding someone's "friend code" (the challenge) would
+	// otherwise link this save to the trickster. The request is closed (status failed) and nothing is linked; a
+	// console shared by two people with their own Discord accounts needs a mod for the second link.
+	var otherOwner bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users me JOIN users u ON u.user_id = me.user_id AND u.profile_id <> me.profile_id
+		JOIN ffc_discord_links l ON l.profile_id = u.profile_id WHERE me.profile_id = $1 AND l.discord_id <> $2)`, int64(pid), discordID).Scan(&otherOwner); err != nil {
+		return false, "", err
+	}
+	if otherOwner {
+		if _, err = tx.Exec(ctx, `UPDATE ffc_discord_link_requests SET done_at = $2 WHERE id = $1`, reqID, now); err != nil {
+			return false, "", err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return false, "", err
+		}
+		return false, discordID, ErrLinkConsoleOtherAccount
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO ffc_discord_links (profile_id, discord_id, device, linked_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (profile_id) DO NOTHING`, int64(pid), discordID, truncate(device, 16), now)

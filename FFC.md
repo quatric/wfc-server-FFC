@@ -489,3 +489,14 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `ambiguous_profile` (one per attempt since batch 12), plus, for the older rejected rows, `SELECT count(DISTINCT
   (ingame_name, created_at)) FROM ffc_restore_requests WHERE reason = 'ambiguous_profile' AND review_ref = 0` (the
   rows of one attempt share the transaction's created_at).
+- /link social engineering (red team B3): someone runs /link with a victim's friend code and tells the victim to add
+  "my friend code" (the challenge). From the server's side the legit flow and the trick are identical (the console
+  owner adds a code), so no server-only rule can tell them apart; what closes it needs a confirmation the victim
+  understands (a bot or in-game step). Server mitigations in batch 37: (1) a console that already belongs to one
+  Discord account (one of its saves is linked there) is never linked to another account by a challenge: the request
+  closes as `failed` (cost: a console shared by two people with their own Discord accounts needs a mod for the
+  second link); (2) every completed or refused link is an `ffc_discord_link` event {profile_id, discord_id, result}
+  in `events`, so mods can audit and undo (`/mod unlink-player`). The bot's link steps already warn players never to
+  add a code someone else sends. Options for later (bot side): the bot posts "<name> was linked to @user" in the
+  player's server so a victim notices; or a second step where the linked account must answer within N minutes in a
+  channel the victim sees.

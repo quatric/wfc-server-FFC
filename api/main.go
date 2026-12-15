@@ -46,6 +46,8 @@ var registeredEventTypes = []string{
 	// Batch 37: local PvE (sake/ffc_pve.go): a CPU battle started, and its result (pve_result was webhook-only).
 	"pve_started",
 	"pve_result",
+	// Batch 37: every completed or refused Discord link (ffcplay), for mods auditing /link (red team B3).
+	"ffc_discord_link",
 }
 
 func StartServer(reload bool) {

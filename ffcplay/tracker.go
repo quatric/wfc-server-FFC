@@ -1,6 +1,7 @@
 package ffcplay
 
 import (
+	"errors"
 	"strconv"
 	"sync"
 	"time"
@@ -589,10 +590,15 @@ func (tr *tracker) friend(pid uint32, userID uint64, newPID uint32) {
 	tr.enqueue(func(st Store) {
 		linked, discordID, err := st.CompleteDiscordLink(pid, newPID, device, now)
 		switch {
+		case errors.Is(err, database.ErrLinkConsoleOtherAccount):
+			// Batch 37: the console is already linked to another Discord account (database.CompleteDiscordLink).
+			logging.Warn("FFCPLAY", "Discord link: profile", aurora.Cyan(pid), "NOT linked to", aurora.Cyan(discordID), "- its console belongs to another Discord account")
+			logging.Event("ffc_discord_link", map[string]any{"profile_id": pid, "discord_id": discordID, "result": "refused_other_console"})
 		case err != nil:
 			logging.Error("FFCPLAY", "Discord link for", aurora.Cyan(pid), "failed:", err)
 		case linked:
 			logging.Notice("FFCPLAY", "Discord link: profile", aurora.Cyan(pid), "linked to Discord account", aurora.Cyan(discordID))
+			logging.Event("ffc_discord_link", map[string]any{"profile_id": pid, "discord_id": discordID, "result": "linked"})
 		}
 		// Batch 14: the same friend-bot add can answer an ownership check (restore reviews).
 		if oc, ok := st.(OwnerCheckStore); ok {
