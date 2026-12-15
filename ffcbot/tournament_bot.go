@@ -203,15 +203,20 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	if err != nil || t == nil || t.State != TStateSignup {
-		b.editReply(i, "There's no tournament taking sign-ups here right now.")
-		return
+	// Batch 36 (red team): the game-server calls (up to 10 s each) run before the bot-wide lock is taken, so a slow
+	// game server never holds up reports, buttons and the tick; the sign-up checks are made again under the lock.
+	open := func() (*Tournament, string) {
+		t, err := b.store.ActiveTournament(ctx, g.GuildID)
+		if err != nil || t == nil || t.State != TStateSignup {
+			return nil, "There's no tournament taking sign-ups here right now."
+		}
+		if !t.SignupDeadline.IsZero() && b.now().After(t.SignupDeadline) {
+			return nil, "Sign-ups for **" + escapeName(t.Name) + "** are closed."
+		}
+		return t, ""
 	}
-	if !t.SignupDeadline.IsZero() && b.now().After(t.SignupDeadline) {
-		b.editReply(i, "Sign-ups for **"+escapeName(t.Name)+"** are closed.")
+	if _, msg := open(); msg != "" {
+		b.editReply(i, msg)
 		return
 	}
 	user := i.Member.User.ID
@@ -226,6 +231,13 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 	}
 	if b.bannedSet(ctx)[user] {
 		b.editReply(i, "A banned game can't join tournaments.")
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t, msg := open()
+	if msg != "" {
+		b.editReply(i, msg)
 		return
 	}
 	rating := StartRating
