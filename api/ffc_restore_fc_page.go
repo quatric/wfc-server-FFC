@@ -131,6 +131,9 @@ function showCategory(cat,ref){
   t=r?"This one needs "+OWNER+" to finish it. Your request is saved as "+r+". Message "+OWNER+" in our Discord with that "+
    "code; it is all they need, so don't post your friend code. Trying again won't change this.\n":
    "This one needs "+OWNER+" to finish it. Message "+OWNER+" in our Discord: ";
+ }else if(cat==="go_online"){
+  t="Go online with your new save (Nintendo WFC settings \u2192 connect), keep it connected, then submit again."+
+   (r?"\nStill stuck? Message "+OWNER+" in our Discord with this code: "+r+"\n":"\nStill stuck? Message "+OWNER+" in our Discord: ");
  }else if(cat==="already_restored_save"){
   t="This save already has its old friend code. If the game still shows error 60000, message "+OWNER+" in our Discord with your R-code"+
    (r?": "+r+"\n":". ");

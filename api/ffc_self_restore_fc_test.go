@@ -511,3 +511,17 @@ func TestFFCRestoreFCRejectionsStats(t *testing.T) {
 		t.Fatalf("db error: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// Batch 37 (C2b): an ambiguous attempt with no candidate online answers category go_online (with the R-code); one with
+// candidates online keeps needs_admin. The page has the go-online text.
+func TestSelfRestoreGoOnlineCategory(t *testing.T) {
+	if c := ffcRestoreResultCategory(database.SelfServiceRestoreResult{Reason: "ambiguous_profile", NoCandidateOnline: true, PendingReview: true}); c != "go_online" {
+		t.Fatal(c)
+	}
+	if c := ffcRestoreResultCategory(database.SelfServiceRestoreResult{Reason: "ambiguous_profile", PendingReview: true}); c != "needs_admin" {
+		t.Fatal(c)
+	}
+	if !strings.Contains(ffcRestoreFCHTML, "Go online with your new save (Nintendo WFC settings") || !strings.Contains(ffcRestoreFCHTML, `cat==="go_online"`) {
+		t.Fatal("page lacks the go_online text")
+	}
+}

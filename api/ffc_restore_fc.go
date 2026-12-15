@@ -154,7 +154,20 @@ const (
 	ffcRestoreCategoryNeedsAdmin = "needs_admin"
 
 	ffcRestoreCategoryAlreadyRestored = database.ReasonAlreadyRestoredSave
+
+	// ffcRestoreCategoryGoOnline (batch 37, C2b): an ambiguous attempt (several fresh profiles under the name) in
+	// which none was online. Kept for review as before, but the page tells the player the one step that lets the
+	// server pick their save itself: go online with the new save, stay connected, submit again.
+	ffcRestoreCategoryGoOnline = "go_online"
 )
+
+// ffcRestoreResultCategory is ffcRestoreCategory for a whole result (batch 37: go_online).
+func ffcRestoreResultCategory(r database.SelfServiceRestoreResult) string {
+	if r.Reason == "ambiguous_profile" && r.NoCandidateOnline {
+		return ffcRestoreCategoryGoOnline
+	}
+	return ffcRestoreCategory(r.Reason)
+}
 
 // ffcRestoreCategory maps an internal rejection reason to the player-facing category. Anything not listed -
 // including reasons added in the future - is needs_admin, so a new reason can never leak detail to the client.
@@ -258,7 +271,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		// The daily funnel keeps counting an ambiguous attempt as needs_admin + ambiguous, as before (stats only).
 		// already_restored_save (batch 24) has no funnel column of its own: it is counted under needs_admin.
 		ffccollect.RestoreRejected(ffcRestoreCategory(result.Reason), strings.HasPrefix(result.Reason, "ambiguous_"), result.Candidates)
-		replyRestoreRejected(w, ffcRestoreCategory(result.Reason), ffcRestoreRef(result.RequestID))
+		replyRestoreRejected(w, ffcRestoreResultCategory(result), ffcRestoreRef(result.RequestID))
 		return
 	}
 	ffccollect.RestoreSucceeded()

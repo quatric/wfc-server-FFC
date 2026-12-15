@@ -493,3 +493,52 @@ func TestSelfServiceRestoreRecentlyActivePostgres(t *testing.T) {
 		t.Fatalf("restored to recently: %+v %v", r, err)
 	}
 }
+
+// Batch 37 (C2b, owner): several fresh profiles under the typed name, exactly one of them logged in to GPCM: the
+// restore goes to that save (all the single-candidate checks still apply). Two online, or none: the review as before;
+// none online is flagged so the page can say "go online with your new save and submit again".
+func TestSelfServiceRestorePicksTheOnlineCandidatePostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+	const c1, c2, c3 = 7703711, 7703712, 7703713
+	f.users = append(f.users, c1, c2, c3)
+	f.clean()
+	defer f.clean()
+	defer db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE old_profile_id IN (123463711, 123463712, 123463713)`) //nolint:errcheck
+	old := ProfileOnline
+	defer func() { ProfileOnline = old }()
+	online := map[uint32]bool{}
+	ProfileOnline = func(pid uint32) bool { return online[pid] }
+	since := time.Now().Add(-time.Hour)
+
+	// Three saves named "Retry1" (one player making a new save each try); the newest is online.
+	f.user(900003711, c1, "VDEE3711", "Retry1")
+	f.user(900003712, c1, "VDEE3712", "Retry1")
+	f.user(900003713, c1, "VDEE3713", "Retry1")
+	online[900003713] = true
+	r, err := db.SelfServiceRestore("Retry1", since, common.CalcFriendCodeString(123463711, "VDEE"), "")
+	if err != nil || !r.Success || r.NewProfileID != 900003713 || r.OldProfileID != 123463711 {
+		t.Fatalf("3 candidates, 1 online: %+v %v", r, err)
+	}
+	if got := f.pidOf(c1, "VDEE3713"); got != 123463711 {
+		t.Fatal("the online save was not restored", got)
+	}
+
+	// Two online (two consoles): review, not flagged as "go online".
+	f.user(900003714, c2, "VDEE3714", "Retry2")
+	f.user(900003715, c3, "VDEE3715", "Retry2")
+	online[900003714], online[900003715] = true, true
+	r, err = db.SelfServiceRestore("Retry2", since, common.CalcFriendCodeString(123463712, "VDEE"), "")
+	if err != nil || r.Success || !r.PendingReview || r.Reason != "ambiguous_profile" || r.NoCandidateOnline {
+		t.Fatalf("2 online: %+v %v", r, err)
+	}
+
+	// None online: review, flagged.
+	f.user(900003716, c2, "VDEE3716", "Retry3")
+	f.user(900003717, c3, "VDEE3717", "Retry3")
+	r, err = db.SelfServiceRestore("Retry3", since, common.CalcFriendCodeString(123463713, "VDEE"), "")
+	if err != nil || r.Success || !r.PendingReview || r.Reason != "ambiguous_profile" || !r.NoCandidateOnline {
+		t.Fatalf("0 online: %+v %v", r, err)
+	}
+}

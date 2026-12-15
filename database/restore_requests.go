@@ -244,6 +244,28 @@ type SelfServiceRestoreResult struct {
 	Candidates    int // ambiguous_profile: how many fresh profiles matched the name (stats; no names)
 	PendingReview bool
 	NewReview     bool
+	// NoCandidateOnline (batch 37): an ambiguous attempt in which none of the candidates had a live GPCM session. The
+	// page then tells the player to go online with the new save and submit again (ProfileOnline).
+	NoCandidateOnline bool
+}
+
+// ProfileOnline (batch 37) reports whether a profile has a live GPCM session right now; the api package sets it to
+// gpcm.IsLoggedIn at start (the database package can't import gpcm). nil = nobody is online.
+var ProfileOnline func(pid uint32) bool
+
+// onlineCandidates: the candidates with a live GPCM session (only one save per console can be online).
+func onlineCandidates(candidates []User) []User {
+	online := ProfileOnline
+	if online == nil {
+		return nil
+	}
+	var out []User
+	for _, u := range candidates {
+		if online(u.ProfileId) {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 func (c *Connection) CreateRestoreRequestsTable() error {
@@ -375,6 +397,20 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		}
 		return SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 	}
+	// Batch 37 (C2b, owner): several fresh profiles under the name (a player retrying with a new save each time), but
+	// exactly one of them is logged in to GPCM right now: that is the save the player is using (one save per console
+	// can be online), so it becomes the only candidate. It is already locked (the SELECT above) and goes through
+	// exactly the single-candidate path below: the fresh-snapshot already-restored check, checkRestore, the
+	// recently-active review, the per-console limit. None or several online: the review, as before.
+	noneOnline := false
+	if len(candidates) > 1 {
+		online := onlineCandidates(candidates)
+		if len(online) == 1 {
+			candidates = online
+		} else {
+			noneOnline = len(online) == 0
+		}
+	}
 	if len(candidates) > 1 {
 		// Second independent review: a second profile created under the same in-game name within the window is a
 		// cheap way to force every genuine restore attempt for that name into this same branch, so it is recorded
@@ -382,7 +418,9 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		// old_profile_id is 0 (as every other row before a single candidate is picked) since there isn't one target
 		// yet; new_profile_id is each candidate in turn. Batch 12 (audit item A): those rows are now a pending mod
 		// review rather than a plain rejection - see recordReview.
-		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, "ambiguous_profile", "ambiguous_review_limit")
+		res, err := c.recordReview(ctx, tx, candidates, name, friendCode, ip, "ambiguous_profile", "ambiguous_review_limit")
+		res.NoCandidateOnline = noneOnline
+		return res, err
 	}
 
 	candidate := candidates[0]
@@ -723,6 +761,7 @@ const RecentlyActiveWindow = 30 * 24 * time.Hour
 //     owner is trying to come back; the candidate's own console ($3) asking for it is the normal error-60000 case;
 //   - a restore of that id to another console (ffc_restore_requests.old_profile_id) since then, undone or not
 //     (the same console restoring it again after an undo is its own case).
+//
 // The leftover-data check (checkRestore) already refuses an id with any stats, battle, playtime or Plaza rows.
 const queryOldProfileRecentlyActive = `SELECT
 	EXISTS(SELECT 1 FROM events WHERE event_time > LOCALTIMESTAMP - make_interval(secs => $2) AND (

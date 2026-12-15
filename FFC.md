@@ -479,3 +479,13 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `ffc_profile_id_mismatch`, or a restore of it to another console) becomes a pending mod review, reason
   `old_profile_recently_active` (the batch 12 flow: `needs_admin` + R-code; mods use `/restore`). The candidate's own
   console asking for the id (the normal error-60000 case) does not count. Needs `<eventReporting><logToDatabase>`.
+- Restore with several saves under one name (C2b, owner): when more than one fresh profile matches the typed name and
+  exactly one of them is logged in to GPCM right now, that save is the target (one save per console can be online);
+  it then goes through every single-candidate check (already restored, in use, reserved, leftover data, recently
+  active review, per-console limit). None or several online: the `ambiguous_profile` review as before; with none
+  online the answer's category is `go_online` (with the R-code) and the page says "Go online with your new save
+  (Nintendo WFC settings → connect), keep it connected, then submit again." Counting attempts, not rows (one row per
+  candidate; a retry that joins an open review writes no row): events `ffc_self_restore_review` with reason
+  `ambiguous_profile` (one per attempt since batch 12), plus, for the older rejected rows, `SELECT count(DISTINCT
+  (ingame_name, created_at)) FROM ffc_restore_requests WHERE reason = 'ambiguous_profile' AND review_ref = 0` (the
+  rows of one attempt share the transaction's created_at).

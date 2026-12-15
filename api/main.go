@@ -7,6 +7,7 @@ import (
 	"wwfc/ffcbonus"
 	"wwfc/ffccollect"
 	"wwfc/ffcstats"
+	"wwfc/gpcm"
 )
 
 var (
@@ -75,6 +76,8 @@ func StartServer(reload bool) {
 	ffcbonus.NewsSource = ffcNews   // #76 in-game news (ffc_news.go)
 	ffcbonus.BadgeSource = ffcBadge // #78 Plaza ghost badges (ffc_badge.go)
 	ffcstats.Names = ffcLbNames     // #52 leaderboard names (ffc_lbnames.go)
+	// Batch 37 (C2b): the self-service restore picks the one candidate save that is online (gpcm session).
+	database.ProfileOnline = gpcm.IsLoggedIn
 	// Batch 37: the dashboard stores these counters every 15 minutes (ffc_online_samples; only with <ffcStats>).
 	ffccollect.SetOnlineCounts(func() ffccollect.OnlineCounts {
 		c, _ := ffcOnlineNow()
