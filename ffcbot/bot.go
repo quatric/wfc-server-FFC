@@ -810,7 +810,27 @@ func (b *Bot) pollBattles() {
 			log.Printf("cursor save: %v", err)
 			return
 		}
+		b.countCoverage(ctx, sb) // batch 38: every session, linked or not, once (after the cursor moved past it)
 	}
+}
+
+// countCoverage (batch 38 item 2): one server session in coverage_daily by how many of its players are linked.
+func (b *Bot) countCoverage(ctx context.Context, sb ServerBattle) {
+	if err := b.store.AddCoverage(ctx, b.cfg().DayOf()(sb.StartedAt), LinkedCount(sb)); err != nil {
+		log.Printf("coverage %d: %v", sb.ID, err)
+	}
+}
+
+// LinkedCount: how many of the session's two players are linked (0, 1 or 2; one account on both sides counts 2).
+func LinkedCount(sb ServerBattle) int {
+	n := 0
+	if sb.HostDiscord != "" {
+		n++
+	}
+	if sb.GuestDiscord != "" {
+		n++
+	}
+	return n
 }
 
 // NewMatch turns a server battle into the bot's session row: pending, or skipped (too short, or a banned player).
