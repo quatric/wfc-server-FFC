@@ -157,8 +157,8 @@ Reminders and the mod log
   `/tournament drop`: a player leaves (before the start) or forfeits the rest (after).
 - Mod log (`log_channel`, config or `/setup`): every mod action (voids, mod-queue decisions, set-result, forfeits,
   /match, /mod transfer, /mod unlink-player, /mod export, setup changes), forget-me requests, season rollovers, new game-server
-  bans; in the main server also the bot's start (with its version) and a game-server API/poll failure lasting over
-  5 minutes, then its recovery.
+  bans. Batch 43: the bot's start, game-server API/poll failures and recoveries, config reloads and missing bot
+  permissions go to the journal only (`journalctl -u ffcbot`), never to Discord.
 
 New commands
 - `/help` (private), `/setup post_rules` (rules post, pinned when the bot may).
@@ -791,8 +791,8 @@ Elo, self-hosted, no privileged intents.
   - The other servers' queue posts are edited to "✅ Settled by @mod in <server>: …" / "🚫 Voided by @mod in <server>",
     with the same buttons disabled.
   - Every decision (and every other mod action: unlink, transfer, export, /match, restores, error edits, ownership
-    checks) goes to the mod log of EVERY approved server, naming the server, no pings. So do the bot's start line,
-    API/poll health alerts, config reloads and the weekly integrity summary.
+    checks) goes to the mod log of EVERY approved server, naming the server, no pings. So does the weekly integrity
+    summary. (Batch 43: the start line, health alerts and config reloads are journal-only now.)
   - R-codes: the first mod to resolve or dismiss an R-code (or to undo its restore) claims it in `restore_decisions`
     before the game server is asked; a later attempt from any server gets "Already decided by @mod in <server>"; a
     claim whose game-server call failed is released.
@@ -1292,6 +1292,45 @@ FFCBOT_TEST_PG).
 - Established = rated matches of **10+ min** (`established_min_minutes`) vs **5** different players (`established_opponents`), counted from all history. Only established players are on every leaderboard view, get a rating-tier role or count as #1 for the Beat #1 badge; /profile shows "New: on the leaderboard after rated games vs 5 different players (3/5)".
 - Vs a player who isn't established, an established player's change is scaled to **25%** (`unestablished_opponent_factor`), gains and losses; the new player's own change stays whole. Only for sessions started after the deploy (meta `rules42_scale_from`); the card says "Rating change reduced: Tyra is still new (vs 3/5 different players)".
 - Schema (additive): matches `same_origin`, `new_side`, `new_opps`, `new_need`; ratings `opponents`; table `rating_allowed_pairs`. The mod dashboard and the weekly integrity summary count same console / connection matches.
+
+## Batch 43: the mod section, simplified; /admin for the owner (owner @totomam, 2026-12-15)
+Owner: "A lot of mod stuff is weird and confusing for them and some of this info is relevant to me not to them. Ease
+of use and understanding is key" and "Leave server stuff here between you and me, mods are only for moderation and
+basic troubleshooting". This section supersedes the command lists of the earlier sections.
+
+- **`/mod`** (Manage Messages; the bot's checks stay the gate): moderation only.
+  - `match fix-score` (Fix a match's score), `match cancel` (Cancel a match: it stops counting, within 7 days),
+    `match enter` (Enter a match the server missed; head mods). Were `set-score`, `void` and `create`; the old names
+    still work for anything that sends them.
+  - `restore list|resolve|dismiss|undo|check` (friend-code restore requests), `tournament ...`,
+    `rating allow-pair|remove-pair` (batch 42), `tier-set`, `tier-remove`, `tier-image` (the tier list in all its
+    parts stays the mods'), `unlink-player` (a player asks to unlink a game).
+- **`/admin`** (admin43.go; DefaultMemberPermissions Administrator, so mods don't see it): `export`, `stats`,
+  `transfer`, `regulars`, `error-edit`, `error-list`, `setup channels|create_channels|consolidate`. The bot checks
+  again: Administrator in the main server (the config's legacy "main" guild, else the first one listed), or that
+  server's owner. The /admin interaction is refused before it is read, and each moved handler (and its confirm
+  buttons and the error form) checks again, so an old `/mod export` registration can't reach it. The handlers are the
+  old ones; `unwrapAdmin` turns `/admin <sub>` into `/mod <sub>` and `/admin setup <sub>` into the old /setup.
+- **Nothing about the server or the bot in Discord.** The start line, game-server API/database failures and
+  recoveries, refused or done config reloads and missing bot permissions (threads, roles, events) are journal lines
+  (`log.Printf`) only. The mod log keeps the moderation entries (decisions, voids, resolves, transfers, allow-pair,
+  tier changes, setup and error-text changes, season rollovers, bans, the weekly integrity summary). The status
+  embed and the bot's presence show "Game server: online/offline" and the player counts only (no database state,
+  uptime, version or room count).
+- **Mod dashboard**: nothing to do = "**Mod dashboard** / Nothing needs you right now." and the **How to mod**
+  button. Otherwise "**Mod dashboard · N things need you**" and only the non-empty sections: Score disagreements,
+  Tournament matches needing a decision, Neither player showed up, Friend-code restore requests, Suspicious matches
+  (plain sentences from the integrity flags). One plain line per item (names, how long ago; no match numbers,
+  profile numbers or R-codes), a **Decide** or **Review** button each. The regulars count and the "Updated …" line
+  are gone (regulars: `/admin regulars`).
+- **Decisions in plain words**: "Nate's score (3–1) is right" / "Tyra's score (2–3) is right" / "Cancel the match"
+  (mod queue and dashboard); tournament matches: "Nate wins" / "Tyra wins"; restores: "Give the old friend code to
+  this save" (then a confirm, head mods) / "Not theirs: close the request" (a dismiss; the player can ask again).
+- **How to mod** (features_guide.go HowToModEmbed, replaces "Mod features"): by situation, one action each; a
+  "Helping players" part (connecting, error codes, linking, missing match posts, lost friend codes) and "Ask
+  @totomam" (server down, bans, the server or the bot). `/help` → For mods is the short version.
+- **NEW mark**: the leaderboard's NEW mark and legend follow rules42.go `Established` (not yet rated vs 5
+  different players, the configured `established_opponents`), the same rule as /profile's "New" line.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
