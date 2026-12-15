@@ -17,7 +17,7 @@ func TestResultEvents(t *testing.T) {
 		got <- ev
 		data <- d
 	})
-	fake := &fakeResultDB{owners: map[uint32]uint64{1000000101: 4242, 1000000202: 777}}
+	fake := &fakeResultDB{owners: map[uint32]uint64{1000000101: 4242, 1000000202: 777}, names: map[uint32]string{1000000202: "BOB"}}
 	old := resultDB
 	resultDB = fake
 	defer func() { resultDB = old }()

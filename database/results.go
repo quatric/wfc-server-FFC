@@ -171,6 +171,19 @@ func (c *Connection) ProfileExists(profileID uint32) (bool, error) {
 	return ok, err
 }
 
+// ProfileName (batch 37, red team S4): the profile's own in-game name as its console last sent it at GP login
+// (users.last_ingamesn), "" when unknown. A match row shows this, never a name taken from the other player's report.
+func (c *Connection) ProfileName(profileID uint32) (string, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	var name string
+	err := c.pool.QueryRow(ctx, `SELECT COALESCE(last_ingamesn, '') FROM users WHERE profile_id = $1`, int64(profileID)).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}
+
 func nullPid(p uint32) any {
 	if p == 0 {
 		return nil

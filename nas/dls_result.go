@@ -62,6 +62,7 @@ type ResultReport struct {
 type resultStore interface {
 	UserOwnsProfile(userID uint64, profileID uint32) (bool, error)
 	ProfileExists(profileID uint32) (bool, error)
+	ProfileName(profileID uint32) (string, error)
 	StoreMatchReportDetail(r database.MatchReport) (database.StoreResult, error)
 }
 
@@ -201,6 +202,7 @@ func dlsResult(ctx context.Context, moduleName string, fields map[string][]byte)
 		return []byte("err pair")
 	}
 	m := r.toMatchReport(raw)
+	m.NameA, m.NameB = matchRowName(db, m.PidA, m.NameA, r.MyPID), matchRowName(db, m.PidB, m.NameB, r.MyPID)
 	m.PairSeen = true
 	m.Queue = matchQueueOf(m.PidA, m.PidB)
 	res, err := db.StoreMatchReportDetail(m)
@@ -270,4 +272,24 @@ func matchEvent(res database.StoreResult, m database.MatchReport, reporter uint3
 		data["Second reporter"] = reporter
 	}
 	return ev, data
+}
+
+// resultNameMax: the longest name kept on a match row (the DS name is 10 characters; room for a little more).
+const resultNameMax = 20
+
+// matchRowName (batch 37, red team S4): the name stored for pid on a match row. The report carries both players'
+// names as the REPORTER's console has them, so a modified console could put any text in its opponent's name on the
+// public stats. Each side gets its own name from its own GP login instead (users.last_ingamesn); only when that is
+// unknown does the reporter's own side fall back to the name in the report, and the opponent side to "". Either
+// way control, bidi and format characters are removed (common.CleanDisplayName). The modded leaderboard name, where
+// set, still wins on every stats view (ffcstats.ApplyLinks).
+func matchRowName(db resultStore, pid uint32, reported string, reporter uint32) string {
+	name, err := db.ProfileName(pid)
+	if err != nil || name == "" {
+		name = ""
+		if pid == reporter {
+			name = reported
+		}
+	}
+	return common.CleanDisplayName(name, resultNameMax)
 }

@@ -506,3 +506,9 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   the profile that added it). Caps per 24 h: `MaxLinkRequestsPerDay` 10 /link starts per Discord account
   (`too_many_requests`), 10 ownership checks per Discord player and 30 per starting mod (`too_many_checks`). New
   indexes (discord_id, created_at) on `ffc_discord_link_requests` and `ffc_owner_checks`.
+- Match names (red team S4): a result report carries both players' names as the reporter's console has them, so a
+  modified console could set its opponent's public name. Each side of a stored row now gets its own name from its own
+  GP login (`users.last_ingamesn`); only an unknown reporter falls back to the name in its own report, an unknown
+  opponent gets "". Names are cleaned (control, bidi, format characters dropped, <= 20 characters) when stored and
+  again on every stats view (older rows). The modded leaderboard name still wins where set. Chosen over running the
+  reporter-supplied names through the profanity filter: a filtered forged name is still forged.

@@ -65,6 +65,7 @@ type stalledResults struct{ stalledLbNames }
 
 func (s stalledResults) UserOwnsProfile(uint64, uint32) (bool, error) { s.wait(); return false, nil }
 func (s stalledResults) ProfileExists(uint32) (bool, error)           { s.wait(); return false, nil }
+func (s stalledResults) ProfileName(uint32) (string, error)           { s.wait(); return "", nil }
 func (s stalledResults) StoreMatchReportDetail(database.MatchReport) (database.StoreResult, error) {
 	s.wait()
 	return database.StoreResult{}, nil

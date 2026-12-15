@@ -24,6 +24,7 @@ const (
 
 type fakeResultDB struct {
 	owners   map[uint32]uint64
+	names    map[uint32]string // batch 37: users.last_ingamesn
 	stored   []database.MatchReport
 	lastErr  error
 	status   string // returned status ("" = single)
@@ -34,6 +35,7 @@ func (f *fakeResultDB) UserOwnsProfile(u uint64, p uint32) (bool, error) {
 	return f.owners[p] == u, nil
 }
 func (f *fakeResultDB) ProfileExists(p uint32) (bool, error) { _, ok := f.owners[p]; return ok, nil }
+func (f *fakeResultDB) ProfileName(p uint32) (string, error) { return f.names[p], nil }
 func (f *fakeResultDB) StoreMatchReportDetail(r database.MatchReport) (database.StoreResult, error) {
 	f.stored = append(f.stored, r)
 	st := f.status

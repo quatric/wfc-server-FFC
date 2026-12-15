@@ -1,5 +1,7 @@
 package ffcstats
 
+import "wwfc/common"
+
 // ApplyLinks (ROADMAP #53): rewrite alias profile ids to their canonical profile (pid_a, pid_b, winner) so every
 // stat counts one person once. links maps alias -> canonical (one level, see database/player_links.go). A row that
 // becomes a self-match (both sides the same person) is dropped. The input slice is not modified.
@@ -9,7 +11,14 @@ func ApplyLinks(ms []Match, links map[uint32]uint32) []Match {
 		names = Names()
 	}
 	if len(links) == 0 && len(names) == 0 {
-		return ms
+		// Batch 37 (red team S4): rows stored before batch 37 may hold a reporter-supplied name with bidi or control
+		// characters; every view cleans the stored names.
+		out := make([]Match, len(ms))
+		for i, m := range ms {
+			m.NameA, m.NameB = common.CleanDisplayName(m.NameA, 20), common.CleanDisplayName(m.NameB, 20)
+			out[i] = m
+		}
+		return out
 	}
 	out := make([]Match, 0, len(ms))
 	for _, m := range ms {
@@ -38,7 +47,7 @@ func lbName(names map[uint32]string, links map[uint32]uint32, pid uint32, name s
 	if n, ok := names[pid]; ok {
 		return n
 	}
-	return name
+	return common.CleanDisplayName(name, 20) // batch 37: see ApplyLinks
 }
 
 // Resolve returns the canonical profile id of pid (pid itself when it is not an alias).
