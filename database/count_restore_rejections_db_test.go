@@ -2,6 +2,7 @@ package database
 
 import (
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,10 +17,15 @@ func TestCountRestoreRejectionReasons(t *testing.T) {
 	if os.Getenv("FFC_TEST_PG") != "1" {
 		t.Skip("FFC_TEST_PG != 1")
 	}
-	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer db.Close()
+	// ffc_restore_requests is not in schema.sql; the migration creates it. Without this the test passed only when
+	// another test (api's, or a later one here) had created the table first.
+	if err := db.CreateRestoreRequestsTable(); err != nil {
+		t.Fatal(err)
+	}
 
-	const newPID1, newPID2, newPID3, oldSuccessPID, tooOldPID = 900000600, 900000601, 900000602, 900000603, 900000604
+	const newPID1, newPID2, newPID3, oldSuccessPID, tooOldPID = 900000950, 900000951, 900000952, 900000953, 900000954
 
 	clean := func() {
 		for _, pid := range []uint32{newPID1, newPID2, newPID3, oldSuccessPID, tooOldPID} {
@@ -41,30 +47,31 @@ VALUES (0, $1, $1, $2, $3, '', 'Nate', '0000-0000-0001', $4)`,
 	now := time.Now()
 	since := now.Add(-24 * time.Hour)
 
-	// This server's real ffc_restore_requests table can hold other rows (from other tests run in this same
-	// window, or genuine production rows), so the assertions below are deltas against a baseline taken before
-	// this test's own rows go in, not raw totals.
-	before, err := db.CountRestoreRejectionReasons(since)
-	if err != nil {
-		t.Fatalf("CountRestoreRejectionReasons (baseline): %v", err)
-	}
+	// The table is shared with other tests (and other packages' tests when go test runs packages in parallel), and
+	// any of them can write rejected rows while this test runs, so the rows here carry reasons no other code
+	// writes, and the counts for those reasons are exact.
+	tag := strconv.FormatInt(now.UnixNano(), 36)
+	reasonFC, reasonAmb, reasonOK := "test_fc_"+tag, "test_amb_"+tag, "test_ok_"+tag
 
-	insert(newPID1, "rejected", "invalid_friend_code", now.Add(-time.Hour))
-	insert(newPID2, "rejected", "invalid_friend_code", now.Add(-2*time.Hour))
-	insert(newPID3, "rejected", "ambiguous_profile", now.Add(-time.Hour))
-	insert(oldSuccessPID, "success", "", now.Add(-time.Hour)) // must not be counted at all
-	insert(tooOldPID, "rejected", "invalid_friend_code", now.Add(-48*time.Hour))
+	insert(newPID1, "rejected", reasonFC, now.Add(-time.Hour))
+	insert(newPID2, "rejected", reasonFC, now.Add(-2*time.Hour))
+	insert(newPID3, "rejected", reasonAmb, now.Add(-time.Hour))
+	insert(oldSuccessPID, "success", reasonOK, now.Add(-time.Hour)) // must not be counted at all
+	insert(tooOldPID, "rejected", reasonFC, now.Add(-48*time.Hour))
 
 	after, err := db.CountRestoreRejectionReasons(since)
 	if err != nil {
 		t.Fatalf("CountRestoreRejectionReasons: %v", err)
 	}
 
-	if got := after["invalid_friend_code"] - before["invalid_friend_code"]; got != 2 {
-		t.Fatalf("expected +2 invalid_friend_code (the 48h-old row must be excluded), got +%d (before=%d after=%d)", got, before["invalid_friend_code"], after["invalid_friend_code"])
+	if got := after[reasonFC]; got != 2 {
+		t.Fatalf("expected 2 %s (the 48h-old row must be excluded), got %d", reasonFC, got)
 	}
-	if got := after["ambiguous_profile"] - before["ambiguous_profile"]; got != 1 {
-		t.Fatalf("expected +1 ambiguous_profile, got +%d", got)
+	if got := after[reasonAmb]; got != 1 {
+		t.Fatalf("expected 1 %s, got %d", reasonAmb, got)
+	}
+	if _, ok := after[reasonOK]; ok {
+		t.Fatalf("a success row must never be counted as a rejection reason: %v", after)
 	}
 	if _, ok := after["success"]; ok {
 		t.Fatalf("a success row must never be counted as a rejection reason: %v", after)
