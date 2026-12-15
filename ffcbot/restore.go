@@ -229,6 +229,11 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 		b.defer_(i, true) // the ownership checks come from the game server
 		ctx, cancel := b.ctx()
 		cs, offered := b.reviewChecks(ctx, []int64{ref})
+		if msg := b.ownRestoreRefusal(ctx, g, i.Member, cs, ref, uint32(pid)); msg != "" {
+			cancel()
+			b.editReply(i, msg)
+			return
+		}
 		cancel()
 		b.confirmRestoreDeferred(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
 			restoreCheckSummary(cs, ref, uint32(pid), offered)),
@@ -316,6 +321,10 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 	var text string
 	switch action {
 	case "resolve":
+		if msg := b.ownRestoreRefusal(ctx, g, i.Member, nil, ref, pid); msg != "" {
+			text = msg
+			break
+		}
 		if msg := b.claimRestore(ctx, ref, RestoreKindClose, "resolve", mod, g.GuildID); msg != "" {
 			text = msg
 			break
@@ -386,4 +395,33 @@ func (b *Bot) releaseRestore(ctx context.Context, ref int64, kind, mod string) {
 	if err := b.store.ReleaseRestoreDecision(ctx, ref, kind, mod); err != nil {
 		log.Printf("restore decision release %d: %v", ref, err)
 	}
+}
+
+// ownRestoreRefusal (batch 36, red team): a plain mod can't resolve their own restore: an ownership check of ref
+// that names them as the player, or a target profile linked to their own Discord account. Head mods can. "" = go
+// ahead; else the answer for the mod. cs: ref's checks when already read (nil: read here).
+func (b *Bot) ownRestoreRefusal(ctx context.Context, g *GuildConfig, member *discordgo.Member, cs []OwnerCheck, ref int64, pid uint32) string {
+	if b.isHeadMod(g, member) {
+		return ""
+	}
+	mod := member.User.ID
+	if cs == nil {
+		cs, _ = b.reviewChecks(ctx, []int64{ref})
+	}
+	for _, c := range cs {
+		if c.Ref == refText(ref) && c.DiscordID == mod {
+			return HeadModActionText
+		}
+	}
+	ps, err := b.api.Profiles(ctx, mod)
+	if err != nil {
+		log.Printf("restore resolve %s: profiles of mod %s: %v", refText(ref), mod, err)
+		return "The game server didn't answer. Nothing changed."
+	}
+	for _, p := range ps {
+		if p.ProfileID == pid {
+			return HeadModActionText
+		}
+	}
+	return ""
 }

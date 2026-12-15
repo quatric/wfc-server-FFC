@@ -155,6 +155,10 @@ func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.editReply(i, HeadModOnlyText)
 		return
 	}
+	if b.otherServersSet(ctx, m, g.GuildID) && !b.isHeadMod(g, i.Member) {
+		b.editReply(i, HeadModActionText)
+		return
+	}
 	cp := *m
 	var head string
 	if kind == CorrVoid {

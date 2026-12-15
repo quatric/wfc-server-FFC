@@ -555,6 +555,9 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.replyEphemeral(i, "Pick a player.")
 		return
 	}
+	if u.ID != i.Member.User.ID && !b.requireHeadMod(i, g) { // batch 36 (red team): unlinking anyone else is a head mod's
+		return
+	}
 	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -1471,6 +1474,9 @@ func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
 	prev := m.Report.State
 	if prev == StateFinal && !head {
 		return HeadModOnlyText
+	}
+	if !head && b.otherServersSet(ctx, m, guildID) { // batch 36 (red team)
+		return HeadModActionText
 	}
 	if !m.Report.Void(mod, b.now()) {
 		return VoidRefusedText

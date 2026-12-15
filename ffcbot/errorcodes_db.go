@@ -134,6 +134,9 @@ func (b *Bot) onErrorCommand(i *discordgo.InteractionCreate, g *GuildConfig, sub
 		b.replyEphemeral(i, ErrorListText(rows))
 		return
 	}
+	if !b.requireHeadMod(i, g) { // batch 36 (red team): the /help error text (with its links) is the same everywhere
+		return
+	}
 	n := int(optInt(opts, "code"))
 	rows, err := b.loadErrorRows()
 	if err != nil {
@@ -195,6 +198,9 @@ func ErrorModal(r ErrorRow) *discordgo.InteractionResponseData {
 func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ModalSubmitInteractionData) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	if !b.requireHeadMod(i, g) {
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(d.CustomID, errModalPrefix), ":")

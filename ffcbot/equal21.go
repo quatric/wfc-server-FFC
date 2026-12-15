@@ -225,6 +225,31 @@ func (b *Bot) isHeadMod(g *GuildConfig, member *discordgo.Member) bool {
 	})
 }
 
+// HeadModActionText: the refusal for the actions only head mods may take (red team 2026-12-14, owner-approved
+// batch 36): /mod unlink-player on someone else, /match create, /match set-score and void on another server's
+// tournament set, /mod export, /mod error-edit, /mod restore resolve of the mod's own restore.
+const HeadModActionText = "Only head mods can do this."
+
+// requireHeadMod: true when member is a head mod; otherwise answers HeadModActionText privately and returns false.
+func (b *Bot) requireHeadMod(i *discordgo.InteractionCreate, g *GuildConfig) bool {
+	if b.isHeadMod(g, i.Member) {
+		return true
+	}
+	b.replyEphemeral(i, HeadModActionText)
+	return false
+}
+
+// otherServersSet (batch 36, red team): match m belongs to a set of a tournament run by another server than
+// guildID. A plain mod manages their own server's tournaments only; a head mod any. A tournament that can't be read
+// counts as another server's (refused rather than allowed).
+func (b *Bot) otherServersSet(ctx context.Context, m *Match, guildID string) bool {
+	if m.TID == 0 {
+		return false
+	}
+	t, err := b.store.Tournament(ctx, m.TID)
+	return err != nil || t == nil || t.GuildID != guildID
+}
+
 // HeadModOnlyText: why a mod who isn't a head mod can't change a final result.
 const HeadModOnlyText = "That match is already final: only a head mod can change or void it. Ask one (or settle open disputes yourself)."
 

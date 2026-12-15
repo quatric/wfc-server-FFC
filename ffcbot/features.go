@@ -1158,6 +1158,9 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
+	if !b.requireHeadMod(i, g) { // batch 36 (red team): the export includes players hidden from the leaderboard
+		return
+	}
 	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -1214,6 +1217,9 @@ func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discord
 	sub, opts := subOpts(d)
 	switch sub {
 	case "create":
+		if !b.requireHeadMod(i, g) { // batch 36 (red team): an invented match is rated at once and can decide a set
+			return
+		}
 		b.matchCreate(i, g, opts)
 	case "set-score":
 		b.matchSetScore(i, g, opts)
@@ -1316,6 +1322,10 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 	if prev == StateFinal && !head {
 		b.mu.Unlock()
 		return HeadModOnlyText
+	}
+	if !head && b.otherServersSet(ctx, m, guildID) {
+		b.mu.Unlock()
+		return HeadModActionText
 	}
 	if !m.Report.SetScore(claim, mod, b.now()) {
 		b.mu.Unlock()
