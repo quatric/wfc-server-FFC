@@ -444,3 +444,9 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - ffcbot `bot_events` (its own database): link_started/done/expired, report_posted/answered, final, disputed,
   expired, voided, with the match id; mods see 7-day counts with `/mod stats` (`/stats` before bot batch 16).
 
+
+## Batch 37 (2026-12-15, owner approved): data collection, GP error replies, red-team fixes
+- Deploy markers: the `backend_started` event's data has `commit` (the running release commit) and, when ops wrote
+  one, `reason`: `echo "batch 37 install" | sudo -u wwfc tee /opt/wfc/state/start_reason` right before the restart
+  (read once at backend start, printable ASCII, <= 120 characters, then the file is removed). `backend_stopped` is
+  unchanged.

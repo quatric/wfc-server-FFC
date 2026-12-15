@@ -35,6 +35,9 @@ func buildRevision() string {
 	return "unknown"
 }
 
+// BuildRevision is the running binary's commit (buildRevision), for the backend_started event (batch 37).
+func BuildRevision() string { return buildRevision() }
+
 func commitSafe(c string) bool {
 	if c == "" || len(c) > 64 {
 		return false

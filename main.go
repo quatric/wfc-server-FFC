@@ -143,12 +143,46 @@ type RPCPacket struct {
 	Data    []byte
 }
 
-func connectAndLogEvent(eventType string) {
+func connectAndLogEvent(eventType string, data map[string]any) {
 	var db database.Connection
 	defer db.Close()
-	defer logging.EventSynced(eventType, map[string]any{})
+	defer logging.EventSynced(eventType, data)
 	db = database.Start(config)
 	db.RegisterEvents(config, []string{eventType})
+}
+
+// startReasonFile (batch 37, deploy markers): an optional one-line reason for this start, written by ops before a
+// restart (e.g. "batch 37 install"). Read once at backend start, then removed, so a later crash restart has none.
+const (
+	startReasonFile   = "state/start_reason"
+	startReasonMaxLen = 120
+)
+
+// backendStartedData is the backend_started event's data: the running release commit and, when ops left one in
+// startReasonFile, the reason (printable ASCII only, cut to startReasonMaxLen).
+func backendStartedData(reasonPath string) map[string]any {
+	data := map[string]any{"commit": api.BuildRevision()}
+	raw, err := os.ReadFile(reasonPath)
+	if err != nil {
+		return data
+	}
+	_ = os.Remove(reasonPath)
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(string(raw)) {
+		if b.Len() >= startReasonMaxLen {
+			break
+		}
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			b.WriteByte(' ')
+		case r >= 0x20 && r < 0x7f:
+			b.WriteRune(r)
+		}
+	}
+	if reason := strings.TrimSpace(b.String()); reason != "" {
+		data["reason"] = reason
+	}
+	return data
 }
 
 // backendMain starts all the servers and creates an RPC server to communicate with the frontend
@@ -201,7 +235,8 @@ func backendMain(noSignal, noReload bool) {
 	wg.Wait()
 
 	// Log via event that the backend has started
-	go connectAndLogEvent("backend_started")
+	// Batch 37: with the release commit and an optional ops reason (deploy markers for the dashboard).
+	go connectAndLogEvent("backend_started", backendStartedData(startReasonFile))
 
 	go func() {
 		for {
@@ -395,7 +430,7 @@ func (r *RPCPacket) Shutdown(stateUuid string, _ *struct{}) error {
 		panic(err)
 	}
 
-	connectAndLogEvent("backend_stopped")
+	connectAndLogEvent("backend_stopped", map[string]any{})
 
 	os.Exit(0)
 	return nil
