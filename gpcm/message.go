@@ -209,8 +209,7 @@ func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 
 	case common.MatchTellAddr:
 		if g.QR2IP == 0 || toSession.QR2IP == 0 {
-			logging.Error(g.ModuleName, "Missing QR2 IP")
-			g.replyError(ErrMessage)
+			g.dropMatchMessage("TELL_ADDR: missing QR2 IP")
 			ok = false
 			break
 		}
@@ -303,8 +302,7 @@ func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 
 func (g *GameSpySession) mungeMatchReservation(toSession *GameSpySession, msgMatchData *common.MatchCommandData, toProfileId uint32) bool {
 	if g.QR2IP == 0 {
-		logging.Error(g.ModuleName, "Missing QR2 IP")
-		g.replyError(ErrMessage)
+		g.dropMatchMessage("RESERVATION: missing QR2 IP")
 		return false
 	}
 
@@ -355,8 +353,7 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 	}
 
 	if toSession.Reservation.Version != msgMatchData.Version {
-		logging.Error(g.ModuleName, "Reservation version mismatch")
-		g.replyError(ErrMessage)
+		g.dropMatchMessage("reservation version mismatch")
 		return false
 	}
 
@@ -368,13 +365,12 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 	}
 
 	if g.QR2IP == 0 || toSession.QR2IP == 0 {
-		logging.Error(g.ModuleName, "Missing QR2 IP")
-		g.replyError(ErrMessage)
+		g.dropMatchMessage("RESV_OK: missing QR2 IP")
 		return false
 	}
 
-	if !qr2.ProcessGPResvOK(msgMatchData.Version, *toSession.Reservation.Reservation, *msgMatchData.ResvOK, g.QR2IP, g.User.ProfileId, toSession.QR2IP, uint32(toProfileId)) {
-		g.replyError(ErrMessage)
+	if !processGPResvOK(msgMatchData.Version, *toSession.Reservation.Reservation, *msgMatchData.ResvOK, g.QR2IP, g.User.ProfileId, toSession.QR2IP, uint32(toProfileId)) {
+		g.dropMatchMessage("RESV_OK: the QR2 sessions do not allow it")
 		return false
 	}
 
@@ -389,8 +385,7 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 	// same way mungeMatchReservation already does for the RESERVATION leg.
 	searchId := qr2.GetSearchID(g.QR2IP)
 	if searchId == 0 {
-		logging.Error(g.ModuleName, "Could not get QR2 search ID for IP", aurora.Cyan(fmt.Sprintf("%016x", g.QR2IP)))
-		g.replyError(ErrMessage)
+		g.dropMatchMessage("RESV_OK: no QR2 search ID for " + fmt.Sprintf("%016x", g.QR2IP))
 		return false
 	}
 
@@ -403,6 +398,19 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 	}
 	return true
 }
+
+// dropMatchMessage (batch 37): a match message from an honest client that the server cannot relay because of QR2
+// state it does not control (the sender's or the other side's QR2 session is gone or has no public address yet, a
+// stale reservation). It is dropped with a log line and NO reply: any GP error other than 0x0603/0x0901/0x0B01 makes
+// the DS drop its connection (81010 in matchmaking, decomp), while a dropped RESERVATION / RESV_OK is simply resent
+// by the game (every 3 s) and the search ends with the normal "no match" if it never gets through. Malformed messages,
+// which only a modified client sends, still get the ErrMessage reply.
+func (g *GameSpySession) dropMatchMessage(reason string) {
+	logging.Warn(g.ModuleName, "Match message dropped (no reply):", reason)
+}
+
+// processGPResvOK is qr2.ProcessGPResvOK (a test replaces it).
+var processGPResvOK = qr2.ProcessGPResvOK
 
 // reservationHoldGames: games whose guest RESERVATION is held until the host's self-lookup is answered. FFC only
 // for now (the live-log evidence is FFC's); other games keep the stock relay.
