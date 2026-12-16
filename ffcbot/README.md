@@ -1336,6 +1336,51 @@ basic troubleshooting". This section supersedes the command lists of the earlier
   only established players are listed, so it could never show. /profile keeps "New: …" with the NEW icon, by
   rules42.go `Established` (the configured `established_opponents`).
 
+## Batch 44: a rating per tier, plus the combined one (owner @totomam, 2026-12-16; tiers44.go)
+Owner: "Can we make separate elo leaderboards for each tier and one combined one?" and "The tier letters, the
+achievement for being the top of the leaderboard is only for the combined leaderboard".
+
+- **Tiers** (`FormatTiers`, one list): S+, S, A, B, C, D, E, F. The tier list's odd values (Nigo, D*) are not formats.
+- **Reporting.** Report score's private who-won card gets a second row, a select with **No tier (combined only)** and
+  the 8 tiers. It starts with the player's own earlier tier, else the other player's reported tier, else the tier
+  both players were looking for on the board when the session started (`matches.board_tier`, read before the
+  battle takes them off the board; an entry that ran out during a long session can't prefill). Picking a tier
+  redraws the card; I won / They won / Even / Add battle counts carry it, the score form's title names it
+  ("Score for the whole match (A tier)"). Tournament sets have no tier.
+- **The tier is part of the claim** (`s3-1-0/A`), so Agree means score and tier ("✓ Agree: Nate 3–1 Tyra · A tier",
+  the tier never cut), and a different tier is a mismatch like a different score: "Same score, different tier",
+  Fix mine / Send to mods / the window, then the mods' Decide: "Nate's report (3–1, A tier) is right" / "Tyra's
+  report (3–1, no tier) is right"; the dashboard says "reported different tiers". Without any tier the batch 43
+  labels are unchanged. A pick adopts the other's claim only with the same tier.
+- **Ratings** (elo.go): every rated match moves the combined rating as before; one with a tier also moves that
+  tier's (`PlayerRating.Tiers`), same K rules by the tier's rated matches. Rated or not is decided once per match
+  (caps, same console / network with allowed pairs, tournaments, frozen status): a match counts once against every
+  cap, and a capped match is unrated everywhere. Established per tier = rated 10+ min matches vs 5 different
+  players in that tier (that tier's board, and the 25% scaling of that tier's rating); combined keeps combined
+  status. The replay rebuilds both deterministically; old history has no tier, so every tier starts empty. Seasons
+  never reset ratings, so tier ratings don't reset either.
+- **Leaderboards**: `/leaderboard tier:` Combined (default) or a tier; a tier board lists players established in that
+  tier ("**FFC leaderboard · A tier**", footer "Rated A tier matches vs 5 different players"); the buttons and sort
+  keep the tier. The live board shows combined; the weekly post adds "A tier: #1 Nate" per tier with a rated match
+  in the last 7 days (left out if the rows are too long for the footer to fit).
+- **/profile**: "Tiers: A 1032 · B 1010 (new 2/5)" under the record (tiers with a rated match). Head-to-head stays
+  combined. The result card's title gets " · A tier" and a rated tier match a line "A tier: Nate 1016 ↑16 · Tyra
+  984 ↓16".
+- **Combined only**: the Beat #1 badge, the rating-tier roles (Bronze/Silver/…), tournament seeding. Level roles
+  unchanged.
+- **Mods**: `/mod match fix-score` and `enter` get an optional `tier` (No tier or a tier; left out on fix-score =
+  keep the match's tier, else the tier both reports name). How to mod: "A match has the wrong tier → fix-score with
+  the same score and the right tier". /help Rating and the Features list get one line each (the Rating topic's
+  other lines were shortened to stay within 600 characters).
+- **Export** (`/admin export`): sessions CSV gains `tier`, `tier_delta_a`, `tier_delta_b`; a third file
+  `ffc-tier-ratings.csv` (discord_id, tier, rating, rated_sessions, wins, losses, draws, opponents, last_rated_at).
+- **Schema** (store_batch44.go, additive): matches `tier`, `board_tier`, `tier_delta_a/b`, `tier_after_a/b`; table
+  `ratings_tier (discord_id, tier, rating, rated, wins, losses, draws, opponents, last_rated_at; PK discord_id,
+  tier)`, rewritten with `ratings` by every replay (a separate table so every reader of the combined rating is
+  unchanged). Each side's claimed tier lives in `claim_a` / `claim_b`. A transfer or forget-me drops the old
+  account's tier rows. No game-server change.
+- Tests: batch44_test.go, batch44_db_test.go.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
