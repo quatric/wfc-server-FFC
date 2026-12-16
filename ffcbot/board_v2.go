@@ -23,10 +23,12 @@ import (
 // (and anyone on the live leaderboard, livelb.go) gets a private copy they can turn themselves.
 
 const (
-	boardPer     = 20
-	boardPrefix  = uxPrefix + "lb:"  // ux:lb:<scope>:<sort>:<page>:<owner>:<prev|next|me>[:<tier>]
-	boardSelect  = uxPrefix + "lbs:" // ux:lbs:<scope>:<owner>[:<tier>]
-	activeWindow = 30 * 24 * time.Hour
+	boardPer    = 20
+	boardPrefix = uxPrefix + "lb:"  // ux:lb:<scope>:<sort>:<page>:<owner>:<prev|next|me>[:<tier>]
+	boardSelect = uxPrefix + "lbs:" // ux:lbs:<scope>:<owner>[:<tier>]
+	// batch 46 (owner: "I don't see a tier selection"): the tier select under the sort select
+	boardTierSelect = uxPrefix + "lbt:" // ux:lbt:<scope>:<sort>:<owner>
+	activeWindow    = 30 * 24 * time.Hour
 
 	SortRating = "r"
 	SortLevel  = "l"
@@ -169,7 +171,20 @@ func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 			MenuType: discordgo.StringSelectMenu, CustomID: boardSelect + q.Scope + ":" + q.Owner + tier, Placeholder: "Sort by…",
 			Options: []discordgo.SelectMenuOption{opt("Rating", SortRating), opt("Level", SortLevel), opt("Most active", SortActive)},
 		}}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+			MenuType: discordgo.StringSelectMenu, CustomID: boardTierSelect + q.Scope + ":" + q.Sort + ":" + q.Owner, Placeholder: "Tier…",
+			Options: boardTierOptions(q.Tier),
+		}}},
 	}
+}
+
+// boardTierOptions: Combined, then each tier (batch 46); the current one is selected.
+func boardTierOptions(cur string) []discordgo.SelectMenuOption {
+	opts := []discordgo.SelectMenuOption{{Label: "Combined", Value: "all", Default: cur == ""}}
+	for _, t := range FormatTiers {
+		opts = append(opts, discordgo.SelectMenuOption{Label: t + " tier", Value: t, Default: cur == t})
+	}
+	return opts
 }
 
 // ParseBoardButton reads a boardPrefix custom id.
@@ -270,7 +285,20 @@ func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig,
 func (b *Bot) onBoardComponent(i *discordgo.InteractionCreate, g *GuildConfig, id string) {
 	var q BoardQuery
 	act := ""
-	if strings.HasPrefix(id, boardSelect) {
+	if strings.HasPrefix(id, boardTierSelect) { // batch 46: the tier select keeps the scope and sort
+		parts := strings.Split(strings.TrimPrefix(id, boardTierSelect), ":")
+		v := i.MessageComponentData().Values
+		if len(parts) != 3 || len(v) != 1 {
+			return
+		}
+		q = BoardQuery{Scope: parts[0], Sort: parts[1], Page: 1, Owner: parts[2]}
+		if v[0] != "all" {
+			q.Tier = v[0]
+		}
+		if !validQuery(q) {
+			return
+		}
+	} else if strings.HasPrefix(id, boardSelect) {
 		parts := strings.Split(strings.TrimPrefix(id, boardSelect), ":")
 		v := i.MessageComponentData().Values
 		if (len(parts) != 2 && len(parts) != 3) || len(v) != 1 {

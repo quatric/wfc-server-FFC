@@ -33,7 +33,7 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onQuickTier(i, rest)
 	case "pm":
 		b.onMoreStats(i, g, rest)
-	case "lb", "lbs":
+	case "lb", "lbs", "lbt": // lbt: batch 46, the tier select
 		b.onBoardComponent(i, g, id)
 	}
 }
