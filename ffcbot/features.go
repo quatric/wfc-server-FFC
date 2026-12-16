@@ -419,7 +419,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 	case HelpRating:
 		return strings.Join([]string{"**Rating**",
 			"• One Elo rating per account, from **1000**.",
-			"• One change per match: more battle wins = a win; same wins = a draw.",
+			"• One change per match. Same number of wins = a draw.",
 			fmt.Sprintf("• Limits: **%d** a day, **%d** a week vs one player; **%d** a day in all (from 6 AM Eastern).",
 				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated),
 			"• Over a limit, or one console or connection: no change (mods can allow a pair).", // batch 42

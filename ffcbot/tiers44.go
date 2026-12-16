@@ -110,11 +110,12 @@ func parseTierCode(s string) (string, bool) {
 	return "", false
 }
 
-// TierSelectOptions: "No tier (combined only)" and one "<t> tier" per FormatTiers entry (9 options), current marked.
+// TierSelectOptions: the who-won card's tier select, short labels: "No tier", then "S+" … "F" (9 options), current
+// marked.
 func TierSelectOptions(current string) []discordgo.SelectMenuOption {
-	opts := []discordgo.SelectMenuOption{{Label: "No tier (combined only)", Value: tierNone, Default: current == ""}}
+	opts := []discordgo.SelectMenuOption{{Label: "No tier", Value: tierNone, Default: current == ""}}
 	for _, t := range FormatTiers {
-		opts = append(opts, discordgo.SelectMenuOption{Label: TierName(t), Value: t, Default: current == t})
+		opts = append(opts, discordgo.SelectMenuOption{Label: t, Value: t, Default: current == t})
 	}
 	return opts
 }

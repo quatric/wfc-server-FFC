@@ -405,7 +405,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	}
 	m.Report.Answer(ClaimB, ClaimDNF, t0.Add(time.Minute))
 	s := BattleText(m)
-	if !strings.Contains(s, "<@111> says <@111> 3–2 <@222> (1 draw) · <@222> says it didn't finish") || !strings.Contains(s, "a mod decides") {
+	if !strings.Contains(s, "<@111> says <@111> 3–2 <@222> (1 draw) · <@222> says it didn't finish") || !strings.Contains(s, "A mod decides") {
 		t.Fatal(s)
 	}
 	row = BattleButtons(m, "Nate", strings.Repeat("T", 50))[0].(discordgo.ActionsRow)

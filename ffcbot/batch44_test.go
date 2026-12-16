@@ -67,14 +67,16 @@ func TestBatch44Prefill(t *testing.T) {
 	m := &Match{ID: 12, A: "1", B: "2", BoardTier: "A"}
 	m.Report = Report{State: StatePending}
 	text, comps := ResultPicker(m)
-	if !strings.Contains(text, "Tier: **A tier** (from the board)") || len(comps) != 2 {
+	if text != "**Who won?**\nTier: **A** (from the board)\n-# You can add the battle counts after." || len(comps) != 2 ||
+		strings.Contains(text, "More battle wins") || strings.Contains(text, "#12") {
 		t.Fatal(text, comps)
 	}
 	if id := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID; id != "ux:q:12:won:A" {
 		t.Fatal(id)
 	}
 	sel := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if len(sel.Options) != 9 || sel.CustomID != "ux:qt:12" || sel.Options[0].Label != "No tier (combined only)" {
+	if len(sel.Options) != 9 || sel.CustomID != "ux:qt:12" || sel.Options[0].Label != "No tier" || sel.Options[1].Label != "S+" ||
+		sel.Options[8].Label != "F" {
 		t.Fatal(sel)
 	}
 	for _, o := range sel.Options {
@@ -98,13 +100,16 @@ func TestBatch44Prefill(t *testing.T) {
 		t.Fatal("tournament set")
 	}
 	none := &Match{ID: 13}
-	if text, comps := ResultPicker(none); !strings.Contains(text, "Tier: **none** (combined rating only)") ||
+	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: **none**: pick one below if you played a tier.\n") ||
 		comps[0].(discordgo.ActionsRow).Components[3].(discordgo.Button).CustomID != "ux:q:13:dnf:none" {
 		t.Fatal(text)
 	}
 	// The score form carries the tier and names it; old ids still read.
 	f := ScoreModalTier(12, ClaimA, "", "S+")
-	if f.CustomID != "score:12:S+" || f.Title != "Score for the whole match (S+ tier)" || utf8.RuneCountInString(f.Title) > 45 {
+	if f.CustomID != "score:12:S+" || f.Title != "Battle counts (S+ tier)" || utf8.RuneCountInString(f.Title) > 45 {
+		t.Fatal(f.CustomID, f.Title)
+	}
+	if f := ScoreModalTier(12, ClaimA, "", ""); f.Title != "Battle counts" {
 		t.Fatal(f.CustomID, f.Title)
 	}
 	for id, want := range map[string]string{"score:12:S+": "S+", "score:12:none": "", "score:12": ""} {
@@ -176,7 +181,8 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	m := &Match{ID: 9, A: "1", B: "2", Report: r}
-	if s := BattleText(m); !strings.Contains(s, "<@1> 3–1 <@2> (A tier)") || !strings.Contains(s, "<@1> 3–1 <@2> (no tier)") {
+	if s := BattleText(m); !strings.Contains(s, "**Agree** or **Report score**. A mod decides <t:") || strings.Contains(s, "to fix yours") ||
+		!strings.Contains(s, "<@1> 3–1 <@2> (A tier)") || !strings.Contains(s, "<@1> 3–1 <@2> (no tier)") {
 		t.Fatal(s)
 	}
 	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0); !strings.Contains(s, "Same score, different tier") ||
@@ -555,7 +561,7 @@ func TestBatch44FixScoreTier(t *testing.T) {
 
 func TestBatch44TextAndExport(t *testing.T) {
 	g := &GuildConfig{GuildID: "1"}
-	if h := HelpTopic(g, HelpRating); !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`). Combined counts everything.") {
+	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`). Combined counts everything.") {
 		t.Fatal(h)
 	}
 	if d := HowToModEmbed().Description; !strings.Contains(d, "wrong tier → `/mod match fix-score` with the same score and the right tier") {

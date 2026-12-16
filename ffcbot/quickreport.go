@@ -92,15 +92,17 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 	btn := func(label, pick string, style discordgo.ButtonStyle) discordgo.MessageComponent {
 		return discordgo.Button{Label: label, Style: style, CustomID: uxPrefix + "q:" + id + ":" + pick + ":" + tierCode(tier)}
 	}
-	text := "**Who won match `#" + id + "`?**\nMore battle wins = won. You can add the battle counts after.\n"
+	// Owner (batch 44): plain and short; the post the card belongs to already names the match.
+	text := "**Who won?**\n"
 	switch {
 	case tier == "":
-		text += "Tier: **none** (combined rating only). Played in a tier? Pick it below."
+		text += "Tier: **none**: pick one below if you played a tier."
 	case tier == m.BoardTier:
-		text += "Tier: **" + TierName(tier) + "** (from the board). Wrong? Pick another below."
+		text += "Tier: **" + tier + "** (from the board)"
 	default:
-		text += "Tier: **" + TierName(tier) + "**. Wrong? Pick another below."
+		text += "Tier: **" + tier + "**"
 	}
+	text += "\n-# You can add the battle counts after."
 	return text, []discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			btn("I won", pickWon, discordgo.SuccessButton),

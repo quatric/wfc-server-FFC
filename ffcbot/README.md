@@ -1346,7 +1346,11 @@ achievement for being the top of the leaderboard is only for the combined leader
   both players were looking for on the board when the session started (`matches.board_tier`, read before the
   battle takes them off the board; an entry that ran out during a long session can't prefill). Picking a tier
   redraws the card; I won / They won / Even / Add battle counts carry it, the score form's title names it
-  ("Score for the whole match (A tier)"). Tournament sets have no tier.
+  ("Battle counts (A tier)"). Tournament sets have no tier. The card (owner: plain and short): "**Who won?**",
+  "Tier: **A** (from the board)" or "Tier: **none**: pick one below if you played a tier.", "-# You can add the
+  battle counts after."; the select says "No tier", "S+" … "F". "More battle wins = won" is gone everywhere (the
+  card, /help Rating: "One change per match. Same number of wins = a draw."). The mismatch post ends "They don't
+  match: select ✓ Agree or Report score. A mod decides <time> otherwise."
 - **The tier is part of the claim** (`s3-1-0/A`), so Agree means score and tier ("✓ Agree: Nate 3–1 Tyra · A tier",
   the tier never cut), and a different tier is a mismatch like a different score: "Same score, different tier",
   Fix mine / Send to mods / the window, then the mods' Decide: "Nate's report (3–1, A tier) is right" / "Tyra's

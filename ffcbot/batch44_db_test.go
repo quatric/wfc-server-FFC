@@ -50,7 +50,7 @@ func TestBatch44FlowPostgres(t *testing.T) {
 	// Report score: the card starts with the board's tier.
 	g.take()
 	b.onInteraction(b.s, button(testMain, member("111"), "rep:4401:score"))
-	if out := sentText(g.calls21()); !strings.Contains(out, "Tier: **A tier** (from the board)") || !strings.Contains(out, "ux:q:4401:won:A") {
+	if out := sentText(g.calls21()); !strings.Contains(out, "Tier: **A** (from the board)") || !strings.Contains(out, "ux:q:4401:won:A") {
 		t.Fatal(out)
 	}
 	// "I won" in A tier; the post's Agree names the tier; Tyra agrees: final with the tier.

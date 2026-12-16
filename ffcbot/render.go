@@ -105,8 +105,8 @@ func BattleText(m *Match) string {
 		return t
 	case StateWaiting:
 		if r.Mismatch() {
-			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select "+iconText("ui_check", "**Agree**")+" or **Report score** to fix yours. "+
-				"Else a mod decides %s.", head, mention(m.A), claimTextVs(m, r.ClaimA, r.ClaimB), mention(m.B), claimTextVs(m, r.ClaimB, r.ClaimA),
+			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select "+iconText("ui_check", "**Agree**")+" or **Report score**. "+
+				"A mod decides %s otherwise.", head, mention(m.A), claimTextVs(m, r.ClaimA, r.ClaimB), mention(m.B), claimTextVs(m, r.ClaimB, r.ClaimA),
 				ts(r.FirstAt.Add(r.Window()), "R"))
 			if m.Reminder == ReminderWindow {
 				t += "\n" + iconPrefix("ui_timer") + "About 6 h left to agree."
@@ -338,10 +338,11 @@ func scoreModal(matchID int64, side, prev, tier string, tiered bool) *discordgo.
 		}}}
 	}
 	id, title := scoreModalPrefix+strconv.FormatInt(matchID, 10), "Score for the whole match"
-	if tiered {
+	if tiered { // the form from "Add battle counts"
+		title = "Battle counts"
 		id += ":" + tierCode(tier)
 		if tier != "" {
-			title += " (" + TierName(tier) + ")" // at most 34 characters (Discord: 45)
+			title = "Battle counts (" + TierName(tier) + ")" // owner: short (Discord: at most 45)
 		}
 	}
 	return &discordgo.InteractionResponseData{
