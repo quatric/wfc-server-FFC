@@ -147,6 +147,7 @@ form.addEventListener("submit",function(ev){
 //     last IP after that long without a login (except under an active ban), IPs in the event log, restore-request
 //     IPs. Friend codes, names, raw battle reports, device ids and ownership checks are kept.
 //   - country counts (ffcstats, only with a countryDB): daily totals per country, never an address or a location.
+//   - network history (batch 47/49): keyed hashes of the /24 or /64 only, ffc_net_history, deleted after 30 days.
 //   - server log files: ~30 days (journald and /opt/wfc/logs retention on the host, ops 2026-12-02).
 //   - backups: 14 days (nightly dump cron, ops).
 //   - webhooks: logging/webhook.go webhookDropKeys never sends IPs, device ids, friend codes.
@@ -168,11 +169,15 @@ own code.</li>
 <li>Team Plaza teams and game records you upload.</li>
 <li>Server logs: connections, logins and errors, with IP addresses.</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
+<li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
+first part of your IP address, which can't be turned back into it), so the server can tell when two profiles used
+the same home connection.</li>
 {{COUNTRY}}</ul>
 <h2>How long</h2>
 <ul>
 <li>IP addresses: cleared after {{RETENTION}}. On your profile that counts from your last login (kept longer only
 while a ban on that profile is still running); event records and the restore page too.</li>
+<li>Scrambled network codes: deleted after 30 days.</li>
 <li>Friend codes, names, battle reports, device IDs and ownership checks: kept.</li>
 {{COUNTRY_KEPT}}<li>Never a precise location.</li>
 <li>Server log files are kept for about 30 days.</li>
