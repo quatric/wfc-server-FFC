@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"log"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
@@ -161,4 +164,31 @@ func TestBatch43AdminRoutes(t *testing.T) {
 	if _, ok := unwrapAdmin(discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("tier-set")}}); ok {
 		t.Fatal("/admin tier-set is not an /admin subcommand")
 	}
+}
+
+// journal: what the bot logs (log.Printf) while a test runs (owner actions go there, batch 43).
+type journal struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (j *journal) Write(p []byte) (int, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.buf.Write(p)
+}
+
+func (j *journal) String() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.buf.String()
+}
+
+func captureJournal(t *testing.T) *journal {
+	t.Helper()
+	j := &journal{}
+	old, flags := log.Writer(), log.Flags()
+	log.SetOutput(j)
+	t.Cleanup(func() { log.SetOutput(old); log.SetFlags(flags) })
+	return j
 }

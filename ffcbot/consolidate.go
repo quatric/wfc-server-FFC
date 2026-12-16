@@ -221,7 +221,7 @@ func (b *Bot) consolidate(i *discordgo.InteractionCreate, g *GuildConfig) string
 	if len(old) > 0 {
 		out = append(out, "You can delete the old channels now: "+channelList(old)+". I never delete channels.")
 	}
-	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" ran /admin setup consolidate: the bot now uses "+
+	b.ownerLog(mention(i.Member.User.ID) + " ran /admin setup consolidate in " + g.GuildID + ": the bot now uses " +
 		fmt.Sprintf("<#%s>, <#%s> and <#%s>.", ids["start-here"], ids["battles"], ids["mod"]))
 	log.Printf("consolidate in %s by %s: %d old channel(s) listed", g.GuildID, i.Member.User.ID, len(old))
 	return strings.Join(out, "\n") + "\n\n" + b.setupSummary(&cur)

@@ -527,7 +527,7 @@ func TestDashboardTexts(t *testing.T) {
 	if len(rows) != 5 || n != 25 {
 		t.Fatal(len(rows), n)
 	}
-	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {
+	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide score: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {
 		t.Fatal(bt)
 	}
 	d = DashData{Now: now, Integrity: &IntegrityReport{Sessions: 1}} // nothing flagged: the empty state

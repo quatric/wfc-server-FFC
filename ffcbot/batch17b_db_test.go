@@ -664,11 +664,12 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	if out := sentText(rd.take()); !strings.Contains(out, "errmod:86000:86999") || !strings.Contains(out, "whole range") {
 		t.Fatal(out)
 	}
+	j := captureJournal(t)
 	b.onInteraction(b.s, errForm(testMain, mod, "errmod:86420:86420", map[string]string{"title": "Opponent unreachable",
 		"steps": "Both of you restart the game. See {restore_url} if 60000."}))
 	calls := rd.take()
-	logs := modLogPosts(calls)
-	if len(logs) != 1 || !strings.Contains(logs[0], `\u003c@`+testMod+`\u003e edited the /help error text of 86420`) {
+	// Batch 43 (owner): an owner action: the journal, not the mod log.
+	if logs := modLogPosts(calls); len(logs) != 0 || !strings.Contains(j.String(), "owner action: <@"+testMod+"> edited the /help error text of 86420") {
 		t.Fatal(sentText(calls))
 	}
 	if !strings.Contains(sentText(calls), "Opponent unreachable") {

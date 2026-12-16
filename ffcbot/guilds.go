@@ -221,7 +221,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
-	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /admin setup.")
+	b.ownerLog(mention(i.Member.User.ID) + " changed the FFC BOT settings of " + g.GuildID + " with /admin setup.")
 	b.editReply(i, text)
 }
 

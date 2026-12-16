@@ -65,7 +65,7 @@ func TestBatch43NoSystemPostsInSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := regexp.MustCompile(`\b(modLogAll|modLog|modQueueNote|sendTo|postMessage)\(`)
-	bad := regexp.MustCompile(`(?i)FFC BOT started|answering again|not answering|has been failing|Config reload|Config reloaded|Give the bot \*\*|couldn't create|upload`)
+	bad := regexp.MustCompile(`(?i)FFC BOT started|answering again|not answering|has been failing|Config reload|Config reloaded|Give the bot \*\*|couldn't create|upload|/admin|exported the ratings|edited the /help error|moved %s's profile`)
 	for _, e := range ents {
 		n := e.Name()
 		if !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {

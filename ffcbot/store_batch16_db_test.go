@@ -414,10 +414,12 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
 		t.Fatal(out)
 	}
+	j := captureJournal(t)
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"111:333:"+testMod))
 	calls := fd.take()
-	logs := modLogPosts(calls)
-	if len(logs) != 1 || !strings.Contains(logs[0], "/admin transfer old:333 new:111") {
+	// Batch 43 (owner): the transfer and its undo line go to the journal, not the mod log.
+	if logs := modLogPosts(calls); len(logs) != 0 || !strings.Contains(j.String(), "/admin transfer old:333 new:111") ||
+		!strings.Contains(sentText(calls), "/admin transfer old:333 new:111") {
 		t.Fatal(sentText(calls))
 	}
 	if got, _ := s.Match(ctx, 3); got.A != "333" {
@@ -429,7 +431,7 @@ func TestTransferConfirmPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))
-	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") {
+	if logs := modLogPosts(fd.take()); len(logs) != 0 || !strings.Contains(j.String(), "No simple undo") {
 		t.Fatal(logs)
 	}
 }

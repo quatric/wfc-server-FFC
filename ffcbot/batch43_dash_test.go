@@ -59,8 +59,24 @@ func TestBatch43DashboardBusy(t *testing.T) {
 			labels = append(labels, c.(discordgo.Button).Label)
 		}
 	}
-	if strings.Join(labels, "|") != "Decide: Nate vs Tyra|Review|Suspicious matches: details|How to mod" {
+	if strings.Join(labels, "|") != "Decide score: Nate vs Tyra|Review|Suspicious matches: details|How to mod" {
 		t.Fatal(labels)
+	}
+	// Owner (batch 43 tweak): the same two players in a disagreement and a tournament match: two different labels;
+	// long names are cut to Discord's 80 characters.
+	both := DashData{Now: now, Names: d.Names, Disputes: d.Disputes[:1]}
+	both.Sets = DashSets(&Tournament{ID: 3, Name: "Cup"}, []*TMatch{{Key: 0, State: TMPlayable, Flagged: true, A: "111", B: "222"}})
+	var bl []string
+	for _, c := range DashboardButtons(both)[0].(discordgo.ActionsRow).Components {
+		bl = append(bl, c.(discordgo.Button).Label)
+	}
+	if strings.Join(bl, "|") != "Decide score: Nate vs Tyra|Decide tournament: Nate vs Tyra|How to mod" {
+		t.Fatal(bl)
+	}
+	long := strings.Repeat("N", 100)
+	l := decideLabel("Decide tournament", long, long)
+	if n := len([]rune(l)); n > 80 || !strings.HasPrefix(l, "Decide tournament: NNN") || !strings.Contains(l, "… vs NNN") {
+		t.Fatal(n, l)
 	}
 	// Tournament sets: both kinds, their own sections.
 	d = DashData{Now: now, Names: map[string]string{"111": "Nate", "222": "Tyra"}}

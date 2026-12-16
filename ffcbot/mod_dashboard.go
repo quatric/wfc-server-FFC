@@ -137,6 +137,13 @@ func (d DashData) label(id string) string {
 	return "a player"
 }
 
+// decideLabel: "Decide score: Nate vs Tyra" / "Decide tournament: Nate vs Tyra" (owner: the two kinds must be told
+// apart when the same players have both). Long names are cut so the label stays within Discord's 80 characters.
+func decideLabel(kind, a, b string) string {
+	room := (80 - len([]rune(kind+": "+" vs "))) / 2
+	return label(kind + ": " + truncRunes(a, room) + " vs " + truncRunes(b, room))
+}
+
 // dashItem is one line of the dashboard with its button (nil = no button).
 type dashItem struct {
 	line   string
@@ -173,7 +180,7 @@ func dashSections(d DashData) []dashSection {
 				l += " · waiting over 2 days"
 			}
 		}
-		items = append(items, dashItem{l, &discordgo.Button{Label: label("Decide: " + d.label(m.A) + " vs " + d.label(m.B)),
+		items = append(items, dashItem{l, &discordgo.Button{Label: decideLabel("Decide score", d.label(m.A), d.label(m.B)),
 			Style: discordgo.PrimaryButton, CustomID: fmt.Sprintf("%sdd:%d", b17Prefix, m.ID)}})
 	}
 	add("Score disagreements", items)
@@ -187,7 +194,7 @@ func dashSections(d DashData) []dashSection {
 			if s.Kind == "wait" {
 				l += " · " + s.Why
 			}
-			items = append(items, dashItem{l, &discordgo.Button{Label: label("Decide: " + d.label(s.M.A) + " vs " + d.label(s.M.B)),
+			items = append(items, dashItem{l, &discordgo.Button{Label: decideLabel("Decide tournament", d.label(s.M.A), d.label(s.M.B)),
 				Style: discordgo.PrimaryButton, CustomID: fmt.Sprintf("%sdt:%d:%d", b17Prefix, s.T.ID, s.M.Key)}})
 		}
 		add(kind.title, items)

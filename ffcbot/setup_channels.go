@@ -517,7 +517,7 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 	if len(failed) > 0 {
 		logLine += "; not created: " + strings.Join(failed, ", ")
 	}
-	b.modLog(ctx, g.GuildID, logLine+".") // after the settings: a new mod log channel gets it
+	b.ownerLog(logLine + " in " + g.GuildID + ".") // batch 43: the journal (owner action)
 	log.Printf("create channels in %s by %s: %d created, %d failed", g.GuildID, i.Member.User.ID, len(created), len(failed))
 	text = strings.Join(out, "\n") + "\n\n" + b.setupSummary(&cur)
 	if lfbLine != "" {

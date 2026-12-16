@@ -101,6 +101,14 @@ func (b *Bot) adminIn(guild, user string) bool {
 	return false
 }
 
+// ownerLog: an /admin action (export, transfer, error-edit, setup) for the journal only (batch 43, owner: "Leave
+// server stuff here between you and me"); it was a mod-log line. Moderation actions stay in the mod log. The
+// dashboard still refreshes, as after a mod-log line.
+func (b *Bot) ownerLog(text string) {
+	log.Printf("owner action: %s", text)
+	b.pokeDashboard()
+}
+
 // requireOwnerAdmin: true when the member may use /admin; otherwise answers OwnerAdminText privately.
 func (b *Bot) requireOwnerAdmin(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if b.isOwnerAdmin(g, i.Member) {

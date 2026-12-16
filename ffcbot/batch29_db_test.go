@@ -17,6 +17,7 @@ import (
 var ccxID = regexp.MustCompile(`ccx:(go|no):[0-9]+:[0-9]+`)
 
 func TestBatch29ConsolidatePostgres(t *testing.T) {
+	j := captureJournal(t) // batch 43: owner actions are journal lines
 	b, fg, _, s := bot18(t)
 	ctx := context.Background()
 	// The old layout: every setting on its own channel (battle "battles" and log "modlog" come from the config).
@@ -100,8 +101,8 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 			t.Fatal("a channel was deleted:", c.Path)
 		}
 	}
-	if !strings.Contains(sentText(callsTo(calls, "POST", "/channels/"+mod+"/messages")), "consolidate") {
-		t.Fatal("mod log in #mod", sentText(calls))
+	if strings.Contains(sentText(callsTo(calls, "POST", "/channels/"+mod+"/messages")), "consolidate") || !strings.Contains(j.String(), "ran /admin setup consolidate") {
+		t.Fatal("batch 43: the journal, not the mod log in #mod", sentText(calls))
 	}
 	for _, c := range calls {
 		if c.Method == "POST" && strings.HasSuffix(c.Path, "/messages") {

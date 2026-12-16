@@ -157,8 +157,9 @@ Reminders and the mod log
   `/tournament drop`: a player leaves (before the start) or forfeits the rest (after).
 - Mod log (`log_channel`, config or `/setup`): every mod action (voids, mod-queue decisions, set-result, forfeits,
   /match, /mod transfer, /mod unlink-player, /mod export, setup changes), forget-me requests, season rollovers, new game-server
-  bans. Batch 43: the bot's start, game-server API/poll failures and recoveries, config reloads and missing bot
-  permissions go to the journal only (`journalctl -u ffcbot`), never to Discord.
+  bans. Batch 43: the bot's start, game-server API/poll failures and recoveries, config reloads, missing bot
+  permissions and the owner's /admin actions (export, transfer, error-edit, setup) go to the journal only
+  (`journalctl -u ffcbot`), never to Discord.
 
 New commands
 - `/help` (private), `/setup post_rules` (rules post, pinned when the bot may).
@@ -1313,15 +1314,17 @@ basic troubleshooting". This section supersedes the command lists of the earlier
   old ones; `unwrapAdmin` turns `/admin <sub>` into `/mod <sub>` and `/admin setup <sub>` into the old /setup.
 - **Nothing about the server or the bot in Discord.** The start line, game-server API/database failures and
   recoveries, refused or done config reloads and missing bot permissions (threads, roles, events) are journal lines
-  (`log.Printf`) only. The mod log keeps the moderation entries (decisions, voids, resolves, transfers, allow-pair,
-  tier changes, setup and error-text changes, season rollovers, bans, the weekly integrity summary). The status
+  (`log.Printf`) only. So are the owner's /admin actions ("owner action: …": export, transfer and its undo line,
+  error-edit, setup channels / create_channels / consolidate; stats, error-list and regulars only answer). The mod
+  log keeps the moderation entries (decisions, cancels, entered matches, restores, allow-pair, tier changes, unlinks,
+  forget-me requests, season rollovers, bans, tournament actions, the weekly integrity summary). The status
   embed and the bot's presence show "Game server: online/offline" and the player counts only (no database state,
   uptime, version or room count).
 - **Mod dashboard**: nothing to do = "**Mod dashboard** / Nothing needs you right now." and the **How to mod**
   button. Otherwise "**Mod dashboard · N things need you**" and only the non-empty sections: Score disagreements,
   Tournament matches needing a decision, Neither player showed up, Friend-code restore requests, Suspicious matches
   (plain sentences from the integrity flags). One plain line per item (names, how long ago; no match numbers,
-  profile numbers or R-codes), a **Decide** or **Review** button each. The regulars count and the "Updated …" line
+  profile numbers or R-codes), a **Decide score: A vs B**, **Decide tournament: A vs B** or **Review** button each. The regulars count and the "Updated …" line
   are gone (regulars: `/admin regulars`).
 - **Decisions in plain words**: "Nate's score (3–1) is right" / "Tyra's score (2–3) is right" / "Cancel the match"
   (mod queue and dashboard); tournament matches: "Nate wins" / "Tyra wins"; restores: "Give the old friend code to
@@ -1329,8 +1332,9 @@ basic troubleshooting". This section supersedes the command lists of the earlier
 - **How to mod** (features_guide.go HowToModEmbed, replaces "Mod features"): by situation, one action each; a
   "Helping players" part (connecting, error codes, linking, missing match posts, lost friend codes) and "Ask
   @totomam" (server down, bans, the server or the bot). `/help` → For mods is the short version.
-- **NEW mark**: the leaderboard's NEW mark and legend follow rules42.go `Established` (not yet rated vs 5
-  different players, the configured `established_opponents`), the same rule as /profile's "New" line.
+- **NEW mark**: gone from every leaderboard view (/leaderboard, the live board, the weekly post), legend included:
+  only established players are listed, so it could never show. /profile keeps "New: …" with the NEW icon, by
+  rules42.go `Established` (the configured `established_opponents`).
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`

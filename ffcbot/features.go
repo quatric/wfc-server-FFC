@@ -1073,7 +1073,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	b.mu.Unlock()
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
-		b.modLogAll(ctx, fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED: check the logs.",
+		b.ownerLog(fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED",
 			mention(mod), mention(oldID), moved, mention(newID)))
 		b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
 		return
@@ -1092,7 +1092,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	if !clean {
 		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask an admin.", mention(newID))
 	}
-	b.modLogAll(ctx, fmt.Sprintf("%s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved, mention(newID),
+	b.ownerLog(fmt.Sprintf("%s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved, mention(newID),
 		b.serverLabel(g.GuildID), undo))
 	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated. %s",
 		moved, mention(oldID), mention(newID), undo))
@@ -1156,7 +1156,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)}}}); err != nil {
 		log.Printf("export: %v", err)
 	}
-	b.modLogAll(ctx, fmt.Sprintf("%s exported the ratings and matches (in %s).", mention(i.Member.User.ID), b.serverLabel(g.GuildID)))
+	b.ownerLog(fmt.Sprintf("%s exported the ratings and matches (in %s).", mention(i.Member.User.ID), b.serverLabel(g.GuildID)))
 }
 
 // ---------------------------------------------------------------- /match create, /match set-score

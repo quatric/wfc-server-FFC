@@ -8,30 +8,26 @@ import (
 // Batch 43 (owner @totomam: "Let's overhaul the mod section ... Ease of use and understanding is key"; "Leave server
 // stuff here between you and me, mods are only for moderation and basic troubleshooting").
 
-// "New" means one thing: not established (rules42.go Established), on /profile and on the leaderboard (mark and
-// legend), with the configured number of opponents.
+// Owner (batch 43 tweak): no NEW tag or legend on any leaderboard view (only established players are listed, so it
+// could never show); /profile keeps "New: …" with the NEW icon, following rules42.go Established.
 func TestBatch43NewMarkFollowsEstablished(t *testing.T) {
-	r := RatingRules{EstOpponents: 3}
-	d := BoardData{Board: []*PlayerRating{{DiscordID: "a", Rating: 1500, Rated: 40, Opponents: 2}, {DiscordID: "b", Rating: 1490, Rated: 2, Opponents: 3}},
-		Names: map[string]string{"a": "Ann", "b": "Bea"}, Days: 30, Rules: r}
-	s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "")
-	if !strings.Contains(s, "1. Ann · 1500 · 0–0–0 (new)\n") || strings.Contains(s, "Bea · 1490 · 0–0–0 (new)") ||
-		!strings.Contains(s, "-# (new) = not yet rated vs 3 different players.") {
-		t.Fatal(s)
-	}
-	for _, p := range d.Board {
-		marked := strings.Contains(s, d.Names[p.DiscordID]+" · "+strings.Split(strings.SplitN(s, d.Names[p.DiscordID]+" · ", 2)[1], "\n")[0]) &&
-			strings.Contains(strings.Split(strings.SplitN(s, d.Names[p.DiscordID]+" · ", 2)[1], "\n")[0], "(new)")
-		if marked == r.EstablishedPlayer(p) {
-			t.Fatalf("%s: mark %v, established %v", p.DiscordID, marked, r.EstablishedPlayer(p))
-		}
-		if (NewPlayerLine(p.Opponents, r.EstOpponents) != "") != !r.Established(p.Opponents) {
-			t.Fatal("profile line disagrees for", p.DiscordID)
+	d := BoardData{Board: []*PlayerRating{{DiscordID: "a", Rating: 1500, Rated: 1, Opponents: 0}, {DiscordID: "b", Rating: 1490, Rated: 40, Opponents: 9}},
+		Names: map[string]string{"a": "Ann", "b": "Bea"}, Days: 30}
+	for _, q := range []BoardQuery{{Sort: SortRating, Page: 1}, {Sort: SortLevel, Page: 1}, {Sort: SortActive, Page: 1}} {
+		if s := BoardText(d, q, "a"); strings.Contains(s, "(new)") || strings.Contains(s, "not yet rated") || strings.Contains(s, "rated matches.") {
+			t.Fatal(s)
 		}
 	}
-	// Without configured rules: the batch 42 defaults (5 opponents).
-	d.Rules = RatingRules{}
-	if s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, ""); !strings.Contains(s, "not yet rated vs 5 different players") || !strings.Contains(s, "Bea · 1490 · 0–0–0 (new)") {
+	if s := LeaderboardText(d.Board, d.Names, 20); strings.Contains(s, "(new)") { // the weekly post's renderer
 		t.Fatal(s)
+	}
+	r := RatingRules{EstOpponents: 5}
+	for _, n := range []int{0, 4, 5, 9} {
+		if (NewPlayerLine(n, r.EstOpponents) != "") != !r.Established(n) {
+			t.Fatal("profile line disagrees with Established at", n)
+		}
+	}
+	if l := NewPlayerLine(3, 5); !strings.HasPrefix(l, "New: on the leaderboard after rated games vs 5 different players (3/5)") {
+		t.Fatal(l)
 	}
 }

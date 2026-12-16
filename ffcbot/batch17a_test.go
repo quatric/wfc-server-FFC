@@ -478,8 +478,8 @@ func TestBoardV2(t *testing.T) {
 	}
 	d := BoardData{Board: board, Names: names, Days: 30}
 	s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "p30")
-	if !strings.Contains(s, "page 1/3") || !strings.Contains(s, "1. Np00 · 1500 · 0–0–0 (new)") || !strings.Contains(s, "6. Np05 · 1495 · 5–0–0\n") ||
-		!strings.Contains(s, "You are #31.") || !strings.Contains(s, "-# (new) = not yet rated vs 5 different players") || strings.Contains(s, "21. ") {
+	if !strings.Contains(s, "page 1/3") || !strings.Contains(s, "1. Np00 · 1500 · 0–0–0\n") || strings.Contains(s, "(new)") /* batch 43: no NEW tag */ || !strings.Contains(s, "6. Np05 · 1495 · 5–0–0\n") ||
+		!strings.Contains(s, "You are #31.") || strings.Contains(s, "21. ") {
 		t.Fatal(s)
 	}
 	d.Levels, d.Active = levels, active

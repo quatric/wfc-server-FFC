@@ -29,7 +29,8 @@ func TestBatch36NewMark(t *testing.T) {
 	d := BoardData{Board: []*PlayerRating{{DiscordID: "p1", Rating: 1500, Rated: 3, Opponents: 3}, {DiscordID: "p2", Rating: 1490, Rated: 20, Opponents: 5}},
 		Names: map[string]string{"p1": "Nate", "p2": "Tyra"}, Days: 30}
 	s := BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "")
-	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0 (new)\n") || !strings.Contains(s, "-# (new) = not yet rated vs 5 different players") || strings.Contains(s, "Tyra · 1490 · 0–0–0 (new)") {
+	// Batch 43 (owner): no NEW tag or legend on the leaderboard; the profile keeps its line and icon.
+	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0\n") || strings.Contains(s, "(new)") || strings.Contains(s, "not yet rated") {
 		t.Fatal(s)
 	}
 	c := ProfileCard{Name: "Nate", Level: 1, PlaytimeOK: true, Rating: 1500, Rated: 3, Opponents: 3, MinN: 5} // batch 42: was Provisional
@@ -38,7 +39,7 @@ func TestBatch36NewMark(t *testing.T) {
 	}
 	setUIIcons(t, map[string]string{"ui_new": "<:ffc_ui_new:55>"})
 	s = BoardText(d, BoardQuery{Sort: SortRating, Page: 1}, "")
-	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0 <:ffc_ui_new:55>\n") || !strings.Contains(s, "-# <:ffc_ui_new:55> = not yet rated vs 5 different players") || strings.Contains(s, "(new)") {
+	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0\n") || strings.Contains(s, "ffc_ui_new") || strings.Contains(s, "(new)") {
 		t.Fatal(s)
 	}
 	if h := c.Headline(); !strings.Contains(h, "\n<:ffc_ui_new:55> New: on the leaderboard after rated games vs 5 different players (3/5)") {
