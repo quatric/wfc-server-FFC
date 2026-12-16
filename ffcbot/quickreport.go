@@ -96,7 +96,7 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 	text := "**Who won?**\n"
 	switch {
 	case tier == "":
-		text += "Tier: **none**: pick one below if you played a tier."
+		text += "Tier: **none**"
 	case tier == m.BoardTier:
 		text += "Tier: **" + tier + "** (from the board)"
 	default:

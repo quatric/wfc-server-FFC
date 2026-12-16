@@ -100,7 +100,7 @@ func TestBatch44Prefill(t *testing.T) {
 		t.Fatal("tournament set")
 	}
 	none := &Match{ID: 13}
-	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: **none**: pick one below if you played a tier.\n") ||
+	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: **none**\n") ||
 		comps[0].(discordgo.ActionsRow).Components[3].(discordgo.Button).CustomID != "ux:q:13:dnf:none" {
 		t.Fatal(text)
 	}
@@ -561,7 +561,7 @@ func TestBatch44FixScoreTier(t *testing.T) {
 
 func TestBatch44TextAndExport(t *testing.T) {
 	g := &GuildConfig{GuildID: "1"}
-	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`). Combined counts everything.") {
+	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
 		t.Fatal(h)
 	}
 	if d := HowToModEmbed().Description; !strings.Contains(d, "wrong tier → `/mod match fix-score` with the same score and the right tier") {

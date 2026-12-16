@@ -28,7 +28,7 @@ var FormatTiers = []string{"S+", "S", "A", "B", "C", "D", "E", "F"}
 // claimTierSep separates a score claim from its tier ("s3-1-0/A").
 const claimTierSep = "/"
 
-// tierNone: the select value / custom-id part for "No tier (combined only)".
+// tierNone: the select value / custom-id part for "No tier".
 const tierNone = "none"
 
 // ValidFormatTier: t is one of FormatTiers (exact spelling).

@@ -426,7 +426,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
 			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in 30 days; until then others get **%d%%** vs you.",
 				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents, int(DefaultUnestablishedFactor*100)),
-			"• Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`). Combined counts everything."}, "\n") // batch 44
+			"• Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`)."}, "\n") // batch 44
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
 			fmt.Sprintf("• Earn XP: **36 XP** per hour you play (up to 4 h a day) and **%d XP** per rated match, win or lose.", XPMatch),
@@ -1204,7 +1204,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: YYYY-MM-DD HH:MM Eastern (default: now)"},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: no tier)",
-					Choices: tierChoices("No tier (combined only)")}, // batch 44
+					Choices: tierChoices("No tier")}, // batch 44
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "fix-score", Description: "Fix a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -1214,7 +1214,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The match didn't finish (no result)"},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: keep the match's tier)",
-					Choices: tierChoices("No tier (combined only)")}, // batch 44
+					Choices: tierChoices("No tier")}, // batch 44
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel a match: it stops counting (within 7 days)",
 			Options: []*discordgo.ApplicationCommandOption{
