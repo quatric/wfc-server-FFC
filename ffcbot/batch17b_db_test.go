@@ -60,7 +60,7 @@ func bot17b(t *testing.T) (*Bot, *routeDiscord17b, *fakeServer, *Store) {
 }
 
 // tables17b: every batch 17b table (wiped before each test).
-var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests", "rating_tier_optin", "tier_roles", "ratings", "error_codes"}
+var tables17b = []string{"lfb_entries", "rematches", "achievements", "link_requests", "rating_tier_optin", "tier_roles", "ratings", "ratings_tier", "error_codes"}
 
 func chanOpt(name, id string) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionChannel, Value: id}

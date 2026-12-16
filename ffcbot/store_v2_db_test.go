@@ -16,7 +16,7 @@ func TestStoreV2Postgres(t *testing.T) {
 	}
 	defer s.Close()
 	for _, tb := range []string{"tournament_matches", "tournament_players", "tournaments", "guild_settings", "posts", "matches",
-		"ratings", "member_settings", "season_results", "member_ranks", "member_levels"} {
+		"ratings", "ratings_tier", "member_settings", "season_results", "member_ranks", "member_levels"} {
 		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tb); err != nil {
 			t.Fatal(err)
 		}

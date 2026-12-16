@@ -16,7 +16,7 @@ func TestBatch14Postgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for _, tb := range []string{"posts", "matches", "ratings", "meta"} {
+	for _, tb := range []string{"posts", "matches", "ratings", "ratings_tier", "meta"} {
 		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tb); err != nil {
 			t.Fatal(err)
 		}
