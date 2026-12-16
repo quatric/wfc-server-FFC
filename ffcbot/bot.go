@@ -119,6 +119,8 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "Combined (default) or one tier's board",
+			Choices: leaderboardTierChoices()}, // batch 44
 	}},
 	helpCommand,
 	{Name: "settings", Description: "Your FFC BOT settings; unlink a game or delete your data", Options: []*discordgo.ApplicationCommandOption{
@@ -345,7 +347,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 				b.cmdProfile(i, g, d.Options)
 			}
 		case "leaderboard":
-			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")))
+			b.cmdLeaderboardTier(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")), optString(d.Options, "tier"))
 		case "help":
 			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error (public, its own cooldown)
 				if wait := b.cool.Allow(i.Member.User.ID, "error", b.now()); wait > 0 {
@@ -690,15 +692,45 @@ func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit i
 		title = "**This server's players**\n"
 	}
 	// batch 31: the weekly post has no page buttons, so no "page 1/2": "top 20 of N" and /leaderboard for the rest
-	return title + LeaderboardPageOf(board, names, igns, 1, limit, "", 0, BoardView{Days: b.cfg().InactiveDays(), Top: true}), nil
+	return title + LeaderboardPageOf(board, names, igns, 1, limit, "", 0, BoardView{Days: b.cfg().InactiveDays(), Top: true,
+		TierTops: b.weeklyTierTops(ctx, guildID, scope == ScopeServer)}), nil
+}
+
+// weeklyTierTops: the weekly post's tier lines (batch 44): "A tier: #1 Nate" for each tier with a rated match in the
+// last 7 days and someone on its board (the same people left out as on the combined board).
+func (b *Bot) weeklyTierTops(ctx context.Context, guildID string, serverOnly bool) []string {
+	ratings, err := b.store.Ratings(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, t := range FormatTiers {
+		tp := TierBoardPlayers(ratings, t)
+		if !PlayedSince(tp, b.now().Add(-7*24*time.Hour)) {
+			continue
+		}
+		if board := b.visibleBoardFrom(ctx, guildID, serverOnly, tp); len(board) > 0 {
+			out = append(out, TierTopLine(t, b.displayName(guildID, board[0].DiscordID)))
+		}
+	}
+	return out
 }
 
 // visibleBoard: the leaderboard without banned players, players who chose to be hidden, and deleted (forgotten)
 // accounts; serverOnly keeps only guildID's members.
 func (b *Bot) visibleBoard(ctx context.Context, guildID string, serverOnly bool) ([]*PlayerRating, error) {
+	return b.visibleBoardTier(ctx, guildID, serverOnly, "")
+}
+
+// visibleBoardTier is visibleBoard for one tier's board (batch 44; "" = combined): the tier ratings, established by
+// opponents in that tier, the same inactivity window and the same people left out.
+func (b *Bot) visibleBoardTier(ctx context.Context, guildID string, serverOnly bool, tier string) ([]*PlayerRating, error) {
 	ratings, err := b.store.Ratings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if tier != "" {
+		ratings = TierBoardPlayers(ratings, tier)
 	}
 	return b.visibleBoardFrom(ctx, guildID, serverOnly, ratings), nil
 }
@@ -856,6 +888,9 @@ func NewMatch(sb ServerBattle) *Match {
 // recordBattle stores a battle (idempotent) and posts it if it still needs a post.
 func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	m := NewMatch(sb)
+	if m.Report.State != StateSkipped {
+		m.BoardTier = b.boardTierAt(ctx, m) // batch 44: before lfbBattle takes them off the board (tiers44.go)
+	}
 	// Batch 21: long_window is no longer set (everyone is pinged in their home server: 24 h for everyone).
 	if _, err := b.store.InsertMatch(ctx, m); err != nil {
 		return err
@@ -1187,14 +1222,29 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 // MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
 func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
 	// Batch 20: the action first; the deadline last.
+	if SameScore(mine, theirs) { // batch 44: only the tiers differ
+		return fmt.Sprintf("**Same score, different tier.**\n• Yours: %s · %s: %s\n"+
+			"Select "+iconText("ui_check", "**Agree**")+" on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
+			claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), ts(decideAt, "R"))
+	}
 	if SameWinner(mine, theirs) { // batch 17a: e.g. "I won" against their 3–1 for you
 		return fmt.Sprintf("**Same winner, different battle counts.**\n• Yours: %s · %s: %s\n"+
 			"Select "+iconText("ui_check", "**Agree**")+" on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
-			claimFromSide(side, mine), otherName, claimFromSide(side, theirs), ts(decideAt, "R"))
+			claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), ts(decideAt, "R"))
 	}
 	return fmt.Sprintf("**Your answers don't match.**\n• Yours: %s · %s: %s\n"+
-		"Wrong? Select **Fix mine**. Sure? Select **Send to mods**.\n-# No change: a mod decides %s.", claimFromSide(side, mine), otherName,
-		claimFromSide(side, theirs), ts(decideAt, "R"))
+		"Wrong? Select **Fix mine**. Sure? Select **Send to mods**.\n-# No change: a mod decides %s.", claimFromSideVs(side, mine, theirs), otherName,
+		claimFromSideVs(side, theirs, mine), ts(decideAt, "R"))
+}
+
+// claimFromSideVs is claimFromSide with the tier (batch 44): "you 3, them 1 (A tier)"; "(no tier)" when only the
+// other claim has one.
+func claimFromSideVs(side, claim, other string) string {
+	t := claimFromSide(side, claim)
+	if _, ok := ParseClaim(claim); ok {
+		t += tierNote(claim, other)
+	}
+	return t
 }
 
 // claimFromSide: a claim from one player's side: "you 3, them 2 (1 draw)" or "didn't finish".
@@ -1243,8 +1293,8 @@ func (b *Bot) escalate(ctx context.Context, i *discordgo.InteractionCreate, id i
 
 // onScoreSubmit: the score form came back. Validate, then record the claim in the session's A/B frame.
 func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSubmitInteractionData) {
-	id, err := strconv.ParseInt(strings.TrimPrefix(d.CustomID, scoreModalPrefix), 10, 64)
-	if err != nil {
+	id, tier, ok := ParseScoreModalID(d.CustomID) // batch 44: the tier picked on the who-won card
+	if !ok {
 		return
 	}
 	v := ModalValues(d.Components)
@@ -1270,10 +1320,16 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 		return
 	}
 	b.ackUpdate(i) // a modal opened from a message button may update that message
-	if b.applyClaim(ctx, i, id, side, ScoreClaim(side, mine, theirs, draws)) {
+	if m.TID != 0 {
+		tier = ""
+	}
+	if b.applyClaim(ctx, i, id, side, ClaimWithTier(ScoreClaim(side, mine, theirs, draws), tier)) {
 		saved := fmt.Sprintf("Saved: you %d, them %d", mine, theirs)
 		if draws > 0 {
 			saved += ", " + plural(draws, "draw", "draws")
+		}
+		if tier != "" {
+			saved += ", " + TierName(tier)
 		}
 		b.afterAnswer(ctx, i, id, side, saved+".")
 	}

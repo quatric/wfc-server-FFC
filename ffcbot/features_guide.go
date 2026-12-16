@@ -13,6 +13,7 @@ func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
 		Description: "• **Battle reports:** battles between linked players post by themselves. Select ✓ **Agree** to confirm the score; it counts for your rating and level.\n" +
 			"• `/profile`: your rating, record, level and last matches. Add a player for head-to-head.\n" +
 			"• `/leaderboard`: the rating leaderboard (everyone or this server).\n" +
+			"• **Tiers:** pick the tier when you report. Each tier has its own leaderboard: `/leaderboard tier:A`.\n" +
 			"• **Looking for a battle:** the board in the battle channel. Get on it, or opt in to battle pings.\n" +
 			"• `/tournament`: join, leave or drop out, and see the bracket.\n" +
 			"• `/vivo`: stats, skills and tier of any vivosaur. `/tierlist`: the mods' tier list.\n" +
@@ -36,6 +37,7 @@ func HowToModEmbed(dns ...string) *discordgo.MessageEmbed {
 		Description: "**When something needs you**\n" +
 			"• Two players reported different scores → select **Decide** on the dashboard and pick the right score.\n" +
 			"• A score was wrong after it counted → `/mod match fix-score` (type a name to find the match).\n" +
+			"• A match has the wrong tier → `/mod match fix-score` with the same score and the right tier.\n" +
 			"• A match should count but the server missed it → `/mod match enter` (head mods).\n" +
 			"• A match shouldn't count at all → `/mod match cancel`.\n" +
 			"• A tournament player didn't show up, or time ran out → the dashboard shows it: select **Decide**.\n" +

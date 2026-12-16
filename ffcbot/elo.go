@@ -22,6 +22,16 @@ import (
 // becomes final later (a dispute settled days afterwards, a mod's /match create) is checked against what is LEFT of
 // that day's budgets after every frozen-rated session of the same server day, so it is the late one that goes over
 // the cap, never a result players already saw.
+//
+// Per-tier ratings (batch 44, tiers44.go): the same replay also keeps one rating per player per format tier
+// (PlayerRating.Tiers). A rated match whose outcome has a tier moves the combined ratings AND that tier's; a match
+// without a tier moves only the combined ones. Whether a match is rated at all (caps, same console / network,
+// tournaments, frozen status) is decided once for the match, so a capped match is unrated everywhere and a match
+// uses up a cap's budget once, never once per rating. The tier ratings use the same K-factor rules (by the matches
+// rated in that tier) and the batch 42 rules with the tier's own opponents: established in a tier = rated matches of
+// the established length vs EstOpponents different players in that tier; the 25% scaling of a tier rating looks at
+// tier-established status (the combined rating keeps looking at combined status). Old matches have no tier, so
+// every tier starts empty. Ratings are never reset by seasons (levels are), so neither are the tier ratings.
 const (
 	StartRating      = 1000.0
 	KNew             = 40.0
@@ -39,7 +49,7 @@ func ratedInputs(finals []*Match) []RatedInput {
 	for _, m := range finals {
 		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
 			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated,
-			DurationS: m.DurationS, SameOrigin: m.SameOrigin})
+			DurationS: m.DurationS, SameOrigin: m.SameOrigin, Tier: ClaimTier(m.Report.Outcome)})
 	}
 	return in
 }
@@ -59,6 +69,8 @@ type RatedInput struct {
 	// same network flag (unrated unless mods allowed the pair).
 	DurationS  int
 	SameOrigin bool
+	// Batch 44 (tiers44.go): the tier the match was played in ("" = none: combined only).
+	Tier string
 }
 
 // Which daily cap stopped a session from being rated (MatchDelta.CapKind; shown to players, batch 16).
@@ -95,6 +107,9 @@ type MatchDelta struct {
 	// established player's change was scaled down; NewOpps = that player's qualifying opponents before the session.
 	NewSide          string
 	NewOpps, NewNeed int // NewNeed: the opponents it takes (the rule at the time)
+	// Batch 44: a rated match with a tier also moved that tier's ratings (rounded changes, ratings after).
+	TierDeltaA, TierDeltaB int
+	TierAfterA, TierAfterB float64
 }
 
 // PlayerRating is a player's state after the replay.
@@ -109,6 +124,9 @@ type PlayerRating struct {
 	LastRatedAt                           time.Time
 	// Batch 42: different opponents in rated sessions of at least the established length (rules42.go Established).
 	Opponents int
+	// Batch 44: the player's rating in each tier they have rated matches in (tier -> rating; the same fields, battle
+	// records left at zero). Only on the combined PlayerRating; nil = no tier match yet.
+	Tiers map[string]*PlayerRating
 }
 
 func expected(ra, rb float64) float64 { return 1 / (1 + math.Pow(10, (rb-ra)/400)) }
@@ -191,6 +209,7 @@ func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[
 		perPlayerDay[m.B+day]++
 	}
 	opps := OpponentSet{}
+	tierOpps := map[string]OpponentSet{} // batch 44: qualifying opponents per tier
 	deltas := map[int64]MatchDelta{}
 	for _, m := range ms {
 		sc, ok := ParseClaim(m.Outcome)
@@ -239,49 +258,102 @@ func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[
 			perPlayerDay[bDay]++
 		}
 		sa := SessionResult(sc)
-		ea := expected(pa.Rating, pb.Rating)
-		da := kFor(pa.Rated) * (sa - ea)
-		db := kFor(pb.Rated) * ((1 - sa) - (1 - ea))
-		// Batch 42 (option 1): an established player's change against a player who isn't established yet is scaled
-		// down (gains and losses alike); the new player's own change stays whole.
 		d := MatchDelta{Rated: true}
-		if r.scales(m.StartedAt) {
-			estA, estB := r.Established(opps.Count(m.A)), r.Established(opps.Count(m.B))
-			switch {
-			case estA && !estB:
-				da *= r.NewFactor
-				d.NewSide, d.NewOpps, d.NewNeed = "b", opps.Count(m.B), r.EstOpponents
-			case estB && !estA:
-				db *= r.NewFactor
-				d.NewSide, d.NewOpps, d.NewNeed = "a", opps.Count(m.A), r.EstOpponents
-			}
-		}
-		pa.Rating += da
-		pb.Rating += db
-		pa.Rated++
-		pb.Rated++
-		switch sa {
-		case 1:
-			pa.Wins++
-			pb.Losses++
-		case 0:
-			pb.Wins++
-			pa.Losses++
-		default:
-			pa.Draws++
-			pb.Draws++
-		}
-		pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
-		if r.Counts(m.DurationS) {
-			opps.Add(m.A, m.B)
-		}
+		da, db, nw := r.rate(pa, pb, opps, sa, m)
+		d.NewSide, d.NewOpps, d.NewNeed = nw.Side, nw.Opps, nw.Need
 		d.DeltaA, d.DeltaB, d.AfterA, d.AfterB = int(math.Round(da)), int(math.Round(db)), pa.Rating, pb.Rating
+		// Batch 44: a match with a tier also moves that tier's ratings, by the same rules with the tier's own state
+		// (K by the tier's rated matches, established and the scaling by opponents in that tier). Caps, the same
+		// console / network rule and the tournament settings were decided above, once for the match.
+		if ValidFormatTier(m.Tier) {
+			if tierOpps[m.Tier] == nil {
+				tierOpps[m.Tier] = OpponentSet{}
+			}
+			ta, tb := tierOf(pa, m.Tier), tierOf(pb, m.Tier)
+			tda, tdb, _ := r.rate(ta, tb, tierOpps[m.Tier], sa, m)
+			d.TierDeltaA, d.TierDeltaB, d.TierAfterA, d.TierAfterB = int(math.Round(tda)), int(math.Round(tdb)), ta.Rating, tb.Rating
+		}
 		deltas[m.ID] = d
 	}
 	for id, p := range players {
 		p.Opponents = opps.Count(id)
+		for t, tp := range p.Tiers {
+			tp.Opponents = tierOpps[t].Count(id)
+		}
 	}
 	return players, deltas
+}
+
+// tierOf: p's rating in tier t (created at StartRating on first use).
+func tierOf(p *PlayerRating, t string) *PlayerRating {
+	if p.Tiers == nil {
+		p.Tiers = map[string]*PlayerRating{}
+	}
+	tp := p.Tiers[t]
+	if tp == nil {
+		tp = &PlayerRating{DiscordID: p.DiscordID, Rating: StartRating}
+		p.Tiers[t] = tp
+	}
+	return tp
+}
+
+// newScaled: batch 42 option 1 for one rated match: the side ("a" / "b") that wasn't established, so the other's
+// change was scaled ("" = none), that player's qualifying opponents before the match and how many it takes.
+type newScaled struct {
+	Side       string
+	Opps, Need int
+}
+
+// rate applies one rated match with result sa (A's side) to the ratings pa and pb, whose qualifying opponents are
+// in opps (the combined ones, or one tier's: batch 44), and returns the two changes.
+func (r RatingRules) rate(pa, pb *PlayerRating, opps OpponentSet, sa float64, m RatedInput) (da, db float64, nw newScaled) {
+	ea := expected(pa.Rating, pb.Rating)
+	da = kFor(pa.Rated) * (sa - ea)
+	db = kFor(pb.Rated) * ((1 - sa) - (1 - ea))
+	// Batch 42 (option 1): an established player's change against a player who isn't established yet is scaled
+	// down (gains and losses alike); the new player's own change stays whole.
+	if r.scales(m.StartedAt) {
+		estA, estB := r.Established(opps.Count(m.A)), r.Established(opps.Count(m.B))
+		switch {
+		case estA && !estB:
+			da *= r.NewFactor
+			nw = newScaled{"b", opps.Count(m.B), r.EstOpponents}
+		case estB && !estA:
+			db *= r.NewFactor
+			nw = newScaled{"a", opps.Count(m.A), r.EstOpponents}
+		}
+	}
+	pa.Rating += da
+	pb.Rating += db
+	pa.Rated++
+	pb.Rated++
+	switch sa {
+	case 1:
+		pa.Wins++
+		pb.Losses++
+	case 0:
+		pb.Wins++
+		pa.Losses++
+	default:
+		pa.Draws++
+		pb.Draws++
+	}
+	pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
+	if r.Counts(m.DurationS) {
+		opps.Add(m.A, m.B)
+	}
+	return da, db, nw
+}
+
+// TierBoardPlayers: every player's rating in tier t (the map BoardRules and RankOf take; Opponents = in that tier).
+func TierBoardPlayers(players map[string]*PlayerRating, t string) map[string]*PlayerRating {
+	out := map[string]*PlayerRating{}
+	for id, p := range players {
+		if tp := p.Tiers[t]; tp != nil {
+			out[id] = tp
+		}
+	}
+	return out
 }
 
 // Board is the leaderboard order: established players (batch 42: rated sessions vs EstablishedOpponents different

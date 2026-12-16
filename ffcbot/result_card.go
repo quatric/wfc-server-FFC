@@ -63,6 +63,10 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 		line, banner = fmt.Sprintf("%s won **%d–%d** vs %s%s", mention(w), ww, lw, mention(l), draws), "card_win"
 	}
 	title := fmt.Sprintf("#%d", m.ID)
+	tierTitle := ""
+	if t := m.Tier(); t != "" { // batch 44: "#7 · rated · A tier"
+		tierTitle = " · " + TierName(t)
+	}
 	switch {
 	case m.Rated:
 		title += " · rated"
@@ -73,6 +77,9 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 		case "b":
 			line += "\n" + ReducedLine(nB, m.NewOpps, m.NewNeed)
 		}
+		if l := TierLine(m, nA, nB, ratingMove); l != "" { // batch 44
+			line += "\n" + l
+		}
 	case m.TID != 0 && !m.TRated:
 		title += " · tournament"
 		line += "\nTournament match: ratings don't change."
@@ -82,6 +89,7 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 	default:
 		line += "\nRatings update in a minute."
 	}
+	title += tierTitle
 	if n := finalNotes(m); n != "" {
 		line += "\n" + n
 	}
@@ -132,4 +140,19 @@ func (b *Bot) sendPost(channel, text string, card *discordgo.MessageEmbed, comps
 		am = &discordgo.MessageAllowedMentions{Users: users}
 	}
 	return b.postMessage(channel, &discordgo.MessageSend{Content: text, Embeds: postEmbeds(card), Components: comps, AllowedMentions: am})
+}
+
+// TierLine: a rated match with a tier, its tier ratings (batch 44): "A tier: Nate 1016 ↑16 · Tyra 984 ↓16", the
+// winner first as in the combined line; move formats a change. "" for a match without a tier or not rated.
+func TierLine(m *Match, nameA, nameB string, move func(int) string) string {
+	t := m.Tier()
+	sc, ok := ParseClaim(m.Report.Outcome)
+	if t == "" || !ok || !m.Rated {
+		return ""
+	}
+	nw, nl, dw, dl, rw, rl := nameA, nameB, m.TierDeltaA, m.TierDeltaB, m.TierAfterA, m.TierAfterB
+	if sc.B > sc.A {
+		nw, nl, dw, dl, rw, rl = nameB, nameA, m.TierDeltaB, m.TierDeltaA, m.TierAfterB, m.TierAfterA
+	}
+	return fmt.Sprintf("%s: %s %d %s · %s %d %s", TierName(t), nw, Shown(rw), move(dw), nl, Shown(rl), move(dl))
 }

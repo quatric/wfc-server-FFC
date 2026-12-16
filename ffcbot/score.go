@@ -13,7 +13,8 @@ import (
 // A claim is stored in the session's A/B frame (A = host, B = guest), whoever reported it:
 //   - "dnf"            didn't finish: no result, no rating change
 //   - "s<a>-<b>-<d>"   A won a battles, B won b, d were draws (canonical: no leading zeros), e.g. "s3-2-1"
-// Two claims agree exactly when their strings are equal.
+//   - "s<a>-<b>-<d>/<tier>"  the same, played in that tier (batch 44, tiers44.go: "s3-2-1/A")
+// Two claims agree exactly when their strings are equal (score and tier).
 
 // MaxPerField is the largest number accepted in each box of the score form.
 const MaxPerField = 20
@@ -27,8 +28,13 @@ func (s Score) Total() int { return s.A + s.B + s.D }
 // Claim is the canonical claim string for s.
 func (s Score) Claim() string { return fmt.Sprintf("s%d-%d-%d", s.A, s.B, s.D) }
 
-// ParseClaim reads a claim string. ok=false for "", "dnf" and anything malformed.
+// ParseClaim reads a claim string's score (batch 44: a tier after it must be a format tier). ok=false for "", "dnf"
+// and anything malformed.
 func ParseClaim(c string) (Score, bool) {
+	c, tier, tiered := strings.Cut(c, claimTierSep)
+	if tiered && !ValidFormatTier(tier) {
+		return Score{}, false
+	}
 	rest, found := strings.CutPrefix(c, "s")
 	if !found {
 		return Score{}, false

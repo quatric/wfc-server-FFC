@@ -418,14 +418,15 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Modded ROM: the score fills in by itself. Wrong? Select **Dispute** within **24 h**."}, "\n")
 	case HelpRating:
 		return strings.Join([]string{"**Rating**",
-			"• One rating (Elo) per Discord account, starting at **1000**.",
-			"• Each match changes it once: more battle wins = you won. Same wins = a draw.",
-			fmt.Sprintf("• Rated vs the same player: **%d** a day, **%d** a week; **%d** a day in all (day starts 6 AM Eastern).",
+			"• One Elo rating per account, from **1000**.",
+			"• One change per match: more battle wins = a win; same wins = a draw.",
+			fmt.Sprintf("• Limits: **%d** a day, **%d** a week vs one player; **%d** a day in all (from 6 AM Eastern).",
 				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated),
-			"• Over a limit, or one console or home connection: no rating change. A mod can allow a pair.", // batch 42
-			fmt.Sprintf("• Your first **%d** rated matches move your rating faster.", ProvisionalN),
-			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in the last 30 days. Until then, others get **%d%%** vs you.",
-				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents, int(DefaultUnestablishedFactor*100))}, "\n")
+			"• Over a limit, or one console or connection: no change (mods can allow a pair).", // batch 42
+			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
+			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in 30 days; until then others get **%d%%** vs you.",
+				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents, int(DefaultUnestablishedFactor*100)),
+			"• Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`). Combined counts everything."}, "\n") // batch 44
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
 			fmt.Sprintf("• Earn XP: **36 XP** per hour you play (up to 4 h a day) and **%d XP** per rated match, win or lose.", XPMatch),
@@ -1122,7 +1123,7 @@ func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessi
 	w.Flush()
 	w = csv.NewWriter(&sb)
 	_ = w.Write([]string{"session", "a_discord", "b_discord", "started_at", "duration_s", "state", "outcome", "final_by", "rated", "capped",
-		"delta_a", "delta_b", "tournament"})
+		"delta_a", "delta_b", "tournament", "tier", "tier_delta_a", "tier_delta_b"}) // batch 44: the tier columns
 	for _, m := range ms {
 		by := m.Report.FinalBy
 		if strings.HasPrefix(by, "mod:") {
@@ -1130,10 +1131,38 @@ func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessi
 		}
 		_ = w.Write([]string{strconv.FormatInt(m.ID, 10), m.A, m.B, m.StartedAt.UTC().Format(time.RFC3339), strconv.Itoa(m.DurationS),
 			m.Report.State, m.Report.Outcome, by, strconv.FormatBool(m.Rated), strconv.FormatBool(m.Capped), strconv.Itoa(m.DeltaA),
-			strconv.Itoa(m.DeltaB), strconv.FormatInt(m.TID, 10)})
+			strconv.Itoa(m.DeltaB), strconv.FormatInt(m.TID, 10), m.Tier(), strconv.Itoa(m.TierDeltaA), strconv.Itoa(m.TierDeltaB)})
 	}
 	w.Flush()
 	return rb.Bytes(), sb.Bytes()
+}
+
+// ExportTierCSV: one row per player and tier with rated matches (batch 44), by player then tier order.
+func ExportTierCSV(ratings map[string]*PlayerRating) []byte {
+	var tb bytes.Buffer
+	w := csv.NewWriter(&tb)
+	_ = w.Write([]string{"discord_id", "tier", "rating", "rated_sessions", "wins", "losses", "draws", "opponents", "last_rated_at"})
+	ids := make([]string, 0, len(ratings))
+	for id := range ratings {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		for _, t := range FormatTiers {
+			p := ratings[id].Tiers[t]
+			if p == nil {
+				continue
+			}
+			last := ""
+			if !p.LastRatedAt.IsZero() {
+				last = p.LastRatedAt.UTC().Format(time.RFC3339)
+			}
+			_ = w.Write([]string{id, t, strconv.Itoa(Shown(p.Rating)), strconv.Itoa(p.Rated), strconv.Itoa(p.Wins), strconv.Itoa(p.Losses),
+				strconv.Itoa(p.Draws), strconv.Itoa(p.Opponents), last})
+		}
+	}
+	w.Flush()
+	return tb.Bytes()
 }
 
 func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
@@ -1150,10 +1179,12 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	rc, sc := ExportCSV(ratings, ms)
+	tc := ExportTierCSV(ratings) // batch 44
 	text := fmt.Sprintf("Export: %d players, %d matches.", len(ratings), len(ms))
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions(),
 		Files: []*discordgo.File{{Name: "ffc-ratings.csv", ContentType: "text/csv", Reader: bytes.NewReader(rc)},
-			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)}}}); err != nil {
+			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)},
+			{Name: "ffc-tier-ratings.csv", ContentType: "text/csv", Reader: bytes.NewReader(tc)}}}); err != nil {
 		log.Printf("export: %v", err)
 	}
 	b.ownerLog(fmt.Sprintf("%s exported the ratings and matches (in %s).", mention(i.Member.User.ID), b.serverLabel(g.GuildID)))
@@ -1172,6 +1203,8 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: YYYY-MM-DD HH:MM Eastern (default: now)"},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: no tier)",
+					Choices: tierChoices("No tier (combined only)")}, // batch 44
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "fix-score", Description: "Fix a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -1180,6 +1213,8 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The match didn't finish (no result)"},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: keep the match's tier)",
+					Choices: tierChoices("No tier (combined only)")}, // batch 44
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel a match: it stops counting (within 7 days)",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -1223,6 +1258,7 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		b.replyEphemeral(i, "Enter at least one battle.")
 		return
 	}
+	tier, _ := parseTierCode(optString(opts, "tier")) // batch 44: omitted or "none" = no tier
 	at := b.now()
 	if raw := optString(opts, "time"); raw != "" {
 		t, err := time.ParseInLocation("2006-01-02 15:04", raw, b.zone())
@@ -1251,7 +1287,7 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	}
 	b.tournamentForSession(ctx, m)
 	prev := m.Report.State
-	m.Report.SetScore(sc.Claim(), i.Member.User.ID, b.now())
+	m.Report.SetScore(ClaimWithTier(sc.Claim(), tier), i.Member.User.ID, b.now())
 	m.DecidedIn = g.GuildID
 	if _, err := b.store.SaveReportIf(ctx, m, prev); err != nil {
 		b.mu.Unlock()
@@ -1262,9 +1298,13 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	b.afterChange(ctx, m, prev)
 	b.mu.Unlock()
 	b.postMatch(ctx, m)
-	b.modLogAll(ctx, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s) in %s.", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
-		plural(dr, "draw", "draws"), b.serverLabel(g.GuildID)))
-	b.editReply(i, fmt.Sprintf("Entered match `#%d`: %s %d–%d %s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID)))
+	tierText := ""
+	if tier != "" {
+		tierText = ", " + TierName(tier)
+	}
+	b.modLogAll(ctx, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s%s) in %s.", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
+		plural(dr, "draw", "draws"), tierText, b.serverLabel(g.GuildID)))
+	b.editReply(i, fmt.Sprintf("Entered match `#%d`: %s %d–%d %s%s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID), tierText))
 }
 
 func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1278,7 +1318,8 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		return
 	}
 	b.defer_(i, true)
-	b.previewCorrection(i, g, CorrSetScore, id, claim) // batch 17c: the effect first, Confirm applies it (correction.go)
+	// batch 17c: the effect first, Confirm applies it (correction.go); batch 44: with the tier option
+	b.previewCorrectionTier(i, g, CorrSetScore, id, claim, optString(opts, "tier"))
 }
 
 // applySetScore sets match id's score for mod, acting in guildID (after the preview's Confirm), and returns the

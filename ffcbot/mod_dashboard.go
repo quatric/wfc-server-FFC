@@ -166,7 +166,7 @@ func dashSections(d DashData) []dashSection {
 	}
 	var items []dashItem
 	for _, m := range d.Disputes {
-		l := d.name(m.A) + " and " + d.name(m.B) + " reported different scores"
+		l := d.name(m.A) + " and " + d.name(m.B) + " reported " + DisagreeWhat(m.Report.ClaimA, m.Report.ClaimB) // batch 44: or tiers
 		if m.Report.DisputedBy != "" {
 			other := m.A
 			if m.Report.DisputedBy == m.A {
@@ -773,4 +773,17 @@ func (b *Bot) dashIntegrity(i *discordgo.InteractionCreate) {
 	for _, p := range parts[1:] {
 		b.followup(i, p)
 	}
+}
+
+// DisagreeWhat: what two different reports differ in (batch 44): "different scores", "different tiers" (same score)
+// or "different scores and tiers".
+func DisagreeWhat(a, b string) string {
+	tiers := ClaimTier(a) != ClaimTier(b)
+	switch {
+	case SameScore(a, b) && tiers:
+		return "different tiers"
+	case tiers && ClaimTier(a)+ClaimTier(b) != "" && a != ClaimDNF && b != ClaimDNF:
+		return "different scores and tiers"
+	}
+	return "different scores"
 }

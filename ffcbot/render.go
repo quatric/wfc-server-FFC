@@ -61,15 +61,32 @@ func scoreText(m *Match, sc Score) string {
 	return t
 }
 
-// claimText: what a claim says, for the waiting line and the mod queue.
+// claimText: what a claim says, for the waiting line and the mod queue (batch 44: with its tier, "… (A tier)").
 func claimText(m *Match, claim string) string {
+	return claimTextVs(m, claim, ClaimNone)
+}
+
+// claimTextVs is claimText next to the other player's claim: when only the other one has a tier, this one says
+// "(no tier)" so the difference shows (batch 44).
+func claimTextVs(m *Match, claim, other string) string {
 	if claim == ClaimDNF {
 		return "it didn't finish"
 	}
 	if sc, ok := ParseClaim(claim); ok {
-		return scoreText(m, sc)
+		return scoreText(m, sc) + tierNote(claim, other)
 	}
 	return "nothing yet"
+}
+
+// tierNote: " (A tier)" for a claim with a tier; " (no tier)" when only other has one; "" otherwise.
+func tierNote(claim, other string) string {
+	if t := ClaimTier(claim); t != "" {
+		return " (" + TierName(t) + ")"
+	}
+	if ClaimTier(other) != "" {
+		return " (no tier)"
+	}
+	return ""
 }
 
 // BattleText renders a #battle-reports post for one session.
@@ -89,7 +106,7 @@ func BattleText(m *Match) string {
 	case StateWaiting:
 		if r.Mismatch() {
 			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select "+iconText("ui_check", "**Agree**")+" or **Report score** to fix yours. "+
-				"Else a mod decides %s.", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
+				"Else a mod decides %s.", head, mention(m.A), claimTextVs(m, r.ClaimA, r.ClaimB), mention(m.B), claimTextVs(m, r.ClaimB, r.ClaimA),
 				ts(r.FirstAt.Add(r.Window()), "R"))
 			if m.Reminder == ReminderWindow {
 				t += "\n" + iconPrefix("ui_timer") + "About 6 h left to agree."
@@ -133,6 +150,9 @@ func BattleText(m *Match) string {
 			return vs + ref
 		}
 		t := FinalLine(m, sc) + ref
+		if l := TierLine(m, mention(m.A), mention(m.B), signed); l != "" { // batch 44
+			t += "\n" + l
+		}
 		if n := finalNotes(m); n != "" {
 			t += "\n" + n
 		}
@@ -242,6 +262,9 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 // AgreeLabel: "✓ Agree: Nate 3–2 Tyra" (the claim in the A/B frame, plain names); with both answers on the post,
 // "✓ Agree with Tyra: Nate 2–3 Tyra" says whose answer it is. The check mark is part of the label (a button's emoji
 // must be a real emoji). At most 80 characters (Discord's limit), the check mark included.
+//
+// Batch 44: Agree means the score AND the tier: a claim with a tier ends in " · A tier", which is never cut (long
+// names are): "✓ Agree: Nate 3–1 Tyra · A tier".
 func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
 	what := "didn't finish"
 	nameA, nameB, by = truncRunes(nameA, 20), truncRunes(nameB, 20), truncRunes(by, 20)
@@ -251,10 +274,15 @@ func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
 			what += " (" + plural(sc.D, "draw", "draws") + ")"
 		}
 	}
+	text := "Agree: " + what
 	if both {
-		return uiButtonLabel("ui_check", "Agree with "+by+": "+what)
+		text = "Agree with " + by + ": " + what
 	}
-	return uiButtonLabel("ui_check", "Agree: "+what)
+	if t := ClaimTier(claim); t != "" {
+		tail := " · " + TierName(t)
+		return truncRunes(uiButtonLabel("ui_check", text), 80-len([]rune(tail))) + tail
+	}
+	return uiButtonLabel("ui_check", text)
 }
 
 // Score form (Discord modal): custom ids, so the submit handler can find the match and the three boxes.
@@ -267,7 +295,34 @@ const (
 
 // ScoreModal is the form a player fills in after pressing Report score. prev pre-fills it with the player's own
 // earlier claim, else the modded ROM's suggestion (both in the A/B frame, shown from the player's point of view).
+// No tier (a tournament set); ScoreModalTier is the form from the who-won card, with the tier picked there.
 func ScoreModal(matchID int64, side, prev string) *discordgo.InteractionResponseData {
+	return scoreModal(matchID, side, prev, "", false)
+}
+
+// ScoreModalTier: the score form for a match played in tier ("" = no tier); the tier rides in the form's custom
+// id ("score:<match>:<tier>") and shows in its title (batch 44).
+func ScoreModalTier(matchID int64, side, prev, tier string) *discordgo.InteractionResponseData {
+	return scoreModal(matchID, side, prev, tier, true)
+}
+
+// ParseScoreModalID: the match and, for a form from the who-won card, its tier (tiered=false: an old form or a
+// tournament set's: no tier). ok=false for a malformed id.
+func ParseScoreModalID(id string) (match int64, tier string, ok bool) {
+	rest := strings.TrimPrefix(id, scoreModalPrefix)
+	ids, code, tiered := strings.Cut(rest, ":")
+	n, err := strconv.ParseInt(ids, 10, 64)
+	if err != nil {
+		return 0, "", false
+	}
+	if !tiered {
+		return n, "", true
+	}
+	t, okT := parseTierCode(code)
+	return n, t, okT
+}
+
+func scoreModal(matchID int64, side, prev, tier string, tiered bool) *discordgo.InteractionResponseData {
 	var mine, theirs, draws string
 	if sc, ok := ParseClaim(prev); ok {
 		m, t := sc.A, sc.B
@@ -282,9 +337,16 @@ func ScoreModal(matchID int64, side, prev string) *discordgo.InteractionResponse
 			Required: false, MaxLength: 2,
 		}}}
 	}
+	id, title := scoreModalPrefix+strconv.FormatInt(matchID, 10), "Score for the whole match"
+	if tiered {
+		id += ":" + tierCode(tier)
+		if tier != "" {
+			title += " (" + TierName(tier) + ")" // at most 34 characters (Discord: 45)
+		}
+	}
 	return &discordgo.InteractionResponseData{
-		CustomID: scoreModalPrefix + strconv.FormatInt(matchID, 10),
-		Title:    "Score for the whole match",
+		CustomID: id,
+		Title:    title,
 		Components: []discordgo.MessageComponent{
 			box(fieldMine, "My wins", mine),
 			box(fieldTheirs, "Their wins", theirs),
@@ -323,7 +385,8 @@ func ModQueueText(m *Match) string { return ModQueueTextIn(m, "") }
 // "Cancelled by"; no match number (the buttons say what each choice does).
 func ModQueueTextIn(m *Match, where string) string {
 	base := fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• %s reported %s\n• %s reported %s", mention(m.A), mention(m.B),
-		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimText(m, m.Report.ClaimA), mention(m.B), claimText(m, m.Report.ClaimB))
+		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimTextVs(m, m.Report.ClaimA, m.Report.ClaimB), mention(m.B),
+		claimTextVs(m, m.Report.ClaimB, m.Report.ClaimA))
 	if m.Report.DisputedBy != "" {
 		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The modded game reported %s\n• %s says that's wrong.",
 			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
@@ -385,7 +448,20 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 			cancel,
 		}}}
 	}
+	// Batch 44: with a tier in either report, the choice names it: "Nate's report (3–1, A tier) is right".
+	tiered := ClaimTier(m.Report.ClaimA) != "" || ClaimTier(m.Report.ClaimB) != ""
 	right := func(name, claim string) string {
+		if tiered {
+			what := claimShort(claim)
+			if _, ok := ParseClaim(claim); ok {
+				tn := "no tier"
+				if t := ClaimTier(claim); t != "" {
+					tn = TierName(t)
+				}
+				what += ", " + tn
+			}
+			return label(fmt.Sprintf("%s's report (%s) is right", truncRunes(name, 34), what))
+		}
 		return label(fmt.Sprintf("%s's score (%s) is right", truncRunes(name, 40), claimShort(claim)))
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -445,6 +521,9 @@ func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page,
 type BoardView struct {
 	Days int
 	Top  bool // batch 31: a post without page buttons (the weekly post): "top N of M" and where the rest is
+	// TierTops (batch 44, the weekly post): one short line per tier with rated matches that week, "A tier: #1 Nate",
+	// above the footer.
+	TierTops []string
 }
 
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
@@ -481,6 +560,11 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 			fmt.Fprintf(&b, "You are #%d.\n", own)
 		} else {
 			b.WriteString("You're not on this board yet.\n")
+		}
+	}
+	if len(v.TierTops) > 0 { // left out rather than cut when the rows are long (the footer must fit)
+		if block := strings.Join(v.TierTops, "\n") + "\n"; len([]rune(b.String()+block))+120 <= 1990 {
+			b.WriteString(block)
 		}
 	}
 	if pages > 1 && v.Top {

@@ -24,8 +24,8 @@ import (
 
 const (
 	boardPer     = 20
-	boardPrefix  = uxPrefix + "lb:"  // ux:lb:<scope>:<sort>:<page>:<owner>:<prev|next|me>
-	boardSelect  = uxPrefix + "lbs:" // ux:lbs:<scope>:<owner>
+	boardPrefix  = uxPrefix + "lb:"  // ux:lb:<scope>:<sort>:<page>:<owner>:<prev|next|me>[:<tier>]
+	boardSelect  = uxPrefix + "lbs:" // ux:lbs:<scope>:<owner>[:<tier>]
 	activeWindow = 30 * 24 * time.Hour
 
 	SortRating = "r"
@@ -35,6 +35,8 @@ const (
 	scopeAll  = "g" // everyone
 	scopeHere = "h" // this server's members
 	noOwner   = "-" // the live leaderboard: every press answers privately
+
+	boardCombined = "combined" // batch 44: /leaderboard tier:Combined (the default)
 )
 
 // BoardQuery: one view of the board.
@@ -42,6 +44,9 @@ type BoardQuery struct {
 	Scope, Sort string
 	Page        int
 	Owner       string // who may turn this message (noOwner = nobody)
+	// Tier (batch 44): "" = the combined board; else that tier's board (its ratings, its established players).
+	// It rides at the end of the custom ids only when set, so the combined board's ids are as before.
+	Tier string
 }
 
 // SortBoard: board re-ordered by sort (stable: ties keep the rating order). levels/active may be nil.
@@ -62,6 +67,7 @@ type BoardData struct {
 	Names, IGNs    map[string]string
 	Levels, Active map[string]int
 	Days           int
+	Need           int // batch 44: different opponents to be on a tier board (its footer)
 }
 
 // pages: the number of pages of n players.
@@ -86,17 +92,24 @@ func clampPage(page, n int) int {
 // BoardText: one page of the board; viewer "" = no "You are #k" line.
 func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	if len(d.Board) == 0 {
+		if q.Tier != "" { // batch 44
+			return "No one on the " + TierName(q.Tier) + " board yet. Pick the tier when you report: " + HelpRef(HelpRating) + "."
+		}
 		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "." // batch 20: the rule lives there
 	}
 	page := clampPage(q.Page, len(d.Board))
 	var b strings.Builder
+	title := "**FFC leaderboard**"
+	if q.Tier != "" {
+		title = "**FFC leaderboard · " + TierName(q.Tier) + "**" // batch 44
+	}
 	switch q.Sort {
 	case SortLevel:
-		b.WriteString("**FFC leaderboard** · by level (rating)")
+		b.WriteString(title + " · by level (rating)")
 	case SortActive:
-		b.WriteString("**FFC leaderboard** · most active, 30 days (matches · rating)")
+		b.WriteString(title + " · most active, 30 days (matches · rating)")
 	default:
-		b.WriteString("**FFC leaderboard** · rating · won–lost–drawn")
+		b.WriteString(title + " · rating · won–lost–drawn")
 	}
 	if p := pages(len(d.Board)); p > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, p)
@@ -125,15 +138,23 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 			b.WriteString("You're not on this board yet.\n")
 		}
 	}
-	b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
+	if q.Tier != "" && d.Need > 0 { // batch 44
+		fmt.Fprintf(&b, "-# Rated %s matches vs %d different players. Not listed? See %s.", TierName(q.Tier), d.Need, HelpRef(HelpRating))
+	} else {
+		b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
+	}
 	return truncRunes(b.String(), 1990)
 }
 
 // BoardComponents: ◀ ▶ Jump to me, and the sort select.
 func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 	page := clampPage(q.Page, n)
+	tier := ""
+	if q.Tier != "" {
+		tier = ":" + q.Tier // batch 44
+	}
 	id := func(act string) string {
-		return fmt.Sprintf("%s%s:%s:%d:%s:%s", boardPrefix, q.Scope, q.Sort, page, q.Owner, act)
+		return fmt.Sprintf("%s%s:%s:%d:%s:%s%s", boardPrefix, q.Scope, q.Sort, page, q.Owner, act, tier)
 	}
 	opt := func(label, value string) discordgo.SelectMenuOption {
 		return discordgo.SelectMenuOption{Label: label, Value: value, Default: value == q.Sort}
@@ -145,7 +166,7 @@ func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 			discordgo.Button{Label: "Jump to me", Style: discordgo.PrimaryButton, CustomID: id("me")},
 		}},
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.StringSelectMenu, CustomID: boardSelect + q.Scope + ":" + q.Owner, Placeholder: "Sort by…",
+			MenuType: discordgo.StringSelectMenu, CustomID: boardSelect + q.Scope + ":" + q.Owner + tier, Placeholder: "Sort by…",
 			Options: []discordgo.SelectMenuOption{opt("Rating", SortRating), opt("Level", SortLevel), opt("Most active", SortActive)},
 		}}},
 	}
@@ -154,7 +175,7 @@ func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 // ParseBoardButton reads a boardPrefix custom id.
 func ParseBoardButton(id string) (q BoardQuery, act string, ok bool) {
 	parts := strings.Split(strings.TrimPrefix(id, boardPrefix), ":")
-	if len(parts) != 5 {
+	if len(parts) != 5 && len(parts) != 6 {
 		return q, "", false
 	}
 	page, err := strconv.Atoi(parts[2])
@@ -162,20 +183,24 @@ func ParseBoardButton(id string) (q BoardQuery, act string, ok bool) {
 		return q, "", false
 	}
 	q = BoardQuery{Scope: parts[0], Sort: parts[1], Page: page, Owner: parts[3]}
+	if len(parts) == 6 {
+		q.Tier = parts[5]
+	}
 	return q, parts[4], validQuery(q)
 }
 
 func validQuery(q BoardQuery) bool {
-	return (q.Scope == scopeAll || q.Scope == scopeHere) && (q.Sort == SortRating || q.Sort == SortLevel || q.Sort == SortActive) && q.Owner != ""
+	return (q.Scope == scopeAll || q.Scope == scopeHere) && (q.Sort == SortRating || q.Sort == SortLevel || q.Sort == SortActive) && q.Owner != "" &&
+		(q.Tier == "" || ValidFormatTier(q.Tier))
 }
 
 // boardData: the board for guildID (scope here = only its members), sorted by q.Sort, without names.
 func (b *Bot) boardData(ctx context.Context, guildID string, q BoardQuery) (BoardData, error) {
-	board, err := b.visibleBoard(ctx, guildID, q.Scope == scopeHere)
+	board, err := b.visibleBoardTier(ctx, guildID, q.Scope == scopeHere, q.Tier)
 	if err != nil {
 		return BoardData{}, err
 	}
-	d := BoardData{Days: b.cfg().InactiveDays()}
+	d := BoardData{Days: b.cfg().InactiveDays(), Need: b.cfg().RatingRules().EstOpponents}
 	switch q.Sort {
 	case SortLevel:
 		season := b.cfg().SeasonRule().At(b.now())
@@ -214,10 +239,22 @@ func (b *Bot) boardMessage(ctx context.Context, guildID string, q BoardQuery, vi
 // cmdLeaderboardScoped: /leaderboard [scope] [page]: global board with this server's names; scope "here" keeps only
 // this server's members. The buttons turn this message for the member who asked.
 func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int) {
+	b.cmdLeaderboardTier(i, g, scope, page, "")
+}
+
+// cmdLeaderboardTier is cmdLeaderboardScoped with the tier option (batch 44: "combined"/"" = the combined board).
+func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int, tier string) {
+	if tier == boardCombined {
+		tier = ""
+	}
+	if tier != "" && !ValidFormatTier(tier) {
+		b.replyEphemeral(i, "Pick a tier from the list.")
+		return
+	}
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: page, Owner: i.Member.User.ID}
+	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: page, Owner: i.Member.User.ID, Tier: tier}
 	if scope == "here" {
 		q.Scope = scopeHere
 	}
@@ -236,10 +273,13 @@ func (b *Bot) onBoardComponent(i *discordgo.InteractionCreate, g *GuildConfig, i
 	if strings.HasPrefix(id, boardSelect) {
 		parts := strings.Split(strings.TrimPrefix(id, boardSelect), ":")
 		v := i.MessageComponentData().Values
-		if len(parts) != 2 || len(v) != 1 {
+		if (len(parts) != 2 && len(parts) != 3) || len(v) != 1 {
 			return
 		}
 		q = BoardQuery{Scope: parts[0], Sort: v[0], Page: 1, Owner: parts[1]}
+		if len(parts) == 3 {
+			q.Tier = parts[2] // batch 44
+		}
 		if !validQuery(q) {
 			return
 		}

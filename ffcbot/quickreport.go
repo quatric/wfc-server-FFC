@@ -17,6 +17,12 @@ import (
 // I won = 1–0, They won = 0–1, Even = one draw (0.5, like an equal score). When the other player's answer already
 // names the same winner (or both say even), the pick takes their claim with its battle counts, so the two answers
 // agree at once. Without counts a pick also adds that one battle to the battle record.
+//
+// Batch 44 (tiers44.go): the card also has the tier select (No tier (combined only) and the 8 tiers). It starts
+// with the player's own earlier tier, else the other player's reported tier, else the tier both were looking for on
+// the board when the session started (matches.board_tier). Picking a tier redraws the card; the pick buttons and
+// "Add battle counts" carry the tier ("ux:q:<match>:<pick>:<tier>"), so it is part of the claim. A pick adopts the
+// other player's claim only when it has the same tier.
 
 const (
 	pickWon    = "won"
@@ -50,8 +56,14 @@ func SameWinner(x, y string) bool {
 }
 
 // QuickClaim: the claim (A/B frame) for side's pick (pickWon, pickLost, pickEven), given the other player's claim
-// (ClaimNone when they haven't answered). adopted = the other player's claim was taken.
+// (ClaimNone when they haven't answered). adopted = the other player's claim was taken. No tier: QuickClaimTier.
 func QuickClaim(side, pick, other string) (claim string, adopted bool) {
+	return QuickClaimTier(side, pick, other, "")
+}
+
+// QuickClaimTier is QuickClaim for a match played in tier ("" = none): the other player's claim is taken only
+// when it names the same winner AND the same tier (batch 44).
+func QuickClaimTier(side, pick, other, tier string) (claim string, adopted bool) {
 	switch pick {
 	case pickWon:
 		claim = ScoreClaim(side, 1, 0, 0)
@@ -62,46 +74,131 @@ func QuickClaim(side, pick, other string) (claim string, adopted bool) {
 	default:
 		return "", false
 	}
-	if other != claim && SameWinner(claim, other) {
+	claim = ClaimWithTier(claim, tier)
+	if other != claim && SameWinner(claim, other) && ClaimTier(other) == tier {
 		return other, true
 	}
 	return claim, false
 }
 
-// ResultPicker: the private who-won card for match m.
+// ResultPicker: the private who-won card for match m, starting with the board's tier (batch 44).
 func ResultPicker(m *Match) (string, []discordgo.MessageComponent) {
+	return ResultPickerTier(m, m.BoardTier)
+}
+
+// ResultPickerTier: the who-won card with tier selected ("" = no tier): the pick buttons, then the tier select.
+func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageComponent) {
 	id := strconv.FormatInt(m.ID, 10)
 	btn := func(label, pick string, style discordgo.ButtonStyle) discordgo.MessageComponent {
-		return discordgo.Button{Label: label, Style: style, CustomID: uxPrefix + "q:" + id + ":" + pick}
+		return discordgo.Button{Label: label, Style: style, CustomID: uxPrefix + "q:" + id + ":" + pick + ":" + tierCode(tier)}
 	}
-	return "**Who won match `#" + id + "`?**\nMore battle wins = won. You can add the battle counts after.",
-		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+	text := "**Who won match `#" + id + "`?**\nMore battle wins = won. You can add the battle counts after.\n"
+	switch {
+	case tier == "":
+		text += "Tier: **none** (combined rating only). Played in a tier? Pick it below."
+	case tier == m.BoardTier:
+		text += "Tier: **" + TierName(tier) + "** (from the board). Wrong? Pick another below."
+	default:
+		text += "Tier: **" + TierName(tier) + "**. Wrong? Pick another below."
+	}
+	return text, []discordgo.MessageComponent{
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			btn("I won", pickWon, discordgo.SuccessButton),
 			btn("They won", pickLost, discordgo.PrimaryButton),
 			btn("Even", pickEven, discordgo.SecondaryButton),
 			btn("Didn't finish", pickDNF, discordgo.SecondaryButton),
-		}}}
+		}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+			MenuType: discordgo.StringSelectMenu, CustomID: uxPrefix + "qt:" + id, Placeholder: "Tier played",
+			Options: TierSelectOptions(tier),
+		}}},
+	}
 }
 
-// countsButton: "Add battle counts" for match id (opens the score form).
-func countsButton(id int64) discordgo.MessageComponent {
-	return discordgo.Button{Label: "Add battle counts", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "q:" + strconv.FormatInt(id, 10) + ":" + pickCounts}
+// countsButton: "Add battle counts" for match id (opens the score form), no tier.
+func countsButton(id int64) discordgo.MessageComponent { return countsButtonTier(id, "") }
+
+// countsButtonTier: "Add battle counts" for match id played in tier (batch 44).
+func countsButtonTier(id int64, tier string) discordgo.MessageComponent {
+	return discordgo.Button{Label: "Add battle counts", Style: discordgo.SecondaryButton,
+		CustomID: uxPrefix + "q:" + strconv.FormatInt(id, 10) + ":" + pickCounts + ":" + tierCode(tier)}
+}
+
+// ReportTier: the tier side's who-won card starts with (batch 44): their own earlier score's tier, else the other
+// player's reported tier, else the board's (matches.board_tier). Tournament sets: none.
+func ReportTier(m *Match, side string) string {
+	if m.TID != 0 {
+		return ""
+	}
+	mine, other := m.Report.ClaimA, m.Report.ClaimB
+	if side == ClaimB {
+		mine, other = other, mine
+	}
+	if _, ok := ParseClaim(mine); ok {
+		return ClaimTier(mine)
+	}
+	if _, ok := ParseClaim(other); ok {
+		return ClaimTier(other)
+	}
+	return m.BoardTier
 }
 
 // openResultPicker: the who-won card, privately (it replaces the private message it was opened from, e.g. Fix mine).
 func (b *Bot) openResultPicker(i *discordgo.InteractionCreate, m *Match) {
-	text, comps := ResultPicker(m)
+	text, comps := ResultPickerTier(m, ReportTier(m, SideOf(m, i.Member.User.ID)))
 	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps}); err != nil {
 		log.Printf("who-won card %d: %v", m.ID, err)
 	}
 }
 
-// onQuickPick: "ux:q:<match>:<pick>" from the who-won card.
+// onQuickTier: "ux:qt:<match>", a tier picked on the who-won card: the card is drawn again with it (batch 44).
+func (b *Bot) onQuickTier(i *discordgo.InteractionCreate, rest string) {
+	id, err := strconv.ParseInt(rest, 10, 64)
+	v := i.MessageComponentData().Values
+	if err != nil || len(v) != 1 {
+		return
+	}
+	tier, ok := parseTierCode(v[0])
+	if !ok {
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.replyEphemeral(i, "I can't find that match.")
+		return
+	}
+	if SideOf(m, i.Member.User.ID) == "" {
+		b.replyEphemeral(i, "This isn't your match.")
+		return
+	}
+	if !m.Report.Open() {
+		b.replyEphemeral(i, "This match is already decided.")
+		return
+	}
+	text, comps := ResultPickerTier(m, tier)
+	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps}); err != nil {
+		log.Printf("who-won card tier %d: %v", m.ID, err)
+	}
+}
+
+// onQuickPick: "ux:q:<match>:<pick>[:<tier>]" from the who-won card (no tier part: a card from before batch 44,
+// which starts with ReportTier).
 func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	ids, pick, _ := strings.Cut(rest, ":")
+	pick, code, hasTier := strings.Cut(pick, ":")
 	id, err := strconv.ParseInt(ids, 10, 64)
 	if err != nil {
 		return
+	}
+	tier := ""
+	if hasTier {
+		t, ok := parseTierCode(code)
+		if !ok {
+			return
+		}
+		tier = t
 	}
 	switch pick {
 	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard:
@@ -128,8 +225,14 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	if side == ClaimB {
 		mine, other = other, mine
 	}
+	if !hasTier {
+		tier = ReportTier(m, side)
+	}
+	if m.TID != 0 {
+		tier = "" // tournament sets have no tier
+	}
 	if pick == pickCard && m.TID == 0 {
-		text, comps := ResultPicker(m)
+		text, comps := ResultPickerTier(m, tier)
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
 			Data: &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
 		}); err != nil {
@@ -142,8 +245,12 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		if _, ok := ParseClaim(prev); !ok {
 			prev = b.moddedSuggestion(m)
 		}
+		form := ScoreModal(m.ID, side, prev)
+		if m.TID == 0 {
+			form = ScoreModalTier(m.ID, side, prev, tier) // batch 44
+		}
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseModal, Data: ScoreModal(m.ID, side, prev),
+			Type: discordgo.InteractionResponseModal, Data: form,
 		}); err != nil {
 			log.Printf("score form %d: %v", id, err)
 		}
@@ -151,15 +258,19 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	}
 	claim, adopted := ClaimDNF, false
 	if pick != pickDNF {
-		claim, adopted = QuickClaim(side, pick, other)
+		claim, adopted = QuickClaimTier(side, pick, other, tier)
 	}
 	b.ackUpdate(i) // the card is updated with the result below
 	if !b.applyClaim(ctx, i, id, side, claim) {
 		return
 	}
-	text, comps := b.answerReply(ctx, id, side, QuickSavedText(side, pick, claim, adopted, mention(OtherPlayer(m, side))))
+	saved := QuickSavedText(side, pick, claim, adopted, mention(OtherPlayer(m, side)))
+	if t := ClaimTier(claim); t != "" { // batch 44: "Saved: you won, A tier."
+		saved = strings.TrimSuffix(saved, ".") + ", " + TierName(t) + "."
+	}
+	text, comps := b.answerReply(ctx, id, side, saved)
 	if fresh, err := b.store.Match(ctx, id); err == nil && fresh.Report.Open() && claim != ClaimDNF {
-		comps = withButton(comps, countsButton(id))
+		comps = withButton(comps, countsButtonTier(id, ClaimTier(claim)))
 	}
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}

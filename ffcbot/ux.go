@@ -29,6 +29,8 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onPanelButton(i, g, rest)
 	case "q":
 		b.onQuickPick(i, rest)
+	case "qt": // batch 44: the tier select on the who-won card (quickreport.go)
+		b.onQuickTier(i, rest)
 	case "pm":
 		b.onMoreStats(i, g, rest)
 	case "lb", "lbs":

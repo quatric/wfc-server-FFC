@@ -56,6 +56,7 @@ type ProfileCard struct {
 	MatchesWon int // rated matches won
 	BattlesWon int // battles won in every final match
 	Inactive   bool
+	TiersLine  string   // batch 44: "Tiers: A 1032 · B 1010 (new 2/5)" ("" = no tier match yet)
 	Lines      []string // extra lines under the headline
 	AvatarURL  string   // the thumbnail ("" = none)
 }
@@ -90,6 +91,9 @@ func (c ProfileCard) Headline() string {
 		rating.WriteString("\n" + l)
 	}
 	fmt.Fprintf(&rating, "\n%s won · %s won", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
+	if c.TiersLine != "" {
+		rating.WriteString("\n" + c.TiersLine)
+	}
 	parts := []string{level.String(), rating.String()}
 	if len(c.Lines) > 0 {
 		parts = append(parts, strings.Join(c.Lines, "\n"))
@@ -163,6 +167,7 @@ func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
 		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon, c.Opponents = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins, p.Opponents
 		c.Place = RankOf(d.board, target)
 		c.Inactive = p.Rated > 0 && InactiveText(p, b.now(), cfg.InactiveWindow()) != ""
+		c.TiersLine = TiersLine(p, c.MinN)
 	}
 	return c
 }

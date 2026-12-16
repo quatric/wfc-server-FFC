@@ -144,6 +144,27 @@ func parseCorrection(customID string) (kind, mod string, at time.Time, id int64,
 // previewCorrection answers the deferred /match set-score or void with the preview (or the refusal). Batch 21: a
 // match that is already final needs a head mod (isHeadMod); a live dispute doesn't.
 func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, kind string, id int64, claim string) {
+	b.previewCorrectionTier(i, g, kind, id, claim, "")
+}
+
+// FixTier: the tier a mod's fix-score gives match m (batch 44). opt is the command's tier option: tierNone = no
+// tier, a format tier = that one, "" (left out) = keep the match's tier: its result's, else the tier both reports
+// name, else none.
+func FixTier(m *Match, opt string) string {
+	if t, ok := parseTierCode(opt); ok && opt != "" {
+		return t
+	}
+	if _, ok := ParseClaim(m.Report.Outcome); ok {
+		return ClaimTier(m.Report.Outcome)
+	}
+	if ta := ClaimTier(m.Report.ClaimA); ta != "" && ta == ClaimTier(m.Report.ClaimB) {
+		return ta
+	}
+	return ""
+}
+
+// previewCorrectionTier is previewCorrection with fix-score's tier option (FixTier).
+func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConfig, kind string, id int64, claim, tierOpt string) {
 	mod := i.Member.User.ID
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -163,6 +184,9 @@ func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, 
 	if b.otherServersSet(ctx, m, g.GuildID) && !b.isHeadMod(g, i.Member) {
 		b.editReply(i, HeadModActionText)
 		return
+	}
+	if kind == CorrSetScore {
+		claim = ClaimWithTier(claim, FixTier(m, tierOpt)) // batch 44 (didn't finish stays as it is)
 	}
 	cp := *m
 	var head string
