@@ -349,6 +349,15 @@ func (b *Bot) integrityWeekly() {
 		log.Printf("integrity summary: %v", err)
 		return
 	}
+	if same, err := b.store.SamePersonPairs(ctx); err == nil && len(same) > 0 { // batch 48: already handled by mods
+		kept := ms[:0]
+		for _, m := range ms {
+			if !same[pairKey(m.A, m.B)] {
+				kept = append(kept, m)
+			}
+		}
+		ms = kept
+	}
 	th := cfg.Integrity.Thresholds()
 	for _, part := range SplitLines(IntegrityText(Integrity(ms, th), th, from, to), 1900) { // batch 16: six sections can need two posts
 		b.modLogAll(ctx, part)

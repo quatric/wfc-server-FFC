@@ -180,9 +180,11 @@ func (b *Bot) capNote(ctx context.Context, m *Match) string {
 		log.Printf("cap note %d: %v", m.ID, err)
 		return ""
 	}
-	if m.SameOrigin { // batch 42: rules42.go
-		rules, err := b.ratingRules(ctx)
-		if err == nil && !rules.allowed(m.A, m.B) {
+	if rules, err := b.ratingRules(ctx); err == nil {
+		if rules.samePerson(m.A, m.B) { // batch 48
+			return SamePersonNote()
+		}
+		if m.SameOrigin && !rules.allowed(m.A, m.B) { // batch 42: rules42.go
 			return SameOriginNote()
 		}
 	}

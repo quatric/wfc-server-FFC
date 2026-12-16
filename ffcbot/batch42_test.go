@@ -264,11 +264,18 @@ func TestBatch42UnestablishedOpponentScaling(t *testing.T) {
 	if math.Abs((d[50].AfterA-pre)-0.25*(ref[50].AfterA-pre)) > 1e-9 {
 		t.Fatalf("not 25%%: %v %v %v", pre, d[50].AfterA, ref[50].AfterA)
 	}
-	// Losses too: est (side b) loses only 25%; new2 gains its whole change.
+	// Batch 48 (gains only): est (side b) loses its whole change; new2 gains its whole change; no "reduced" line.
 	rEst := d[50].AfterA // est's rating before session 51 (K = 40: under 10 rated)
-	if d[51].NewSide != "a" || d[51].DeltaA != int(math.Round(KNew*(1-expected(StartRating, rEst)))) ||
-		d[51].DeltaB != int(math.Round(KNew*(0-expected(rEst, StartRating))*0.25)) || d[51].DeltaB >= 0 {
+	if d[51].NewSide != "" || d[51].DeltaA != int(math.Round(KNew*(1-expected(StartRating, rEst)))) ||
+		d[51].DeltaB != int(math.Round(KNew*(0-expected(rEst, StartRating)))) || d[51].DeltaB >= 0 {
 		t.Fatalf("loss: %+v ref %+v", d[51], ref[51])
+	}
+	// Before GainsOnlyFrom (sessions players already saw): the loss stays scaled.
+	old := DefaultRatingRules(nil)
+	old.GainsOnlyFrom = t0.Add(1000 * time.Hour)
+	if _, dOld := ReplayRules(in, old); dOld[51].NewSide != "a" ||
+		dOld[51].DeltaB != int(math.Round(KNew*(0-expected(rEst, StartRating))*0.25)) {
+		t.Fatalf("old loss: %+v", dOld[51])
 	}
 	// Both new: both whole.
 	_, d2 := Replay([]RatedInput{r42(1, "n1", "n2", sc(1, 0, 0), t0, 900)})
@@ -286,6 +293,7 @@ func TestBatch42UnestablishedOpponentScaling(t *testing.T) {
 	// Not before ScaleFrom (the deploy): history isn't rewritten.
 	sf := DefaultRatingRules(nil)
 	sf.ScaleFrom = at.Add(time.Minute)
+	sf.GainsOnlyFrom = t0.Add(1000 * time.Hour) // batch 48: the old (gains and losses) scaling for session 51
 	_, d4 := ReplayRules(in, sf)
 	if d4[50].NewSide != "" || d4[50].DeltaA != ref[50].DeltaA || d4[51].NewSide != "a" {
 		t.Fatalf("scale from: %+v %+v", d4[50], d4[51])

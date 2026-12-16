@@ -254,7 +254,7 @@ func TestCommandList(t *testing.T) {
 	}
 	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
 		"tournament": "create,start,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
-		"rating": "allow-pair,remove-pair"} {
+		"rating": "allow-pair,remove-pair,same-person,not-same-person,void-pair"} { // batch 48
 		if got := subs(group(g)); got != want {
 			t.Fatalf("/mod %s: %s, want %s", g, got, want)
 		}

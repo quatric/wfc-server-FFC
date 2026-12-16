@@ -73,6 +73,9 @@ type RatingRules struct {
 	ScaleFrom    time.Time
 	// Allowed: mods' allow-list for the same console / same network rule (nil = nobody).
 	Allowed func(a, b string) bool
+	// Batch 48 (batch48.go): mods' "same person" list (nil = nobody), and the start of gains-only scaling.
+	SamePerson    func(a, b string) bool
+	GainsOnlyFrom time.Time
 }
 
 // DefaultRatingRules: every batch 42 default, scaling from the start of history (tests).
@@ -114,7 +117,9 @@ func (r RatingRules) scales(at time.Time) bool {
 	return r.ScaleFrom.IsZero() || !at.Before(r.ScaleFrom)
 }
 
-func (r RatingRules) allowed(a, b string) bool { return r.Allowed != nil && r.Allowed(a, b) }
+func (r RatingRules) allowed(a, b string) bool {
+	return r.Allowed != nil && r.Allowed(a, b) && !r.samePerson(a, b) // batch 48: the "same person" list wins
+}
 
 // OpponentSet: each player's different qualifying opponents (a repeat opponent counts once).
 type OpponentSet map[string]map[string]bool
@@ -172,6 +177,15 @@ func (b *Bot) ratingRules(ctx context.Context) (RatingRules, error) {
 		return r, err
 	}
 	r.Allowed = func(a, b string) bool { return allowed[pairKey(a, b)] }
+	// Batch 48: the "same person" list and gains-only scaling from the first replay after the deploy.
+	same, err := b.store.SamePersonPairs(ctx)
+	if err != nil {
+		return r, err
+	}
+	r.SamePerson = func(a, b string) bool { return same[pairKey(a, b)] }
+	if r.GainsOnlyFrom, err = b.metaTime(ctx, rules48GainsFromKey); err != nil {
+		return r, err
+	}
 	return r, nil
 }
 

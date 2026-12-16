@@ -424,7 +424,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated), // batch 47
 			"• Over a limit, or one console or connection: no change (mods can allow a pair).", // batch 42
 			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
-			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in 30 days; until then others get **%d%%** vs you.",
+			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in 30 days; until then others gain only **%d%%** vs you.",
 				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents, int(DefaultUnestablishedFactor*100)),
 			"• Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`)."}, "\n") // batch 44
 	case HelpLevels:
@@ -473,7 +473,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Score disagreements: select **Decide**. The first mod to decide wins; another mod decides your own matches.",
 			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed (head mods: `enter`, matches that already counted).",
 			"• `/mod restore`: friend-code restore requests; `check` lets a player prove which save is theirs (head mods give the code back).",
-			"• `/mod tournament`: run this server's tournament. `/mod rating allow-pair`: siblings on one console or connection.",
+			"• `/mod tournament`: run this server's tournament. `/mod rating`: allow siblings on one console or connection, mark two accounts as one player, void a pair.",
 			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod unlink-player`: a player asks to unlink a game.",
 			"• Every mod action goes to the mod log. Server or bot problems: ask @totomam."}, "\n")
 	}

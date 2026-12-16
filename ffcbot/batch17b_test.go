@@ -75,7 +75,7 @@ func TestComputeAchievements(t *testing.T) {
 	next("kid", "top", 0, 1, start.Add(10*time.Hour), true, 990, 1210) // top's streak: 6 wins
 	next("kid", "top", 3, 1, start.Add(11*time.Hour), true, 1010, 1190)
 	for k := 1; k <= 9; k++ {
-		next("kid", "q"+strconv.Itoa(k), 1, 1, start.Add(time.Duration(20+k)*time.Hour), false, 0, 0)
+		next("kid", "q"+strconv.Itoa(k), 1, 1, start.Add(time.Duration(20+k)*time.Hour), true, 1010, 1000) // batch 48: rated (skill badges)
 	}
 	// A didn't-finish match counts for nothing; a tombstone opponent isn't "a different opponent" and earns nothing.
 	dnf := achM(999, "kid", "zz", 0, 0, start.Add(40*time.Hour), false, 0, 0)
@@ -125,8 +125,8 @@ func TestComputeAchievements(t *testing.T) {
 		hs = append(hs, achM(int64(100+k), "one", "x"+strconv.Itoa(k), 1, 0, at, true, 1200+float64(k)*20, 990),
 			achM(int64(200+k), "two", "y"+strconv.Itoa(k), 1, 0, at.Add(time.Minute), true, 1150+float64(k)*20, 990))
 	}
-	hs = append(hs, achM(301, "c", "two", 2, 1, start.Add(10*time.Hour), false, 0, 0), achM(302, "d", "one", 2, 1, start.Add(11*time.Hour), false, 0, 0),
-		achM(303, "x1", "two", 0, 1, start.Add(12*time.Hour), false, 0, 0)) // a loss to #2 earns nothing either
+	hs = append(hs, achM(301, "c", "two", 2, 1, start.Add(10*time.Hour), true, 1010, 1240), achM(302, "d", "one", 2, 1, start.Add(11*time.Hour), true, 1010, 1290),
+		achM(303, "x1", "two", 0, 1, start.Add(12*time.Hour), true, 990, 1250)) // a loss to #2 earns nothing either (batch 48: rated)
 	h := ComputeAchievements(AchInputs{Finals: hs})
 	if _, ok := h["d"][BadgeBeatNo1]; !ok {
 		t.Fatal("beat #1: no badge", h["d"])

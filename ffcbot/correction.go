@@ -18,6 +18,7 @@ import (
 const (
 	CorrSetScore = "s"
 	CorrVoid     = "v"
+	CorrVoidPair = "p" // batch 48: /mod rating void-pair (claim = "a-b")
 )
 
 // correctionTTL: how long a preview can be confirmed (Discord's interaction token lasts 15 minutes too).
@@ -130,7 +131,7 @@ func CorrectionButtons(kind, mod string, id int64, claim string, now time.Time) 
 // parseCorrection: the Confirm button's fields.
 func parseCorrection(customID string) (kind, mod string, at time.Time, id int64, claim string, ok bool) {
 	parts := strings.Split(strings.TrimPrefix(customID, b17Prefix+"cf:"), ":")
-	if !strings.HasPrefix(customID, b17Prefix+"cf:") || len(parts) != 5 || (parts[0] != CorrSetScore && parts[0] != CorrVoid) {
+	if !strings.HasPrefix(customID, b17Prefix+"cf:") || len(parts) != 5 || (parts[0] != CorrSetScore && parts[0] != CorrVoid && parts[0] != CorrVoidPair) {
 		return "", "", time.Time{}, 0, "", false
 	}
 	unix, err1 := strconv.ParseInt(parts[2], 10, 64)
@@ -248,9 +249,16 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 	}
 	var text string
 	head := b.isHeadMod(g, i.Member)
-	if kind == CorrVoid {
+	switch kind {
+	case CorrVoidPair: // batch 48
+		pa, pb, ok := parseVoidPairClaim(claim)
+		if !ok {
+			return
+		}
+		text = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
+	case CorrVoid:
 		text = b.applyVoid(mod, g.GuildID, head, id)
-	} else {
+	default:
 		text = b.applySetScore(mod, g.GuildID, head, id, claim)
 	}
 	b.replaceComponentMessage(i, text)

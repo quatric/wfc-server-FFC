@@ -8,6 +8,12 @@ package database
 
 const NetHistoryDays = 30
 
+// NetCrowded (batch 48, ideas 3.1): a network hash seen for this many different profiles in the window is a shared
+// one (a mobile carrier's CGNAT block, public Wi-Fi, a VPN exit) and is left out of the history overlap, so
+// strangers on one carrier aren't unrated against each other for 30 days. The live check (same /24 or /64 at
+// that moment) is unchanged.
+const NetCrowded = 4
+
 const ffcNetHistoryTable = `
 CREATE TABLE IF NOT EXISTS public.ffc_net_history (
 	profile_id bigint NOT NULL,
@@ -16,6 +22,7 @@ CREATE TABLE IF NOT EXISTS public.ffc_net_history (
 	PRIMARY KEY (profile_id, net)
 );
 CREATE INDEX IF NOT EXISTS ffc_net_history_last_seen_idx ON public.ffc_net_history (last_seen);
+CREATE INDEX IF NOT EXISTS ffc_net_history_net_idx ON public.ffc_net_history (net);
 `
 
 func (c *Connection) CreateNetHistoryTable() error {
@@ -32,20 +39,23 @@ const (
 			INSERT INTO public.ffc_net_history (profile_id, net, last_seen) SELECT $1::bigint, $2::bytea, now() WHERE octet_length($2::bytea) > 0
 			ON CONFLICT (profile_id, net) DO UPDATE SET last_seen = now()),
 		del AS (DELETE FROM public.ffc_net_history WHERE profile_id = $1 AND last_seen < now() - make_interval(days => $3))
-		SELECT net FROM public.ffc_net_history WHERE profile_id = $1 AND last_seen >= now() - make_interval(days => $3)`
+		SELECT h.net FROM public.ffc_net_history h WHERE h.profile_id = $1 AND h.last_seen >= now() - make_interval(days => $3)
+			AND (SELECT count(*) FROM public.ffc_net_history c
+				WHERE c.net = h.net AND c.last_seen >= now() - make_interval(days => $3)) < $4`
 	netHistoryPurge = `DELETE FROM public.ffc_net_history WHERE last_seen < now() - make_interval(days => $1)`
 )
 
 // RecordNetwork stores net (a keyed hash; nil or empty = only read) as seen now for the profile, drops the
 // profile's rows older than NetHistoryDays and returns the profile's network hashes in that window as they were
-// before this call (net itself is not in the result unless it was already stored).
+// before this call (net itself is not in the result unless it was already stored), leaving out crowded networks
+// (NetCrowded).
 func (c *Connection) RecordNetwork(pid uint32, net []byte) ([][]byte, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	if net == nil {
 		net = []byte{}
 	}
-	rows, err := c.pool.Query(ctx, netHistoryRecord, int64(pid), net, NetHistoryDays)
+	rows, err := c.pool.Query(ctx, netHistoryRecord, int64(pid), net, NetHistoryDays, NetCrowded)
 	if err != nil {
 		return nil, err
 	}

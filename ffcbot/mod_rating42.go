@@ -27,12 +27,19 @@ func init() {
 	}
 	modCommand.Options = append(modCommand.Options, &discordgo.ApplicationCommandOption{
 		Type: discordgo.ApplicationCommandOptionSubCommandGroup, Name: ratingGroup,
-		Description: "Siblings or housemates: let a pair's matches on one console or connection count",
+		Description: "Rating rules for a pair: allow one console or connection, same person, void",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingAllowSub,
 				Description: "Let two players' matches count from one console or home connection", Options: pairOpts()},
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingRemoveSub,
 				Description: "Take a pair off that list again", Options: pairOpts()},
+			// Batch 48 (batch48.go):
+			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingSameSub,
+				Description: "Two accounts are one player: their matches never count for rating", Options: pairOpts()},
+			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingNotSameSub,
+				Description: "Undo same-person for a pair", Options: pairOpts()},
+			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingVoidSub,
+				Description: "Head mods: void a pair's open matches and results from the last 7 days", Options: pairOpts()},
 		}})
 }
 
@@ -55,15 +62,26 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
-	if len(opts) != 1 || (opts[0].Name != ratingAllowSub && opts[0].Name != ratingRemoveSub) {
+	if len(opts) != 1 {
 		return
 	}
-	allow := opts[0].Name == ratingAllowSub
 	pa, pb := optUserID(opts[0].Options, "a"), optUserID(opts[0].Options, "b")
 	if pa == "" || pb == "" || pa == pb {
 		b.replyEphemeral(i, "Pick two different players.")
 		return
 	}
+	switch opts[0].Name { // batch 48 (batch48.go)
+	case ratingSameSub, ratingNotSameSub:
+		b.cmdSamePerson(i, g, opts[0].Name, pa, pb)
+		return
+	case ratingVoidSub:
+		b.cmdVoidPair(i, g, pa, pb)
+		return
+	case ratingAllowSub, ratingRemoveSub:
+	default:
+		return
+	}
+	allow := opts[0].Name == ratingAllowSub
 	if b.store == nil {
 		b.replyEphemeral(i, "Couldn't save that. Try again.")
 		return

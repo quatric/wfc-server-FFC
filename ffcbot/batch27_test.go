@@ -144,7 +144,7 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 		}
 	}
 	// Retention (owner: "I agree with your suggestions"): IPs cleared after 1 year; the rest kept; no 30-day sweep.
-	if p := DataPolicyText(); strings.Contains(p, "30 days") || !strings.Contains(p, "IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept") {
+	if p := DataPolicyText(); strings.Contains(p, "IP addresses cleared after 30 days") || !strings.Contains(p, "IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept") {
 		t.Fatal(p)
 	}
 	// The old built-in rows are all still known (for the database update) and differ from the new ones.

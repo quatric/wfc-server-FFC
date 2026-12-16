@@ -239,6 +239,11 @@ func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[
 		capped := func(kind string) {
 			deltas[m.ID] = MatchDelta{Capped: true, CapKind: kind, AfterA: pa.Rating, AfterB: pb.Rating}
 		}
+		// Batch 48: mods marked the pair as one player: unrated (never a session already shown as rated).
+		if r.samePerson(m.A, m.B) && !(m.Frozen && m.FrozenRated) {
+			capped(CapSamePerson)
+			continue
+		}
 		// Batch 42: same console / same home connection: unrated unless mods allowed the pair (never a rated tournament
 		// set, and never a session already shown as rated).
 		if m.SameOrigin && !m.NoCap && !(m.Frozen && m.FrozenRated) && (m.Frozen || !r.allowed(m.A, m.B)) {
@@ -320,14 +325,16 @@ func (r RatingRules) rate(pa, pb *PlayerRating, opps OpponentSet, sa float64, m 
 	da = kFor(pa.Rated) * (sa - ea)
 	db = kFor(pb.Rated) * ((1 - sa) - (1 - ea))
 	// Batch 42 (option 1): an established player's change against a player who isn't established yet is scaled
-	// down (gains and losses alike); the new player's own change stays whole.
+	// down; the new player's own change stays whole. Batch 48 (ideas 1.3): gains only, from GainsOnlyFrom (a loss
+	// counts whole, so losing on purpose to a new account no longer pumps it cheaply).
 	if r.scales(m.StartedAt) {
 		estA, estB := r.Established(opps.Count(m.A)), r.Established(opps.Count(m.B))
+		gainsOnly := r.gainsOnly(m.StartedAt)
 		switch {
-		case estA && !estB:
+		case estA && !estB && (da > 0 || !gainsOnly):
 			da *= r.NewFactor
 			nw = newScaled{"b", opps.Count(m.B), r.EstOpponents}
-		case estB && !estA:
+		case estB && !estA && (db > 0 || !gainsOnly):
 			db *= r.NewFactor
 			nw = newScaled{"a", opps.Count(m.A), r.EstOpponents}
 		}

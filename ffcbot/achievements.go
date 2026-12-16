@@ -135,10 +135,16 @@ func ComputeAchievements(in AchInputs) Earned {
 		at := m.EndedAt
 		// The #1 BEFORE this match: the highest rating among established players (batch 42).
 		no1 := numberOne(rating, est, rules)
+		// Batch 48 (ideas 1.4): no badge at all from a same console / network match mods haven't allowed or a
+		// "same person" pair; the skill badges (opponents, streak, Beat #1) only from rated matches.
+		noBadge := rules.samePerson(m.A, m.B) || (m.SameOrigin && !rules.allowed(m.A, m.B))
 		for _, side := range []struct {
 			me, other string
 			won, lost int
 		}{{m.A, m.B, sc.A, sc.B}, {m.B, m.A, sc.B, sc.A}} {
+			if noBadge {
+				break
+			}
 			count[side.me]++
 			switch count[side.me] {
 			case 1:
@@ -149,6 +155,9 @@ func ComputeAchievements(in AchInputs) Earned {
 				out.add(side.me, BadgeMatches50, at)
 			case 100:
 				out.add(side.me, BadgeMatches100, at)
+			}
+			if !m.Rated {
+				continue // batch 48: an unrated match neither builds nor breaks a skill badge
 			}
 			if !IsTombstone(side.other) {
 				if opps[side.me] == nil {
@@ -321,7 +330,10 @@ func (b *Bot) updateAchievements(ctx context.Context) error {
 // achievementInputs reads the history: final matches, finished tournaments, ended seasons, link times (the bot's
 // finished link requests; accounts linked through the game server without one count from now).
 func (b *Bot) achievementInputs(ctx context.Context) (AchInputs, error) {
-	rules := b.cfg().RatingRules()
+	rules, rerr := b.ratingRules(ctx) // batch 48: with the mods' lists (badges skip what they rule out)
+	if rerr != nil {
+		rules = b.cfg().RatingRules()
+	}
 	in := AchInputs{Rules: &rules}
 	var err error
 	if in.Finals, err = b.store.FinalMatches(ctx); err != nil {

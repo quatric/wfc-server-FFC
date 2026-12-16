@@ -50,6 +50,23 @@ func TestNetHistoryPostgres(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("expired row deleted: %d rows", n)
 	}
+	// Batch 48: a network seen for NetCrowded profiles is left out of the history (a shared carrier / Wi-Fi block).
+	crowd := []byte("crowdcrowdcrowd!")
+	db.pool.Exec(db.ctx, `DELETE FROM ffc_net_history WHERE net = $1`, crowd) //nolint:errcheck
+	defer db.pool.Exec(db.ctx, `DELETE FROM ffc_net_history WHERE net = $1`, crowd) //nolint:errcheck
+	for k := int64(1); k < NetCrowded; k++ {
+		if _, err := db.RecordNetwork(uint32(900000480+k), crowd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.RecordNetwork(pid, crowd) //nolint:errcheck
+	if set, err = db.RecordNetwork(pid, nil); err != nil || len(set) != 1 || string(set[0]) != string(h2) {
+		t.Fatalf("crowded network not left out: %v %q", err, set)
+	}
+	db.pool.Exec(db.ctx, `DELETE FROM ffc_net_history WHERE net = $1 AND profile_id <> $2`, crowd, pid) //nolint:errcheck
+	if set, err = db.RecordNetwork(pid, nil); err != nil || len(set) != 2 {
+		t.Fatalf("no longer crowded: %v %d", err, len(set))
+	}
 	// Purge deletes old rows of every profile.
 	if _, err := db.pool.Exec(db.ctx, `UPDATE ffc_net_history SET last_seen = now() - interval '40 days' WHERE profile_id = $1`, pid); err != nil {
 		t.Fatal(err)
