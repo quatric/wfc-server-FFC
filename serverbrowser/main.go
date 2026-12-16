@@ -60,7 +60,7 @@ func Shutdown() {
 	ffchold.Stop()
 
 	// Save connection state
-	file, err := os.OpenFile("state/sb_connections.gob", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	file, err := os.OpenFile("state/sb_connections.gob", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600) // batch 47: session state holds addresses; owner-only
 	common.ShouldNotError(err)
 	defer func() {
 		common.ShouldNotError(file.Close())

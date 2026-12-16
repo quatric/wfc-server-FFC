@@ -422,7 +422,7 @@ func TestShortNote(t *testing.T) {
 func TestCapWarnings(t *testing.T) {
 	day := func(tm time.Time) string { return tm.Format("2006-01-02") }
 	fin := func(id int64, a, b string, at time.Time, rated bool) *Match {
-		return &Match{ID: id, A: a, B: b, StartedAt: at, Rated: rated, Report: Report{State: StateFinal}}
+		return &Match{ID: id, A: a, B: b, StartedAt: at, Rated: rated, Report: Report{State: StateFinal, Outcome: sc(1, 0, 0)}}
 	}
 	var finals []*Match
 	for k := int64(1); k <= 3; k++ {
@@ -430,28 +430,28 @@ func TestCapWarnings(t *testing.T) {
 	}
 	finals = append(finals, fin(4, "z", "x", t0, true), fin(5, "x", "w", t0, false), fin(6, "x", "y", t0.Add(-48*time.Hour), true))
 	c := RatedOnDay(finals, "x", day(t0), day, 0)
-	if c.Total != 4 || c.Pair["y"] != 3 || c.Pair["z"] != 1 || c.Pair["w"] != 0 {
+	if c.Total != 4 || c.DayPairCount("y") != 3 || c.DayPairCount("z") != 1 || c.DayPairCount("w") != 0 {
 		t.Fatal(c)
 	}
 	name := func(id string) string { return map[string]string{"y": "Tyra", "z": "Max"}[id] }
-	if s := CapsLeftText(c, name); s != "Rated matches left today: 16 (none left vs Tyra)" {
+	if s := CapsLeftText(c, name); s != "Rated matches left today: 16 (limit reached vs Tyra: only a draw or a win by whoever is behind counts)" {
 		t.Fatal(s)
 	}
 	if s := CapsLeftText(DayCount{Total: 25}, name); !strings.Contains(s, "left today: 0") {
 		t.Fatal(s)
 	}
 	cy := RatedOnDay(finals, "y", day(t0), day, 0)
-	if s := CapNote(c, cy, "y"); !strings.HasPrefix(s, "Note: **won't count for rating**: you two reached today's limit") || !strings.Contains(s, HelpRef(HelpRating)) {
+	if s := CapNote(c, cy, "y", name); !strings.HasPrefix(s, "Note: you two reached today's limit: this counts for rating only if **Tyra** wins or it's a draw") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
-	if s := CapNote(c, RatedOnDay(finals, "z", day(t0), day, 0), "z"); s != "" {
+	if s := CapNote(c, RatedOnDay(finals, "z", day(t0), day, 0), "z", name); s != "" {
 		t.Fatal(s)
 	}
-	if s := CapNote(DayCount{Total: PlayerDailyRated, Pair: map[string]int{}}, DayCount{}, "q"); !strings.Contains(s, "one of you") {
+	if s := CapNote(DayCount{Total: PlayerDailyRated}, DayCount{}, "q", name); !strings.Contains(s, "one of you") {
 		t.Fatal(s)
 	}
 	// The match being posted isn't counted against itself.
-	if c := RatedOnDay(finals, "x", day(t0), day, 3); c.Pair["y"] != 2 {
+	if c := RatedOnDay(finals, "x", day(t0), day, 3); c.DayPairCount("y") != 2 {
 		t.Fatal(c)
 	}
 }

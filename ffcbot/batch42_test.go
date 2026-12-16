@@ -90,7 +90,7 @@ func TestBatch42AllowedPairRated(t *testing.T) {
 
 func TestBatch42SameOriginTexts(t *testing.T) {
 	n := SameOriginNote()
-	if n != "Note: **won't count for rating**: you two played from the same console or home connection. A mod can allow this pair." {
+	if n != "Note: **won't count for rating**: you two played from the same console or home connection (now or in the last 30 days). A mod can allow this pair." {
 		t.Fatal(n)
 	}
 	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true, true), RatingPairReply("1", "2", false, true),
@@ -121,24 +121,24 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 // ---------------------------------------------------------------- option 3: weekly pair cap
 
 func TestBatch42WeeklyPairCap(t *testing.T) {
-	// 3 a day (the daily cap) for 3 server days: the 9th is over the weekly 8.
+	// 2 a day (the daily cap) for 3 server days: the 6th is over the weekly 5 (batch 47).
 	var in []RatedInput
 	id := int64(0)
 	for day := 0; day < 3; day++ {
-		for k := 0; k < 3; k++ {
+		for k := 0; k < 2; k++ {
 			id++
 			in = append(in, r42(id, "x", "y", sc(1, 0, 0), t0.Add(time.Duration(day)*24*time.Hour+time.Duration(k)*time.Minute), 900))
 		}
 	}
 	_, d := Replay(in)
-	if !d[8].Rated || d[9].Rated || !d[9].Capped || d[9].CapKind != CapPairWeek {
-		t.Fatalf("%+v %+v", d[8], d[9])
+	if !d[5].Rated || d[6].Rated || !d[6].Capped || d[6].CapKind != CapPairWeek {
+		t.Fatalf("%+v %+v", d[5], d[6])
 	}
 	if CapText(CapPairWeek) != "(didn't count for rating: you two reached this week's limit)" {
 		t.Fatal(CapText(CapPairWeek))
 	}
-	// 7 server days: the session's day and the 6 before. A week after the first day, that day's 3 drop out.
-	in = in[:8]
+	// 7 server days: the session's day and the 6 before. A week after the first day, that day's 2 drop out.
+	in = in[:5]
 	in = append(in, r42(20, "x", "y", sc(1, 0, 0), t0.Add(6*24*time.Hour), 900), r42(21, "x", "y", sc(1, 0, 0), t0.Add(7*24*time.Hour), 900))
 	_, d = Replay(in)
 	if d[20].Rated || d[20].CapKind != CapPairWeek || !d[21].Rated {
@@ -146,7 +146,7 @@ func TestBatch42WeeklyPairCap(t *testing.T) {
 	}
 	// Configurable next to the other rules; 0 = the default.
 	c := &Config{Batch42: Batch42{PairWeeklyRated: 4}}
-	if c.RatingRules().PairWeekly != 4 || (&Config{}).RatingRules().PairWeekly != 8 {
+	if c.RatingRules().PairWeekly != 4 || (&Config{}).RatingRules().PairWeekly != 5 {
 		t.Fatal("config")
 	}
 	_, d = ReplayRules(in[:6], c.RatingRules())
@@ -154,7 +154,7 @@ func TestBatch42WeeklyPairCap(t *testing.T) {
 		t.Fatalf("pair_weekly_rated 4: %+v", d[5])
 	}
 	// Other players aren't touched.
-	_, d = Replay(append(in[:8:8], r42(30, "x", "z", sc(1, 0, 0), t0.Add(2*24*time.Hour+time.Hour), 900)))
+	_, d = Replay(append(in[:5:5], r42(30, "x", "z", sc(1, 0, 0), t0.Add(2*24*time.Hour+time.Hour), 900)))
 	if !d[30].Rated {
 		t.Fatal("x vs z")
 	}
@@ -162,24 +162,24 @@ func TestBatch42WeeklyPairCap(t *testing.T) {
 
 func TestBatch42WeeklyCapNote(t *testing.T) {
 	var finals []*Match
-	for k := 0; k < 8; k++ {
+	for k := 0; k < 5; k++ { // batch 47: 3 + 2 on the two days before; none today
 		at := t0.Add(time.Duration(k/3)*24*time.Hour + time.Duration(k)*time.Minute)
-		finals = append(finals, &Match{ID: int64(k + 1), A: "x", B: "y", StartedAt: at, Rated: true, Report: Report{State: StateFinal}})
+		finals = append(finals, &Match{ID: int64(k + 1), A: "x", B: "y", StartedAt: at, Rated: true, Report: Report{State: StateFinal, Outcome: sc(1, 0, 0)}})
 	}
 	day := defaultServerDay(t0.Add(2*24*time.Hour + time.Hour))
 	a := RatedOnDay(finals, "x", day, defaultServerDay, 0)
 	b := RatedOnDay(finals, "y", day, defaultServerDay, 0)
-	if a.Pair["y"] != 2 || a.Week["y"] != 8 {
+	if a.DayPairCount("y") != 0 || a.WeekPairCount("y") != 5 {
 		t.Fatalf("%+v", a)
 	}
-	if n := CapNote(a, b, "y"); !strings.Contains(n, "you two reached this week's limit") {
+	if n := CapNote(a, b, "y", func(string) string { return "" }); !strings.Contains(n, "you two reached this week's limit") {
 		t.Fatal(n)
 	}
-	if s := CapsLeftText(a, func(id string) string { return map[string]string{"y": "Tyra"}[id] }); !strings.Contains(s, "none left vs Tyra") {
+	if s := CapsLeftText(a, func(id string) string { return map[string]string{"y": "Tyra"}[id] }); !strings.Contains(s, "limit reached vs Tyra") {
 		t.Fatal(s)
 	}
 	a.WeekCap = 0
-	if n := CapNote(a, b, "y"); n != "" {
+	if n := CapNote(a, b, "y", func(string) string { return "" }); n != "" {
 		t.Fatal(n)
 	}
 }

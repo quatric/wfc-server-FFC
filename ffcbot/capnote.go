@@ -14,44 +14,94 @@ import (
 // pair, PlayerDailyRated per player). Counted from the rated final matches of the same server day; the replay stays
 // the authority (a mod's void can free a cap, a later dispute result can take one).
 
-// DayCount: a player's rated matches on one server day: in total and per opponent. Batch 42: Week = per opponent in
-// the 7 server days ending with that day, WeekCap = the weekly pair cap (rules42.go; 0 = none).
+// DayCount: a player's rated matches on one server day: in total, and per opponent the pair's rated matches in the
+// 7 server days ending with that day (batch 47: the pair counters with the comeback rule, paircap47.go). WeekCap =
+// the weekly pair cap (rules42.go; 0 = none).
 type DayCount struct {
+	ID      string
+	Day     string
 	Total   int
-	Pair    map[string]int
-	Week    map[string]int
+	Pairs   map[string][]pairEvent
 	WeekCap int
 }
 
-// RatedOnDay: player id's rated matches (from finals, any order) that started on server day `day`, leaving out
-// match skip (the match being posted); Week the same over that day and the 6 before (the default weekly cap).
+// RatedOnDay: player id's rated matches (from finals, any order) of server day `day` (Total) and of that day and the
+// 6 before (Pairs), leaving out match skip (the match being posted).
 func RatedOnDay(finals []*Match, id, day string, dayOf DayFunc, skip int64) DayCount {
-	c := DayCount{Pair: map[string]int{}, Week: map[string]int{}, WeekCap: DefaultPairWeeklyRated}
-	week := map[string]bool{}
-	for _, d := range weekDays(day) {
-		week[d] = true
-	}
+	c := DayCount{ID: id, Day: day, Pairs: map[string][]pairEvent{}, WeekCap: DefaultPairWeeklyRated}
+	week := daySet(weekDays(day)...)
 	for _, m := range finals {
-		if m.ID == skip || !m.Rated || m.Report.State != StateFinal || (m.A != id && m.B != id) {
+		if m.ID == skip || !m.Rated || m.Report.State != StateFinal || (m.A != id && m.B != id) || (m.TID != 0 && m.TRated) {
 			continue
 		}
 		d := dayOf(m.StartedAt)
 		if !week[d] {
 			continue
 		}
+		in := ratedInputs([]*Match{m})[0]
+		var w, l string // no readable score: counted like a draw
+		if sc, ok := ParseClaim(in.Outcome); ok {
+			w, l = winnerLoser(in, SessionResult(sc))
+		}
 		opp := OtherPlayer(m, SideOf(m, id))
-		c.Week[opp]++
+		c.Pairs[opp] = append(c.Pairs[opp], pairEvent{At: m.StartedAt, ID: m.ID, Day: d, Winner: w, Loser: l, Tier: pairTier(in.Tier)})
 		if d == day {
 			c.Total++
-			c.Pair[opp]++
 		}
 	}
 	return c
 }
 
-// pairFull: no rated match left vs opp today (the daily or the weekly pair cap).
+// DayPairCount / WeekPairCount: the pair counters vs opp (today; the 7 server days up to today).
+func (c DayCount) DayPairCount(opp string) int {
+	d, _ := pairWindows(c.Pairs[opp], c.Day)
+	return d.Count
+}
+
+func (c DayCount) WeekPairCount(opp string) int {
+	_, ws := pairWindows(c.Pairs[opp], c.Day)
+	return ws[0].Count
+}
+
+// pairCap: the pair cap vs opp that holds back a match no matter who wins ("" = none), the player whose win would
+// still count ("" = nobody: the counter is full with wins level, or no cap is full) and the tiers that win must be
+// in ("" = no tier picked; the comeback rule counts wins per tier, paircap47.go).
+func (c DayCount) pairCap(opp string) (kind, onlyIf string, tiers []string) {
+	dayW, weekWs := pairWindows(c.Pairs[opp], c.Day)
+	// A win that is no comeback (a tier nobody won in): the cap that holds it back. A draw always counts.
+	kind = pairCapKind(dayW, weekWs, c.WeekCap, c.ID, opp, "\x00")
+	if kind == "" {
+		return "", "", nil
+	}
+	for _, who := range []string{c.ID, opp} {
+		other := opp
+		if who == opp {
+			other = c.ID
+		}
+		var ts []string
+		for _, t := range append([]string{""}, FormatTiers...) {
+			if pairCapKind(dayW, weekWs, c.WeekCap, who, other, t) == "" {
+				ts = append(ts, t)
+			}
+		}
+		if len(ts) == 0 {
+			continue
+		}
+		if onlyIf != "" { // both can still come back (in different tiers): no names
+			return kind, pairCapBoth, nil
+		}
+		onlyIf, tiers = who, ts
+	}
+	return kind, onlyIf, tiers
+}
+
+// pairCapBoth: pairCap's onlyIf when either player's win (each in a tier they are behind in) would still count.
+const pairCapBoth = "\x00both"
+
+// pairFull: today's pair cap vs opp is full (only a comeback win would still count).
 func (c DayCount) pairFull(opp string) bool {
-	return c.Pair[opp] >= PairDailyRated || (c.WeekCap > 0 && c.Week[opp] >= c.WeekCap)
+	k, _, _ := c.pairCap(opp)
+	return k != ""
 }
 
 // CapsLeftText: "Rated matches left today: 17 (none left vs Tyra, Max)". names = display names of opponents.
@@ -66,10 +116,8 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 	}
 	var full []string
 	seen := map[string]bool{}
-	for _, m := range []map[string]int{c.Pair, c.Week} {
-		for opp := range m {
-			seen[opp] = true
-		}
+	for opp := range c.Pairs {
+		seen[opp] = true
 	}
 	for opp := range seen {
 		if c.pairFull(opp) && !IsTombstone(opp) {
@@ -82,7 +130,7 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 		for _, id := range full {
 			ns = append(ns, escapeName(names(id)))
 		}
-		t += " (none left vs " + strings.Join(ns, ", ") + ")"
+		t += " (limit reached vs " + strings.Join(ns, ", ") + ": only a draw or a win by whoever is behind counts)"
 	}
 	return t
 }
@@ -90,20 +138,31 @@ func CapsLeftText(c DayCount, names func(id string) string) string {
 // SameOriginNote (batch 42): the battle post's first line for a same console / same home connection session that
 // mods haven't allowed. It never says which of the two it is.
 func SameOriginNote() string {
-	return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two played from the same console or home connection. A mod can allow this pair."
+	return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two played from the same console or home connection (now or in the last 30 days). A mod can allow this pair."
 }
 
 // CapNote: the battle post's first line when a cap is already full for the match's day ("" = it can still count).
-func CapNote(a, b DayCount, bID string) string {
-	switch { // batch 20: the limits are explained in /help Rating only
-	case a.Pair[bID] >= PairDailyRated:
-		return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two reached today's limit (" + HelpRef(HelpRating) + ")."
-	case a.WeekCap > 0 && a.Week[bID] >= a.WeekCap: // batch 42
-		return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two reached this week's limit (" + HelpRef(HelpRating) + ")."
-	case a.Total >= PlayerDailyRated || b.Total >= PlayerDailyRated:
+// name: a player's display name. Batch 47: when a pair cap is full but a comeback win would still count, it says so.
+func CapNote(a, b DayCount, bID string, name func(id string) string) string {
+	if a.Total >= PlayerDailyRated || b.Total >= PlayerDailyRated {
 		return iconPrefix("ui_warn") + "Note: **won't count for rating**: one of you reached today's limit (" + HelpRef(HelpRating) + ")."
 	}
-	return ""
+	kind, onlyIf, tiers := a.pairCap(bID)
+	if kind == "" {
+		return ""
+	}
+	when := "today's"
+	if kind == CapPairWeek {
+		when = "this week's"
+	}
+	if onlyIf == pairCapBoth {
+		return iconPrefix("ui_warn") + "Note: you two reached " + when + " limit: only a draw or a win by whoever is behind in that tier counts (" + HelpRef(HelpRating) + ")."
+	}
+	if onlyIf != "" { // batch 20: the limits are explained in /help Rating only
+		return iconPrefix("ui_warn") + "Note: you two reached " + when + " limit: this counts for rating only if **" +
+			name(onlyIf) + "** wins" + tierText(tiers) + " or it's a draw (" + HelpRef(HelpRating) + ")."
+	}
+	return iconPrefix("ui_warn") + "Note: you two reached " + when + " limit: only a draw counts for rating (" + HelpRef(HelpRating) + ")."
 }
 
 // capNote: CapNote for an open, non-tournament match m ("" otherwise; a tournament match has its own label instead).
@@ -131,7 +190,12 @@ func (b *Bot) capNote(ctx context.Context, m *Match) string {
 	day := dayOf(m.StartedAt)
 	ca, cb := RatedOnDay(fa, m.A, day, dayOf, m.ID), RatedOnDay(fb, m.B, day, dayOf, m.ID)
 	ca.WeekCap, cb.WeekCap = b.cfg().RatingRules().PairWeekly, b.cfg().RatingRules().PairWeekly
-	return CapNote(ca, cb, m.B)
+	return CapNote(ca, cb, m.B, func(id string) string { // names per post: fillNoteNames
+		if id == m.A {
+			return noteNameA
+		}
+		return noteNameB
+	})
 }
 
 // capsLine: the /profile line for player id today ("" without data).
@@ -147,4 +211,31 @@ func (b *Bot) capsLine(ctx context.Context, guildID, id string) string {
 	c := RatedOnDay(fin, id, dayOf(b.now()), dayOf, 0)
 	c.WeekCap = b.cfg().RatingRules().PairWeekly
 	return CapsLeftText(c, func(o string) string { return b.displayName(guildID, o) })
+}
+
+// Batch 47: the cap note is made once per match and shown in every server's post, so it names the players with
+// these markers and each post fills in that server's names (fillNoteNames).
+const (
+	noteNameA = "\x00A\x00"
+	noteNameB = "\x00B\x00"
+)
+
+// fillNoteNames: label with the markers replaced by the players' names in this server.
+func fillNoteNames(label, nameA, nameB string) string {
+	return strings.NewReplacer(noteNameA, escapeName(nameA), noteNameB, escapeName(nameB)).Replace(label)
+}
+
+// tierText: "" when the win counts with no tier picked only, else " (tier: S, no tier)".
+func tierText(tiers []string) string {
+	if len(tiers) == 1 && tiers[0] == "" {
+		return ""
+	}
+	var ns []string
+	for _, t := range tiers {
+		if t == "" {
+			t = "no tier"
+		}
+		ns = append(ns, t)
+	}
+	return " (tier: " + strings.Join(ns, ", ") + ")"
 }

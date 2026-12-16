@@ -7,8 +7,10 @@ import (
 
 // Batch 42 (owner, anti-alt rating rule): when a battle is reserved (RESV_OK), the server works out two booleans for
 // the FFC battle record (ffcplay), so the Discord bot can leave the session unrated: same_console (the two profiles
-// share a console device id) and same_network (their live GP login addresses share an IPv4 /24 or an IPv6 /64).
-// Only the booleans are stored and served (api/ffc_bot.go); no address, prefix or device id leaves this file.
+// share a console device id) and same_network (their live GP login addresses share an IPv4 /24 or an IPv6 /64, or,
+// batch 47, they used the same network in the last 30 days).
+// Only the booleans are stored and served (api/ffc_bot.go); no address, prefix or device id leaves this file (the
+// 30-day history stores keyed hashes only, ffc_net_history.go).
 
 // sameConsole: the two sessions' device ids overlap: the device each logged in with (DeviceId) or any device the
 // profile ever logged in from (users.ng_device_id). The publicly shared default ids (commonDeviceIds: emulator and
@@ -42,9 +44,10 @@ func isCommonDeviceID(id uint32) bool {
 }
 
 // sameNetwork: the sessions' live login addresses (RemoteAddr) share a /24 (IPv4) or /64 (IPv6); when a live
-// address can't be read, the profile's users.last_ip_address stands in.
+// address can't be read, the profile's users.last_ip_address stands in. Batch 47: or the two profiles used the same
+// network in the last 30 days (their NetHistory hashes overlap, ffc_net_history.go).
 func sameNetwork(a, b *GameSpySession) bool {
-	return SameNetworkAddr(sessionIP(a), sessionIP(b))
+	return SameNetworkAddr(sessionIP(a), sessionIP(b)) || netHistoryOverlap(a.NetHistory, b.NetHistory)
 }
 
 func sessionIP(s *GameSpySession) net.IP {

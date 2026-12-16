@@ -62,7 +62,7 @@ func TestReplayCapsFollowServerDay(t *testing.T) {
 	in := []RatedInput{
 		m(1, "x", "y", sc(1, 0, 0), utc("2026-12-07 01:00")),
 		m(2, "x", "y", sc(1, 0, 0), utc("2026-12-07 05:00")),
-		m(3, "x", "y", sc(0, 1, 0), utc("2026-12-07 09:00")),
+		m(3, "x", "y", sc(1, 0, 0), utc("2026-12-07 09:00")), // batch 47: a y win here would be a comeback
 		m(4, "x", "y", sc(1, 0, 0), utc("2026-12-07 10:59")),
 		m(5, "x", "y", sc(1, 0, 0), utc("2026-12-07 11:00")),
 	}

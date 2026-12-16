@@ -51,7 +51,7 @@ func TestBatch42SameOriginPostgres(t *testing.T) {
 		t.Fatalf("pings changed: %v vs %v", p1, p2)
 	}
 	out := sentText(flagged)
-	if !strings.Contains(out, "you two played from the same console or home connection. A mod can allow this pair.") ||
+	if !strings.Contains(out, "you two played from the same console or home connection (now or in the last 30 days). A mod can allow this pair.") ||
 		strings.Contains(sentText(plain), "same console") {
 		t.Fatal(out)
 	}

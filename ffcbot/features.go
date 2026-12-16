@@ -420,8 +420,8 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Rating**",
 			"• One Elo rating per account, from **1000**.",
 			"• One change per match. Same number of wins = a draw.",
-			fmt.Sprintf("• Limits: **%d** a day, **%d** a week vs one player; **%d** a day in all (from 6 AM Eastern).",
-				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated),
+			fmt.Sprintf("• Limits: **%d** a day, **%d** a week vs one player (draws and catch-up wins always count); **%d** a day in all (from 6 AM Eastern).",
+				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated), // batch 47
 			"• Over a limit, or one console or connection: no change (mods can allow a pair).", // batch 42
 			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
 			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in 30 days; until then others get **%d%%** vs you.",

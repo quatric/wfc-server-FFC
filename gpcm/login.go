@@ -382,6 +382,9 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 	// Full friend codes are not put in every log tag any more (ops audit 2026-12-02); log it once here.
 	logging.Info(g.ModuleName, "Friend code:", common.CalcFriendCodeString(g.User.ProfileId, g.User.GsbrCode[:4]))
 
+	// Batch 47: record this login's network (a keyed hash only) and load the profile's 30-day network history.
+	g.NetHistory = recordNetHistory(g.User.ProfileId, g.RemoteAddr)
+
 	// Notify QR2 of the login
 	qr2.Login(g.User.ProfileId, g.GameCode, g.InGameName, g.ConsoleFriendCode, g.User.GsbrCode[:4], g.RemoteAddr, g.NeedsExploit, g.DeviceAuthenticated, g.User.Restricted)
 

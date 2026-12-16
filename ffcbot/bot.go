@@ -801,7 +801,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 			comps = BattleButtons(m, nameA, nameB)
 			comps = b.withRematch(ctx, m, p.GuildID, comps) // batch 17b: rematch.go
 			if label != "" {
-				text = label + "\n" + text
+				text = fillNoteNames(label, nameA, nameB) + "\n" + text
 			}
 			es := postEmbeds(card) // none: removes a card shown before
 			embeds = &es
@@ -962,7 +962,7 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 		nameA, nameB := b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B)
 		text, card := BattlePost(m, nameA, nameB) // batch 36: a final result (modded ROM) is a card; the head line pings
 		if label != "" {
-			text = label + "\n" + text
+			text = fillNoteNames(label, nameA, nameB) + "\n" + text
 		}
 		comps := b.withRematch(ctx, m, g.GuildID, BattleButtons(m, nameA, nameB)) // batch 17b
 		msg, err := b.sendPost(g.BattleChannel, text, card, comps, tg.Mentions)

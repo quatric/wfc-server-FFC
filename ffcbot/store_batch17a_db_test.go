@@ -178,12 +178,12 @@ func TestCapWarningsPostgres(t *testing.T) {
 	m := b17Match(t, s, 90, "111", "222", now)
 	_ = s.AddPost(ctx, Post{MatchID: 90, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p90"})
 	b.render(ctx, m)
-	if out := sentText(fd.take()); !strings.Contains(out, "Note: **won't count for rating**") {
+	if out := sentText(fd.take()); !strings.Contains(out, "this counts for rating only if **") { // batch 47: 111 leads 3-0
 		t.Fatal(out)
 	}
 	if b.dayIsToday(now) {
 		b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
-		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "none left vs") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "limit reached vs") {
 			t.Fatal(out)
 		}
 	}

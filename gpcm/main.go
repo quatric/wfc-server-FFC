@@ -39,6 +39,7 @@ type GameSpySession struct {
 	InGameName        string
 	ConsoleFriendCode uint64
 	DeviceId          uint32
+	NetHistory        [][]byte // batch 47: keyed hashes of the networks this profile used in 30 days (ffc_net_history.go)
 	HostPlatform      string
 	UnitCode          byte
 
@@ -83,6 +84,7 @@ func StartServer(reload bool) {
 	db.UpdateTables()
 
 	allowDefaultDolphinKeys = config.AllowDefaultDolphinKeys
+	setNetHistoryKey(config.APISecret) // batch 47 (ffc_net_history.go)
 
 	// FFC Discord bot data (ffcplay): tables always exist (UpdateTables), recording only when enabled.
 	// <ffcStats><enabled> also runs it (search log, battle end details; ffc_stats.go).
@@ -397,7 +399,7 @@ func (g *GameSpySession) ignoreCommand(name string, commands []common.GameSpyCom
 }
 
 func saveState() error {
-	file, err := os.OpenFile("state/gpcm_sessions.gob", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	file, err := os.OpenFile("state/gpcm_sessions.gob", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600) // batch 47: session state holds addresses; owner-only
 	if err != nil {
 		return err
 	}

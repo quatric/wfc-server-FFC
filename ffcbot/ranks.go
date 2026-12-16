@@ -18,8 +18,8 @@ import (
 //   - match XP per RATED session, the same whatever the result (owner 2026-12-12, batch 16: "give everyone the same
 //     amount"; was win 100, draw 30, loss 10): XPMatch (50) for a win, draw or loss alike. XPWin/XPDraw/XPLoss stay
 //     as names (all XPMatch). Unrated sessions (over a daily
-//     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (3 rated
-//     sessions per pair, 20 per player per server day); a void takes the XP back on the next replay.
+//     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (the pair
+//     caps, 20 per player per server day); a void takes the XP back on the next replay.
 //
 // Levels 1-10 (called "rank" in the code) by XP earned in the current season (RankXP; config "rank_xp" overrides the
 // table); every linked player is at least Level 1. One Discord role per level, "FFC Level 1" .. "FFC Level 10",

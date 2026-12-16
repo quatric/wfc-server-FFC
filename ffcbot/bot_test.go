@@ -488,23 +488,24 @@ func TestMatchXPOnlyFromRatedSessions(t *testing.T) {
 		m(1, "x", "y", sc(5, 0, 0), t0), // many battles: still one session = one win (50 XP each)
 		m(2, "x", "y", sc(1, 1, 0), t0.Add(time.Minute)),
 		m(3, "x", "y", ClaimDNF, t0.Add(2*time.Minute)),
-		m(4, "x", "y", sc(0, 1, 0), t0.Add(3*time.Minute)), // 3rd rated of the pair today
-		m(5, "x", "y", sc(1, 0, 0), t0.Add(4*time.Minute)), // capped: no XP
+		m(4, "x", "y", sc(1, 0, 0), t0.Add(3*time.Minute)), // 3rd rated of the pair today (batch 47: a y win would be a comeback)
+		m(5, "x", "y", sc(1, 0, 0), t0.Add(4*time.Minute)), // batch 47: the draw didn't use up the limit, so rated
+		m(6, "x", "y", sc(1, 0, 0), t0.Add(5*time.Minute)), // capped: no XP
 	}
 	players, d := Replay(in)
 	// x and y: three rated sessions, 50 XP each whatever the result.
-	if !d[5].Capped || matchXP(players["x"]) != XPWin+XPDraw+XPLoss || matchXP(players["y"]) != XPWin+XPDraw+XPLoss {
-		t.Fatal(matchXP(players["x"]), d[5])
+	if !d[6].Capped || matchXP(players["x"]) != 3*XPWin+XPDraw || matchXP(players["y"]) != 3*XPLoss+XPDraw {
+		t.Fatal(matchXP(players["x"]), d[6])
 	}
 	// Playtime XP adds on top, per-day capped.
-	if PlayXP(map[string]int64{"2026-12-06": 5 * 3600}, "", "")+matchXP(players["x"]) != 144+150 {
+	if PlayXP(map[string]int64{"2026-12-06": 5 * 3600}, "", "")+matchXP(players["x"]) != 144+200 {
 		t.Fatal("playtime + match XP")
 	}
 	// Voiding session 1 (dropping it from the replay) takes its XP back and lets session 5 be rated instead.
 	players, d = Replay(in[1:])
-	// Sessions 2 (draw), 4 (x lost), 5 (x won) are rated now.
-	if !d[5].Rated || matchXP(players["x"]) != XPDraw+XPLoss+XPWin {
-		t.Fatal(d[5], matchXP(players["x"]))
+	// Sessions 2 (draw), 4, 5 and 6 (x won) are rated now.
+	if !d[6].Rated || matchXP(players["x"]) != XPDraw+3*XPWin {
+		t.Fatal(d[6], matchXP(players["x"]))
 	}
 	players, _ = Replay(in[2:3]) // only the DNF
 	if matchXP(players["x"]) != 0 {

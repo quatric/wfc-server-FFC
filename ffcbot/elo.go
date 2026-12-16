@@ -10,7 +10,8 @@ import (
 // session's result is whoever won more battles in its final score (score.go); equal wins (including only draws) is a
 // drawn session (0.5). So 3-2 counts as one win. K = 40 for a player's first 10 rated sessions, then 20 (each side
 // uses its own K, so the two changes can differ). "Didn't finish" changes nothing. Daily caps, per SERVER day of the
-// session's start (serverday.go: 06:00 America/New_York by default), in session order: a pair gets at most PairDailyRated rated sessions, and one player at most
+// session's start (serverday.go: 06:00 America/New_York by default), in session order: a pair gets at most PairDailyRated rated sessions (batch 47: a counter that a comeback win takes
+// down, paircap47.go), and one player at most
 // PlayerDailyRated rated sessions in total; a session over either cap is recorded (its battles still count in the
 // battle W-L-D) but not rated, and does not use up either budget. The same Discord account on both sides is never
 // rated (the bot never posts such a session). Ratings are a chronological replay of every final session, so a mod
@@ -37,7 +38,7 @@ const (
 	KNew             = 40.0
 	KSettled         = 20.0
 	ProvisionalN     = 10
-	PairDailyRated   = 3  // rated sessions per pair per server day (serverday.go)
+	PairDailyRated   = 3  // pair counter cap per server day (serverday.go; batch 47: comebacks lower it, paircap47.go)
 	PlayerDailyRated = 20 // rated sessions per player per server day (all opponents)
 	LeaderboardMinN  = 5  // legacy (batch 42: the board needs an established player, rules42.go)
 	ActiveWindow     = 30 * 24 * time.Hour
@@ -48,7 +49,7 @@ func ratedInputs(finals []*Match) []RatedInput {
 	in := make([]RatedInput, 0, len(finals))
 	for _, m := range finals {
 		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
-			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated,
+			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated, FrozenCap: m.CapKind,
 			DurationS: m.DurationS, SameOrigin: m.SameOrigin, Tier: ClaimTier(m.Report.Outcome)})
 	}
 	return in
@@ -65,6 +66,8 @@ type RatedInput struct {
 	Unrated, NoCap bool
 	// Frozen: the session's rated status was fixed when it was posted as final; FrozenRated is that status.
 	Frozen, FrozenRated bool
+	// FrozenCap (batch 47, audit B6): the stored cap reason of a frozen capped session, kept as it was shown.
+	FrozenCap string
 	// Batch 42: the session's length (established players, rules42.go) and the game server's same console /
 	// same network flag (unrated unless mods allowed the pair).
 	DurationS  int
@@ -82,15 +85,15 @@ const (
 	CapOrigin   = "origin"    // same console or same home connection, and mods haven't allowed the pair
 )
 
-// capKind: the cap that is full for this pair/day ("" = none). pairWeekN: the pair's rated sessions in the 7 server
-// days up to this one (batch 42).
-func (r RatingRules) capKind(pairN, pairWeekN, aN, bN int) string {
-	switch {
-	case pairN >= PairDailyRated:
-		return CapPair
-	case r.PairWeekly > 0 && pairWeekN >= r.PairWeekly:
-		return CapPairWeek
-	case aN >= PlayerDailyRated || bN >= PlayerDailyRated:
+// capKind: the cap that holds back a match between a and b with this result ("" = none). evs: the pair's rated
+// matches so far; aN, bN: the players' rated matches that server day. Batch 47: the pair caps are counters with the
+// comeback rule (paircap47.go).
+func (r RatingRules) capKind(evs []pairEvent, day, winner, loser, tier string, aN, bN int) string {
+	dayW, weekWs := pairWindows(evs, day)
+	if k := pairCapKind(dayW, weekWs, r.PairWeekly, winner, loser, tier); k != "" {
+		return k
+	}
+	if aN >= PlayerDailyRated || bN >= PlayerDailyRated {
 		return CapPlayer
 	}
 	return ""
@@ -188,25 +191,23 @@ func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[
 		}
 		return p
 	}
-	perPairDay := map[string]int{}
 	perPlayerDay := map[string]int{}
-	// pairWeek: the pair's rated sessions in the 7 server days ending with day (batch 42; days as dayOf gives them).
-	pairWeek := func(pair, day string) int {
-		n := 0
-		for _, d := range weekDays(day) {
-			n += perPairDay[pair+"@"+d]
-		}
-		return n
+	pairEvents := map[string][]pairEvent{} // batch 47: the pair's rated matches (paircap47.go)
+	addPair := func(m RatedInput, sc Score, dayKey string) {
+		w, l := winnerLoser(m, SessionResult(sc))
+		k := pairKey(m.A, m.B)
+		pairEvents[k] = append(pairEvents[k], pairEvent{At: m.StartedAt, ID: m.ID, Day: dayKey, Winner: w, Loser: l, Tier: pairTier(m.Tier)})
 	}
 	// Frozen rated sessions use up their day's budgets first (whenever they started that day).
 	for _, m := range ms {
-		if _, ok := ParseClaim(m.Outcome); !ok || m.A == m.B || m.Unrated || m.NoCap || !m.Frozen || !m.FrozenRated {
+		sc, ok := ParseClaim(m.Outcome)
+		if !ok || m.A == m.B || m.Unrated || m.NoCap || !m.Frozen || !m.FrozenRated {
 			continue
 		}
-		day := "@" + dayOf(m.StartedAt)
-		perPairDay[pairKey(m.A, m.B)+day]++
-		perPlayerDay[m.A+day]++
-		perPlayerDay[m.B+day]++
+		dayKey := dayOf(m.StartedAt)
+		addPair(m, sc, dayKey)
+		perPlayerDay[m.A+"@"+dayKey]++
+		perPlayerDay[m.B+"@"+dayKey]++
 	}
 	opps := OpponentSet{}
 	tierOpps := map[string]OpponentSet{} // batch 44: qualifying opponents per tier
@@ -219,7 +220,11 @@ func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[
 		dayKey := dayOf(m.StartedAt)
 		day := "@" + dayKey
 		pair := pairKey(m.A, m.B)
-		pairDay, aDay, bDay := pair+day, m.A+day, m.B+day
+		aDay, bDay := m.A+day, m.B+day
+		win, lose := winnerLoser(m, SessionResult(sc))
+		kind := func() string {
+			return r.capKind(pairEvents[pair], dayKey, win, lose, pairTier(m.Tier), perPlayerDay[aDay], perPlayerDay[bDay])
+		}
 		pa, pb := get(m.A), get(m.B)
 		pa.BattleWins += sc.A
 		pa.BattleLosses += sc.B
@@ -243,17 +248,21 @@ func ReplayRules(in []RatedInput, r RatingRules) (map[string]*PlayerRating, map[
 		switch {
 		case m.Frozen && !m.NoCap:
 			if !m.FrozenRated {
-				// The cap that is full now (every frozen-rated session of the day counted) is the likely reason.
-				capped(r.capKind(perPairDay[pairDay], pairWeek(pair, dayKey), perPlayerDay[aDay], perPlayerDay[bDay]))
+				// The stored reason; without one, the cap that is full now is the likely reason.
+				if m.FrozenCap != "" {
+					capped(m.FrozenCap)
+				} else {
+					capped(kind())
+				}
 				continue
 			}
 			// Frozen rated: rated, its budget already counted above.
 		case m.NoCap:
-		case r.capKind(perPairDay[pairDay], pairWeek(pair, dayKey), perPlayerDay[aDay], perPlayerDay[bDay]) != "":
-			capped(r.capKind(perPairDay[pairDay], pairWeek(pair, dayKey), perPlayerDay[aDay], perPlayerDay[bDay]))
+		case kind() != "":
+			capped(kind())
 			continue
 		default:
-			perPairDay[pairDay]++
+			addPair(m, sc, dayKey)
 			perPlayerDay[aDay]++
 			perPlayerDay[bDay]++
 		}

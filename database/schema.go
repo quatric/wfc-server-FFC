@@ -221,6 +221,11 @@ func (c *Connection) UpdateTables() {
 		logging.Error("DATABASE", "Failed to create the FFC battle/playtime/Discord tables:", err)
 	}
 
+	// FFC 30-day network history for the same-network anti-alt rule (ffc_net_history.go, batch 47).
+	if err = c.CreateNetHistoryTable(); err != nil {
+		logging.Error("DATABASE", "Failed to create the ffc_net_history table:", err)
+	}
+
 	// FFC stage-0 patch status per console (stage0_seen.go; the NAS also creates it at its own start).
 	if err = c.CreateStage0SeenTable(); err != nil {
 		logging.Error("DATABASE", "Failed to create the ffc_stage0_seen table:", err)

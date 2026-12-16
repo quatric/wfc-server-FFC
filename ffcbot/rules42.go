@@ -28,7 +28,7 @@ import (
 //
 // Config (top level of ffcbot.json; 0 or absent = default):
 //
-//	"pair_weekly_rated": 8                 rated sessions per pair in 7 server days
+//	"pair_weekly_rated": 5                 pair counter cap in 7 server days (batch 47: comebacks lower it)
 //	"established_opponents": 5             different opponents to be established
 //	"established_min_minutes": 10          minimum session length that counts towards it (one full battle is ~14 min)
 //	"unestablished_opponent_factor": 0.25  the established player's share of the change vs a new player (0..1)
@@ -40,7 +40,7 @@ type Batch42 struct {
 }
 
 const (
-	DefaultPairWeeklyRated       = 8
+	DefaultPairWeeklyRated       = 5 // batch 47: was 8
 	DefaultEstablishedOpponents  = 5
 	DefaultEstablishedMinMinutes = 10
 	DefaultUnestablishedFactor   = 0.25
@@ -49,7 +49,7 @@ const (
 func (c *Config) validateBatch42() []error {
 	var errs []error
 	if v := c.PairWeeklyRated; v < 0 || v > 1000 {
-		errs = append(errs, errors.New("pair_weekly_rated must be 0..1000 (0 = default 8)"))
+		errs = append(errs, errors.New("pair_weekly_rated must be 0..1000 (0 = default 5)"))
 	}
 	if v := c.EstablishedOpponents; v < 0 || v > 100 {
 		errs = append(errs, errors.New("established_opponents must be 0..100 (0 = default 5)"))

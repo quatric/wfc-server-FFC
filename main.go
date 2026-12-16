@@ -104,7 +104,17 @@ func purgeMain(args []string) int {
 	}
 	fmt.Printf("purge: IP addresses older than %d days: users %d, events %d, ffc_restore_requests %d rows cleared\n",
 		days, r.Users, r.Events, r.RestoreRequests)
-	if err != nil {
+	// Batch 47: the 30-day network history has its own fixed window (database.NetHistoryDays).
+	n, nerr := db.PurgeNetHistory()
+	if nerr != nil && strings.Contains(nerr.Error(), "42P01") { // the server hasn't created the table yet
+		fmt.Println("purge: ffc_net_history doesn't exist yet (created at the next server start)")
+		nerr = nil
+	} else if nerr != nil {
+		fmt.Fprintln(os.Stderr, "purge: ffc_net_history:", nerr)
+	} else {
+		fmt.Printf("purge: network history older than %d days: %d rows deleted\n", database.NetHistoryDays, n)
+	}
+	if err != nil || nerr != nil {
 		return 1
 	}
 	return 0
