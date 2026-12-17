@@ -42,6 +42,8 @@ const (
 	dashEvery    = 5 * time.Minute
 	dashButtons  = 25 // Discord: 5 rows of 5
 	dashShown    = 10 // lines per section
+	// dashCheckEvery (batch 52, bot audit UX-7): how often an unchanged dashboard is checked to still exist
+	dashCheckEvery = 30 * time.Minute
 )
 
 // dashState: whether any server has a dashboard (cached), the pending debounced refresh and what each server's
@@ -53,6 +55,8 @@ type dashState struct {
 	timer  *time.Timer
 	hash   map[string]string // guild -> hash of what was last shown
 	run    sync.Mutex        // one refresh at a time
+
+	seen map[string]time.Time // guild -> when its dashboard message was last seen to exist (batch 52, UX-7)
 }
 
 // DashSet is a tournament set waiting on the mods.
@@ -260,17 +264,37 @@ func DashboardText(d DashData) string {
 
 // DashboardButtons: one button per item, in the text's order (Decide, Review, details), at most dashButtons; the
 // "How to mod" guide is always last.
+//
+// Batch 52 (bot audit UX-6): only items whose line is shown (the first dashShown of a section) get a button, and
+// the dashButtons-1 places are shared out one per section in turn, so a busy section can't take every button.
 func DashboardButtons(d DashData) []discordgo.MessageComponent {
-	var bs []discordgo.Button
+	var per [][]discordgo.Button
 	for _, sec := range dashSections(d) {
-		for _, it := range sec.items {
+		var bs []discordgo.Button
+		for k, it := range sec.items {
+			if k == dashShown {
+				break
+			}
 			if it.button != nil {
 				bs = append(bs, *it.button)
 			}
 		}
+		per = append(per, bs)
 	}
-	if len(bs) > dashButtons-1 {
-		bs = bs[:dashButtons-1]
+	take := make([]int, len(per))
+	for left, more := dashButtons-1, true; left > 0 && more; {
+		more = false
+		for k := range per {
+			if left > 0 && take[k] < len(per[k]) {
+				take[k]++
+				left--
+				more = true
+			}
+		}
+	}
+	var bs []discordgo.Button
+	for k := range per {
+		bs = append(bs, per[k][:take[k]]...)
 	}
 	// batch 40: the guide behind a button, always present; batch 43: "How to mod" (was "Mod features")
 	bs = append(bs, discordgo.Button{Label: "How to mod", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "df"})
@@ -392,7 +416,24 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 		b.dash.hash = map[string]string{}
 	}
 	same := msgID != "" && hash == b.dash.hash[g.GuildID]
+	if b.dash.seen == nil {
+		b.dash.seen = map[string]time.Time{}
+	}
+	check := same && b.now().Sub(b.dash.seen[g.GuildID]) >= dashCheckEvery
 	b.dash.mu.Unlock()
+	if check {
+		// Batch 52 (bot audit UX-7): an unchanged dashboard is still checked now and then, so one deleted by hand
+		// is posted again (it waited for a change).
+		if _, err := b.s.ChannelMessage(ch, msgID); err == nil {
+			b.dash.mu.Lock()
+			b.dash.seen[g.GuildID] = b.now()
+			b.dash.mu.Unlock()
+		} else if isNotFound(err) {
+			same = false
+		} else {
+			log.Printf("mod dashboard check in %s: %v", g.GuildID, err)
+		}
+	}
 	if same {
 		return
 	}
@@ -402,7 +443,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &full, Components: &comps, Embeds: &embeds, AllowedMentions: noMentions()})
 		if err == nil {
 			b.dash.mu.Lock()
-			b.dash.hash[g.GuildID] = hash
+			b.dash.hash[g.GuildID], b.dash.seen[g.GuildID] = hash, b.now()
 			b.dash.mu.Unlock()
 			return
 		}
@@ -415,13 +456,14 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("mod dashboard post in %s: %v", g.GuildID, err)
+		b.forgetGoneChannel(ctx, "dashboard_channel:"+g.GuildID, err) // batch 52 (bot audit UX-10)
 		return
 	}
 	if err := b.store.SetMeta(ctx, "dashboard_msg:"+g.GuildID, msg.ID); err != nil {
 		log.Printf("mod dashboard id: %v", err)
 	}
 	b.dash.mu.Lock()
-	b.dash.hash[g.GuildID] = hash
+	b.dash.hash[g.GuildID], b.dash.seen[g.GuildID] = hash, b.now()
 	b.dash.mu.Unlock()
 }
 
@@ -454,6 +496,7 @@ func (b *Bot) setupDashboard(g *GuildConfig, ch string) string {
 	oldCh, _ := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID)
 	oldMsg, _ := b.store.Meta(ctx, "dashboard_msg:"+g.GuildID)
 	err := b.store.SetMeta(ctx, "dashboard_channel:"+g.GuildID, ch)
+	b.stickyChannelsChanged() // batch 52 (bot audit UX-14)
 	if err == nil && oldCh != ch {
 		err = b.store.SetMeta(ctx, "dashboard_msg:"+g.GuildID, "")
 		if oldMsg != "" && oldCh != "" {

@@ -188,6 +188,7 @@ func (b *Bot) publishStatusIn(ctx context.Context, guildID string, e *discordgo.
 	msg, err := b.postMessage(ch, &discordgo.MessageSend{Embeds: embeds, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("status embed post in %s: %v", guildID, err)
+		b.forgetChannelIfGone(ctx, store, "status_channel:"+guildID, err) // batch 52 (bot audit UX-10)
 		return
 	}
 	if err := store.SetMeta(ctx, "status_msg:"+guildID, msg.ID); err != nil {

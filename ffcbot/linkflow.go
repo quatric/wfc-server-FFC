@@ -91,14 +91,23 @@ func (b *Bot) openLinkModal(i *discordgo.InteractionCreate, prev string) {
 func (b *Bot) onFCButton(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	act, code, _ := strings.Cut(rest, ":")
 	if len(fcDigits(code)) != 12 || fcDigits(code) != code {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	switch act {
 	case "edit":
 		b.openLinkModal(i, code)
 	case "ok":
-		b.deferPrivate(i)
+		// Batch 52 (bot audit B12): the card's buttons go at once, so a second Confirm press during a slow game
+		// server can't start a second link challenge.
+		if fromEphemeral(i) {
+			b.updateComponentMessage(i, "Starting your link…", nil)
+		} else {
+			b.defer_(i, true)
+		}
 		b.startLink(i, g, code)
+	default:
+		b.replyEphemeral(i, StaleButtonText)
 	}
 }
 

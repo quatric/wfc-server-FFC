@@ -42,6 +42,32 @@ func ServerDay(zone string, resetHour int) (DayFunc, error) {
 	}, nil
 }
 
+// NextReset: the first ResetHour:00 in zone after now (batch 52, bot audit R9); zero when zone can't be loaded.
+func NextReset(now time.Time, zone string, resetHour int) time.Time {
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return time.Time{}
+	}
+	l := now.In(loc)
+	r := time.Date(l.Year(), l.Month(), l.Day(), resetHour, 0, 0, 0, loc)
+	if !r.After(l) {
+		r = time.Date(l.Year(), l.Month(), l.Day()+1, resetHour, 0, 0, 0, loc)
+	}
+	return r
+}
+
+// NextDayReset: the next server-day reset of the configured rating_day after now (batch 52, bot audit R9).
+func (c *Config) NextDayReset(now time.Time) time.Time {
+	zone, hour := c.RatingDay.Zone, DefaultDayResetHour
+	if zone == "" {
+		zone = DefaultDayZone
+	}
+	if c.RatingDay.ResetHour != nil {
+		hour = *c.RatingDay.ResetHour
+	}
+	return NextReset(now, zone, hour)
+}
+
 // defaultServerDay: 06:00 America/New_York (the embedded zone data makes this infallible).
 var defaultServerDay = func() DayFunc {
 	f, err := ServerDay(DefaultDayZone, DefaultDayResetHour)

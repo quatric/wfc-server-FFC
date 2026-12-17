@@ -32,18 +32,20 @@ func SignupButtons(t *Tournament) []discordgo.MessageComponent {
 func (b *Bot) onSignupButton(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	tid, err := strconv.ParseInt(rest[3:], 10, 64)
 	if err != nil {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
+	b.defer_(i, true) // Batch 52 (bot audit T15): before the tournament read (it came before any answer)
 	ctx, cancel := b.ctx()
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	cancel()
 	if err != nil || t == nil || t.ID != tid || (t.State != TStateSignup && t.State != TStateCheckIn) {
-		b.replyEphemeral(i, "Sign-ups for this tournament are closed.")
+		b.editReply(i, "Sign-ups for this tournament are closed.")
 		return
 	}
 	if rest[:2] == "sj" {
-		b.tJoin(i, g)
+		b.joinDeferred(i, g)
 		return
 	}
-	b.tLeave(i, g)
+	b.leaveDeferred(i, g)
 }

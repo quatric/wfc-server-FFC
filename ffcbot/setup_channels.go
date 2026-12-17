@@ -486,7 +486,11 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 		}
 	}
 	notSet, lfbLine := b.assignCreated(ctx, i, g, assign)
-	cur := *b.guild(g.GuildID)
+	cg := b.guild(g.GuildID) // Batch 52 (bot audit UX-16): nil when a config reload dropped the server
+	if cg == nil {
+		return notApprovedText
+	}
+	cur := *cg
 
 	var out []string
 	if len(created) > 0 {
@@ -545,7 +549,10 @@ func (b *Bot) assignCreated(ctx context.Context, i *discordgo.InteractionCreate,
 		}
 		b.reloadGuilds(ctx)
 	}
-	cur := *b.guild(g.GuildID)
+	cur := *g
+	if cg := b.guild(g.GuildID); cg != nil { // Batch 52 (bot audit UX-16): nil when a config reload dropped the server
+		cur = *cg
+	}
 	try := func(key string, f func(ch string) string) {
 		if ch := assign[key]; ch != "" {
 			if msg := f(ch); msg != "" {

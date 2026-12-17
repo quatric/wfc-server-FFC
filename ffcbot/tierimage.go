@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -262,7 +263,7 @@ func (b *Bot) postTierImage(i *discordgo.InteractionCreate) {
 		return
 	}
 	version := tierImageVersion(info)
-	if u := b.cachedTierURL(ctx, version); u != "" && b.postTierURL(i, u) {
+	if u := b.cachedTierURL(ctx, version); u != "" && b.tierURLAlive(ctx, u) && b.postTierURL(i, u) {
 		return
 	}
 	// Upload (one at a time); whoever waited uses the URL the upload before them left.
@@ -292,6 +293,8 @@ func (b *Bot) postTierImage(i *discordgo.InteractionCreate) {
 	img.Data = nil
 	if err != nil {
 		log.Printf("tier list image post: %v", err)
+		// Batch 52 (bot audit R4): the public "thinking" answer was left for ever.
+		b.replyPrivateAfterPublicDefer(i, "Couldn't post the tier list. Try again in a minute.")
 		return
 	}
 	if msg != nil && len(msg.Attachments) > 0 && msg.Attachments[0] != nil && discordCDN(msg.Attachments[0].URL) {
@@ -300,6 +303,56 @@ func (b *Bot) postTierImage(i *discordgo.InteractionCreate) {
 		}
 	}
 }
+
+// tierURLAlive (batch 52, bot audit R3): whether the cached image URL still works. Discord removes an attachment
+// with its message, but an embed with its URL is still accepted, so a deleted /tierlist answer left every later one
+// with a broken image. A HEAD request (at most once per tierURLCheckEvery for the same URL) tells; a 404 or 403
+// drops the URL so the image is uploaded again. When the check itself fails, the URL is used.
+func (b *Bot) tierURLAlive(ctx context.Context, u string) bool {
+	tierURLChecked.Lock()
+	fresh := tierURLChecked.url == u && time.Since(tierURLChecked.at) < tierURLCheckEvery
+	tierURLChecked.Unlock()
+	if fresh {
+		return true
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	if b.s != nil && b.s.Client != nil {
+		client = b.s.Client
+	}
+	hctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(hctx, http.MethodHead, u, nil)
+	if err != nil {
+		return true
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("tier list image check: %v", err)
+		return true
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
+		log.Printf("tier list image URL is gone (%d): uploading it again", resp.StatusCode)
+		if err := b.store.SetMeta(ctx, metaTierImageURL, ""); err != nil {
+			log.Printf("tier list image url: %v", err)
+		}
+		return false
+	}
+	tierURLChecked.Lock()
+	tierURLChecked.url, tierURLChecked.at = u, time.Now()
+	tierURLChecked.Unlock()
+	return true
+}
+
+// tierURLChecked: the image URL last seen working, and when (batch 52, bot audit R3).
+var tierURLChecked struct {
+	sync.Mutex
+	url string
+	at  time.Time
+}
+
+// tierURLCheckEvery: how long a URL seen working isn't checked again (batch 52, bot audit R3).
+const tierURLCheckEvery = 10 * time.Minute
 
 // postTierURL: the /tierlist answer with the image by its CDN URL (no file). false = it failed (the stored URL is
 // dropped, the caller uploads again).

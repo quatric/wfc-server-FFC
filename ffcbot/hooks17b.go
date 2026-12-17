@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -31,6 +32,13 @@ type social17b struct {
 	pingMu    sync.Mutex        // the 15-minute ping limit is checked and set one server at a time
 	tierAt    time.Time         // last tier-role check started (tiers.go)
 	tierMu    sync.Mutex        // one tier-role check at a time
+
+	roleMu    sync.Mutex  // batch 52 (bot audit M10): one Battle pings role creation at a time
+	tierRerun atomic.Bool // batch 52 (bot audit R11): a tier sync was asked for while one was running
+	// unsaved (batch 52, bot audit M10): guild -> a board posted whose id couldn't be saved (used and saved again
+	// at the next refresh, so the board isn't posted once more). Under mu.
+	unsaved map[string]string
+
 	// preDeferred: interactions already deferred privately by a context menu (contextmenu.go).
 	preDeferred sync.Map
 	errTable    []ErrorEntry // the database copy of the /error table (errorcodes_db.go), nil = read again

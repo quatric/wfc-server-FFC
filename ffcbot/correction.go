@@ -237,6 +237,7 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 	}
 	kind, mod, at, id, claim, ok := parseCorrection(customID)
 	if !ok {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	if mod != i.Member.User.ID {
@@ -254,7 +255,8 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 	case CorrVoidPair: // batch 48
 		pa, pb, ok := parseVoidPairClaim(claim)
 		if !ok {
-			return
+			text = StaleButtonText // Batch 52 (bot audit M14): the Confirm buttons stayed after the ack
+			break
 		}
 		text = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
 	case CorrVoid:

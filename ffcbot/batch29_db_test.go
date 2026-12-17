@@ -115,6 +115,21 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 	fg.channels = `[{"id":"` + fg.byName("FFC BOT").ID + `","name":"FFC BOT","type":4},{"id":"` + start + `","name":"start-here","type":0,"parent_id":"` +
 		fg.byName("FFC BOT").ID + `"},{"id":"` + battles + `","name":"battles","type":0,"parent_id":"` + fg.byName("FFC BOT").ID +
 		`"},{"id":"` + mod + `","name":"mod","type":0,"parent_id":"` + fg.byName("FFC BOT").ID + `"}]`
+	// Batch 52 (bot audit UX-11): a reused #mod that everyone can see is refused, nothing changed.
+	fg.take()
+	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
+	goID = ""
+	for _, id := range ccxID.FindAllString(sentText(fg.take()), -1) {
+		if strings.HasPrefix(id, "ccx:go:") {
+			goID = id
+		}
+	}
+	b.onInteraction(b.s, button(testMain, admin("9"), goID))
+	if final = unesc29(sentText(callsTo(fg.take(), "PATCH", "/webhooks/app/tok2/messages/@original"))); !strings.Contains(final, "can be seen by everyone") {
+		t.Fatal(final)
+	}
+	fg.channels = strings.Replace(fg.channels, `"name":"mod","type":0,`,
+		`"name":"mod","type":0,"permission_overwrites":[{"id":"`+testMain+`","type":0,"allow":"0","deny":"1024"}],`, 1)
 	fg.take()
 	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
 	goID = ""
@@ -178,7 +193,8 @@ func TestBatch29DashboardStickyPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	cur, _ := s.Meta(ctx, "dashboard_msg:"+testMain)
-	if cur == old || cur != sd.lastOf("modch") || !strings.Contains(callsTo(calls, "POST", "/channels/modch/messages")[1].Body, "Updated") {
+	// Batch 52 (bot audit UX-8): the moved dashboard has no "Updated" line (batch 43 dropped it).
+	if cur == old || cur != sd.lastOf("modch") || strings.Contains(callsTo(calls, "POST", "/channels/modch/messages")[1].Body, "Updated") {
 		t.Fatal(cur, old, sd.lastOf("modch"), sentText(calls))
 	}
 	// Already last: nothing moves.

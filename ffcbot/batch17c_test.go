@@ -524,7 +524,8 @@ func TestDashboardTexts(t *testing.T) {
 	for _, r := range rows {
 		n += len(r.(discordgo.ActionsRow).Components)
 	}
-	if len(rows) != 5 || n != 25 {
+	// Batch 52 (bot audit UX-6): buttons only for the lines shown (was 24 + the guide, mostly hidden disputes).
+	if len(rows) != 3 || n != 15 {
 		t.Fatal(len(rows), n)
 	}
 	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide score: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {

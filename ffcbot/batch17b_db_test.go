@@ -357,7 +357,7 @@ func TestRematchPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, member("111"), "rematch:41"))
 	calls = rd.take()
 	noDMs(t, calls)
-	post := callsTo(calls, "POST", "/channels/public/messages")
+	post := callsTo(calls, "POST", "/channels/battles/messages") // batch 52 (bot audit M9): in the battle post's channel
 	if len(post) != 1 || !strings.Contains(post[0].Body, "wants a rematch with") {
 		t.Fatal(sentText(calls))
 	}

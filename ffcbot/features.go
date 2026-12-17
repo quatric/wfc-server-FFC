@@ -40,8 +40,10 @@ const metaBanned = "banned_discord"
 func (b *Bot) refreshCaches(ctx context.Context) {
 	b.cacheMu.Lock()
 	fresh := b.banned != nil && b.now().Sub(b.cacheAt) < cacheTTL
+	// Batch 52 (bot audit UX-12): with no ban list at all, a failed refresh is not tried again for bannedRetry.
+	backoff := b.banned == nil && !b.cacheFail.IsZero() && b.now().Sub(b.cacheFail) < bannedRetry
 	b.cacheMu.Unlock()
-	if fresh {
+	if fresh || backoff {
 		return
 	}
 	bl, err := b.api.Banned(ctx)
@@ -63,6 +65,8 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 		}
 		if b.banned != nil {
 			b.cacheAt = b.now().Add(bannedRetry - cacheTTL) // stale: the next refresh after bannedRetry asks again
+		} else {
+			b.cacheFail = b.now() // batch 52 (bot audit UX-12)
 		}
 		b.cacheMu.Unlock()
 		return
@@ -546,11 +550,13 @@ func (b *Bot) postRules(g *GuildConfig) string {
 
 func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	user := i.Member.User.ID
+	// Batch 52 (bot audit UX-5): deferred first (DB reads and writes and member lookups come before the answer).
+	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	st, err := b.store.Settings(ctx, user)
 	if err != nil {
-		b.replyEphemeral(i, "Couldn't read your settings. Try again.")
+		b.editReply(i, "Couldn't read your settings. Try again.")
 		return
 	}
 	changed := false
@@ -559,16 +565,16 @@ func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 	}
 	if changed {
 		if err := b.store.SetSettings(ctx, user, st); err != nil {
-			b.replyEphemeral(i, "Couldn't save that. Try again.")
+			b.editReply(i, "Couldn't save that. Try again.")
 			return
 		}
 	}
 	refused, saved := b.setHomeServer(ctx, i, opts) // batch 21: equal21.go
 	if refused != "" {
-		b.replyEphemeral(i, refused)
+		b.editReply(i, refused)
 		return
 	}
-	b.replyEphemeral(i, SettingsText(st, changed || saved)+b.homeLine(ctx, user)+b.settingsTier17b(ctx, user, opts)) // batch 17b: tiers.go
+	b.editReply(i, SettingsText(st, changed || saved)+b.homeLine(ctx, user)+b.settingsTier17b(ctx, user, opts)) // batch 17b: tiers.go
 }
 
 // SettingsText: a member's settings for the /settings reply. (Batch 16: the reminders setting was cut; reminder lines
@@ -646,14 +652,15 @@ func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*dis
 		b.replyEphemeral(i, "Pick two different players.")
 		return
 	}
+	b.defer_(i, true) // Batch 52 (bot audit UX-5): a DB read and two member lookups come before the answer
 	ctx, cancel := b.ctx()
 	defer cancel()
 	ms, err := b.store.Between(ctx, a, other.ID)
 	if err != nil {
-		b.replyEphemeral(i, "Couldn't read the matches.")
+		b.editReply(i, "Couldn't read the matches.")
 		return
 	}
-	b.replyEphemeral(i, H2HText(HeadToHead(ms, a), b.displayName(g.GuildID, a), b.displayName(g.GuildID, other.ID)))
+	b.editReply(i, H2HText(HeadToHead(ms, a), b.displayName(g.GuildID, a), b.displayName(g.GuildID, other.ID)))
 }
 
 // H2HText: "**A vs B**" and the matches and battles won–lost–drawn (or "no finished matches yet").
@@ -895,9 +902,7 @@ func (b *Bot) rerenderMember(id string, changed []int64) {
 		log.Printf("re-render %s tournaments: %v", id, err)
 	}
 	for _, t := range ts {
-		b.mu.Lock()
-		edits += b.rerenderTournamentPosts(ctx, t, id)
-		b.mu.Unlock()
+		edits += b.rerenderTournamentPosts(ctx, t, id) // batch 52 (bot audit UX-3): takes b.mu per edit itself
 	}
 	log.Printf("forget-me: %d post(s) of %d session(s) and %d tournament(s) re-rendered", edits, len(ms), len(ts))
 }
@@ -944,18 +949,36 @@ func (b *Bot) rerenderLater(what string, ids []int64) {
 }
 
 // rerenderTournamentPosts edits tournament t's bracket post and the pairing and check-in posts that show player id.
-// Caller holds b.mu. Returns the number of edits.
+// Returns the number of edits. Batch 52 (bot audit UX-3): the caller doesn't hold b.mu; each edit takes it on its
+// own (with the tournament and its sets read again) and the editPace pause is outside it (was: b.mu held through
+// every 1.1 s pause of a whole tournament). The friend codes are read before any lock (game API, T1).
 func (b *Bot) rerenderTournamentPosts(ctx context.Context, t *Tournament, id string) int {
 	n := 0
+	codes := b.codeMap(ctx)
+	fresh := func() *Tournament { // under b.mu
+		if ft, err := b.store.Tournament(ctx, t.ID); err == nil && ft != nil {
+			return ft
+		}
+		return t
+	}
+	b.mu.Lock()
+	t = fresh()
+	edited := false
 	if t.BracketMsg != "" {
 		text := b.tournamentText(ctx, t)
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.BracketMsg, Channel: t.BracketChannel, Content: &text,
 			AllowedMentions: noMentions()}); err != nil {
 			log.Printf("bracket edit %d: %v", t.ID, err)
 		}
-		n++
+		n, edited = n+1, true
+	}
+	b.mu.Unlock()
+	if edited {
 		b.pace()
 	}
+	b.mu.Lock()
+	t = fresh()
+	edited = false
 	if t.CheckInMsg != "" {
 		if ps, err := b.store.Players(ctx, t.ID); err == nil {
 			text, comps := CheckInText(t, ps), CheckInButtons(t)
@@ -966,34 +989,64 @@ func (b *Bot) rerenderTournamentPosts(ctx context.Context, t *Tournament, id str
 				Components: &comps, AllowedMentions: noMentions()}); err != nil {
 				log.Printf("check-in edit %d: %v", t.ID, err)
 			}
+			n, edited = n+1, true
+		}
+	}
+	tms, err := b.store.TMatches(ctx, t.ID)
+	b.mu.Unlock()
+	if edited {
+		b.pace()
+	}
+	if err != nil {
+		return n
+	}
+	for _, key := range pairingKeysOf(tms, id) {
+		b.mu.Lock()
+		edited = b.rerenderPairing(ctx, fresh(), key, codes)
+		b.mu.Unlock()
+		if edited {
 			n++
 			b.pace()
 		}
 	}
+	return n
+}
+
+// pairingKeysOf: the keys of the sets in tms that have a pairing post and show player id (batch 52).
+func pairingKeysOf(tms []*TMatch, id string) []int {
+	var keys []int
+	for _, m := range tms {
+		if m.MsgID != "" && (m.A == id || m.B == id) {
+			keys = append(keys, m.Key)
+		}
+	}
+	return keys
+}
+
+// rerenderPairing edits the pairing post of set key of tournament t (sets read again) and saves its hash. Caller
+// holds b.mu (batch 52, bot audit UX-3). ok = edited.
+func (b *Bot) rerenderPairing(ctx context.Context, t *Tournament, key int, codes map[string]string) bool {
 	tms, err := b.store.TMatches(ctx, t.ID)
 	if err != nil {
-		return n
+		return false
 	}
-	codes := b.codeMap(ctx)
-	dirty := false
 	for _, m := range tms {
-		if m.MsgID == "" || (m.A != id && m.B != id) {
+		if m.Key != key || m.MsgID == "" {
 			continue
 		}
 		text, comps := PairingText(t, m, codes), PairingButtons(t, m)
 		if err := b.editPairingPost(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text,
 			Components: &comps, AllowedMentions: noMentions()}, m.State == TMDone); err != nil { // batch 17c: archived set threads
 			log.Printf("pairing edit %d/%d: %v", t.ID, m.Key, err)
-			continue
+			return false
 		}
-		m.MsgHash, dirty = pairingHash(text, comps), true
-		n++
-		b.pace()
+		m.MsgHash = pairingHash(text, comps)
+		if err := b.store.SaveTMatches(ctx, t.ID, tms); err != nil {
+			log.Printf("pairing hash %d/%d: %v", t.ID, m.Key, err)
+		}
+		return true
 	}
-	if dirty {
-		_ = b.store.SaveTMatches(ctx, t.ID, tms)
-	}
-	return n
+	return false
 }
 
 // removeMemberRoles takes every level role, the champion role and the linked role from a member in every server.
@@ -1068,9 +1121,13 @@ func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
 }
 
 // onTransferConfirm: the confirm button of /admin transfer, "xfer:<old>:<new>:<mod>".
+// transferRunning: "old:new" of the transfers running now (batch 52, bot audit UX-4).
+var transferRunning sync.Map
+
 func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	parts := strings.Split(strings.TrimPrefix(customID, transferPrefix), ":")
 	if len(parts) != 3 || parts[0] == parts[1] {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	oldID, newID, mod := parts[0], parts[1], parts[2]
@@ -1081,7 +1138,15 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.replyEphemeral(i, "That button isn't yours.")
 		return
 	}
-	b.ackUpdate(i)
+	// Batch 52 (bot audit UX-4): the button goes at once (as forget_me's), and one transfer per old:new runs at a
+	// time, so a second press can't move everything again.
+	key := oldID + ":" + newID
+	if _, busy := transferRunning.LoadOrStore(key, true); busy {
+		b.replyEphemeral(i, "That move is already running.")
+		return
+	}
+	defer transferRunning.Delete(key)
+	b.updateComponentMessage(i, "Moving…", nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	clean, err := b.transferClean(ctx, newID)
@@ -1265,10 +1330,7 @@ func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discord
 	sub, opts := subOpts(d)
 	switch sub { // batch 43: enter, fix-score and cancel were create, set-score and void (old names still accepted)
 	case "enter", "create":
-		if !b.requireHeadMod(i, g) { // batch 36 (red team): an invented match is rated at once and can decide a set
-			return
-		}
-		b.matchCreate(i, g, opts)
+		b.matchCreate(i, g, opts) // batch 52 (bot audit M3/B17): the head-mod check is in there, after the defer
 	case "fix-score", "set-score":
 		b.matchSetScore(i, g, opts)
 	case "cancel", "void":
@@ -1303,6 +1365,10 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		at = t
 	}
 	b.defer_(i, true)
+	// Batch 52 (bot audit M3/B17): after the defer (the check makes REST lookups in the other servers).
+	if !b.headModDeferred(i, g) { // batch 36 (red team): an invented match is rated at once and can decide a set
+		return
+	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.mu.Lock()
@@ -1319,15 +1385,23 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		b.editReply(i, "Couldn't create it. Try again.")
 		return
 	}
-	b.tournamentForSession(ctx, m)
 	prev := m.Report.State
 	m.Report.SetScore(ClaimWithTier(sc.Claim(), tier), i.Member.User.ID, b.now())
 	m.DecidedIn = g.GuildID
 	if _, err := b.store.SaveReportIf(ctx, m, prev); err != nil {
+		// Batch 52 (bot audit UX-13): the half-made match is removed again (it stayed as a "no score yet" match),
+		// with its own context. It isn't attached to a tournament set yet (that comes after the score).
+		log.Printf("enter match %d: save score: %v", m.ID, err)
+		dctx, dcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if derr := b.store.DeleteManualMatch(dctx, m.ID); derr != nil {
+			log.Printf("enter match %d: remove the half-made match: %v", m.ID, derr)
+		}
+		dcancel()
 		b.mu.Unlock()
 		b.editReply(i, "Couldn't save the score. Try again.")
 		return
 	}
+	b.tournamentForSession(ctx, m)
 	b.event(ctx, EventModCreated, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
 	b.mu.Unlock()
@@ -1403,7 +1477,7 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 		return "That match changed meanwhile: nothing was set. Run the command again."
 	}
 	b.event(ctx, EventModScore, m.ID, guildID)
-	b.afterChangeForce(ctx, m, prev, true)
+	b.afterChangeLater(ctx, m, prev, true, fmt.Sprintf("set-score of #%d", m.ID)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
 	b.mu.Unlock()
 	what := claimText(m, claim)
 	b.modLogAll(ctx, fmt.Sprintf("%s set match `#%d` (%s vs %s) to %s in %s.", mention(mod), m.ID, mention(m.A), mention(m.B), what, b.serverLabel(guildID)))

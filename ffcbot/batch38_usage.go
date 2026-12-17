@@ -104,6 +104,9 @@ func CommandUsageName(d discordgo.ApplicationCommandInteractionData) string {
 
 // CustomIDKind: the leading plain words of a custom id ("rep:123:a" -> "rep"; "lfb:tier:5" -> "lfb:tier"; at most
 // three). A part with a digit or anything but letters, '_' and '-' ends it, so ids and typed values never get in.
+//
+// Batch 52 (bot audit R10): only ids that start with a prefix the bot routes are counted by name; anything else
+// (a forged id) is "other", so made-up ids can't fill the usage table with new rows.
 func CustomIDKind(id string) string {
 	var out []string
 	for _, p := range strings.Split(id, ":") {
@@ -112,10 +115,17 @@ func CustomIDKind(id string) string {
 		}
 		out = append(out, p)
 	}
-	if len(out) == 0 {
+	if len(out) == 0 || !knownIDPrefix[out[0]] {
 		return "other"
 	}
 	return strings.Join(out, ":")
+}
+
+// knownIDPrefix: the first word of every custom id the bot routes (onInteraction, route17b, onB17Button's x17).
+var knownIDPrefix = map[string]bool{
+	"rep": true, "mod": true, "trn": true, "tci": true, "forget": true, "hist": true, "xfer": true, "rrv": true,
+	"ux": true, "ccx": true, "cch": true, "x17": true, "dns": true, "tl": true, "vivo": true, "lfb": true,
+	"rematch": true, "score": true, "errmod": true, "lfbtier": true,
 }
 
 func plainWord(s string) bool {

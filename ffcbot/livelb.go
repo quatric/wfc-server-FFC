@@ -78,7 +78,8 @@ func (b *Bot) liveOneLocked(ctx context.Context, g GuildConfig, force bool) {
 	if msgID != "" && !force && !LiveDue(last, text, now) {
 		return
 	}
-	shown := "**Live leaderboard** · updated " + ts(now, "R") + "\n" + text
+	// Batch 52 (bot audit UX-9): cut to Discord's 2000 after the heading (a longer edit failed every minute).
+	shown := truncRunes("**Live leaderboard** · updated "+ts(now, "R")+"\n"+text, 2000)
 	if msgID != "" {
 		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: ch, Content: &shown, Components: &comps,
 			AllowedMentions: noMentions()})
@@ -95,6 +96,7 @@ func (b *Bot) liveOneLocked(ctx context.Context, g GuildConfig, force bool) {
 	msg, err := b.postMessage(ch, &discordgo.MessageSend{Content: shown, Components: comps, AllowedMentions: noMentions()})
 	if err != nil {
 		log.Printf("live leaderboard post in %s: %v", g.GuildID, err)
+		b.forgetChannelIfGone(ctx, store, metaLiveChannel+g.GuildID, err) // batch 52 (bot audit UX-10)
 		return
 	}
 	if err := store.SetMeta(ctx, metaLiveMsg+g.GuildID, msg.ID); err != nil {

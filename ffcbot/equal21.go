@@ -239,6 +239,17 @@ func (b *Bot) requireHeadMod(i *discordgo.InteractionCreate, g *GuildConfig) boo
 	return false
 }
 
+// headModDeferred is requireHeadMod after a private defer (batch 52, bot audit B17/M3): the check reads the
+// member's roles in the other servers from Discord, which can take longer than Discord's 3 s, so the command
+// defers first and the refusal is an edit of the deferred answer.
+func (b *Bot) headModDeferred(i *discordgo.InteractionCreate, g *GuildConfig) bool {
+	if b.isHeadMod(g, i.Member) {
+		return true
+	}
+	b.editReply(i, HeadModActionText)
+	return false
+}
+
 // otherServersSet (batch 36, red team): match m belongs to a set of a tournament run by another server than
 // guildID. A plain mod manages their own server's tournaments only; a head mod any. A tournament that can't be read
 // counts as another server's (refused rather than allowed).

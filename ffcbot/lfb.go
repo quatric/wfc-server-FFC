@@ -284,6 +284,17 @@ func (b *Bot) lfbPublish(ctx context.Context, g *GuildConfig, ch, text string, p
 	key := lfbKey(text, pings)
 	msgID, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID)
 	st.mu.Lock()
+	unsaved := st.unsaved[g.GuildID]
+	st.mu.Unlock()
+	if unsaved != "" { // batch 52 (bot audit M10): the posted board whose id wasn't saved
+		msgID = unsaved
+		if b.store.SetMeta(ctx, "lfb_msg:"+g.GuildID, unsaved) == nil {
+			st.mu.Lock()
+			delete(st.unsaved, g.GuildID)
+			st.mu.Unlock()
+		}
+	}
+	st.mu.Lock()
 	if st.shown == nil {
 		st.shown = map[string]string{}
 	}
@@ -313,8 +324,16 @@ func (b *Bot) lfbPublish(ctx context.Context, g *GuildConfig, ch, text string, p
 		log.Printf("lfb board post in %s: %v", g.GuildID, err)
 		return
 	}
-	_ = b.store.SetMeta(ctx, "lfb_msg:"+g.GuildID, msg.ID)
+	serr := b.store.SetMeta(ctx, "lfb_msg:"+g.GuildID, msg.ID)
 	st.mu.Lock()
+	if serr != nil {
+		// Batch 52 (bot audit M10): kept in memory, so the next refresh edits this board instead of posting another.
+		log.Printf("lfb board id in %s: %v", g.GuildID, serr)
+		if st.unsaved == nil {
+			st.unsaved = map[string]string{}
+		}
+		st.unsaved[g.GuildID] = msg.ID
+	}
 	st.shown[g.GuildID] = key
 	st.mu.Unlock()
 }
@@ -333,6 +352,7 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 		if err := b.store.SetMeta(ctx, "lfb_channel:"+g.GuildID, ch); err != nil {
 			return "Looking-for-battle board: couldn't save that. Try again."
 		}
+		b.stickyChannelsChanged() // batch 52 (bot audit UX-14)
 		_ = b.store.SetMeta(ctx, "lfb_msg:"+g.GuildID, "")
 		if oldCh != "" && oldMsg != "" {
 			_ = b.s.ChannelMessageDelete(oldCh, oldMsg)
@@ -360,6 +380,10 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 // lfbRole: the ping role's id in guild: the stored one if it still exists, else a role with the configured name,
 // else (create) a new one, never mentionable by members. "" when none.
 func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
+	if create { // Batch 52 (bot audit M10): two presses at once made two "Battle pings" roles
+		b.b17.roleMu.Lock()
+		defer b.b17.roleMu.Unlock()
+	}
 	roles, err := b.s.GuildRoles(guildID)
 	if err != nil {
 		log.Printf("lfb roles in %s: %v", guildID, err)
@@ -555,6 +579,7 @@ func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (string, string) {
 func (b *Bot) onLFBTier(i *discordgo.InteractionCreate, user, pid string) {
 	vals := i.MessageComponentData().Values
 	if len(vals) != 1 {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	tier := ""
@@ -575,6 +600,7 @@ func (b *Bot) onLFBTier(i *discordgo.InteractionCreate, user, pid string) {
 		}
 		tier = LFBTierText(l)
 	default:
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	b.ackUpdate(i)

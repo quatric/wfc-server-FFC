@@ -246,7 +246,8 @@ func (b *Bot) boardMessage(ctx context.Context, guildID string, q BoardQuery, vi
 	d.Names, d.IGNs = b.boardNames(ctx, guildID, d.Board, q.Page, boardPer)
 	text := BoardText(d, q, viewer)
 	if q.Scope == scopeHere {
-		text = "**This server's players**\n" + text
+		// Batch 52 (bot audit UX-9): cut again after the heading (BoardText fills up to 1990 on its own).
+		text = truncRunes("**This server's players**\n"+text, 2000)
 	}
 	return text, BoardComponents(q, len(d.Board)), nil
 }
@@ -279,6 +280,22 @@ func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig,
 		return
 	}
 	b.editReplyComps(i, text, comps)
+}
+
+// messageOwner (batch 52, bot audit R6): who ran the command whose answer the button is on, from Discord's own
+// interaction data on the message ("" for a message the bot posted itself, like the live board); the owner in the
+// custom_id (a client can forge it) is used only when the message isn't known (fallback).
+func messageOwner(i *discordgo.InteractionCreate, fallback string) string {
+	if i.Message == nil {
+		return fallback
+	}
+	if md := i.Message.InteractionMetadata; md != nil && md.User != nil {
+		return md.User.ID
+	}
+	if mi := i.Message.Interaction; mi != nil && mi.User != nil {
+		return mi.User.ID
+	}
+	return ""
 }
 
 // onBoardComponent: a leaderboard button ("lb:...") or the sort select ("lbs:...").
@@ -327,7 +344,8 @@ func (b *Bot) onBoardComponent(i *discordgo.InteractionCreate, g *GuildConfig, i
 		}
 	}
 	viewer := i.Member.User.ID
-	if q.Owner == viewer || fromEphemeral(i) {
+	turn := messageOwner(i, q.Owner) == viewer || fromEphemeral(i)
+	if turn {
 		b.ackUpdate(i) // turn this message
 	} else {
 		b.defer_(i, true) // someone else's (or the live) board: a private copy
@@ -337,6 +355,10 @@ func (b *Bot) onBoardComponent(i *discordgo.InteractionCreate, g *GuildConfig, i
 	defer cancel()
 	text, comps, err := b.boardMessage(ctx, g.GuildID, q, viewer, act == "me")
 	if err != nil {
+		if !turn { // Batch 52 (bot audit R5): the private "thinking" answer is the one to fill in
+			b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
+			return
+		}
 		b.followup(i, "Couldn't read the leaderboard. Try again in a minute.")
 		return
 	}

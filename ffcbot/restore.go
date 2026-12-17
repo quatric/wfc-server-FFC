@@ -102,22 +102,44 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	if len(rs) == 0 {
 		return "No pending restore reviews."
 	}
+	// Batch 52 (bot audit M17): the usage lines come first and the reviews are added whole, newest first, until
+	// the next one wouldn't fit; then "… and N more" (was: one cut at 1900 that silently lost the older reviews and
+	// the usage lines).
+	const limit = 1900
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Pending restore reviews** (%d, newest first; only you can see this)\n", len(rs))
-	for _, r := range rs {
-		fmt.Fprintf(&b, "**%s** · typed name **%s** · friend code `%s` (as typed) · filed %s\n",
+	b.WriteString("• Resolve: `/mod restore resolve ref:R-n profile:<id>`\n• Dismiss: `/mod restore dismiss ref:R-n`\n• Check: `/mod restore check ref:R-n profile:<id> player:@user`")
+	for k, r := range rs {
+		var rb strings.Builder
+		fmt.Fprintf(&rb, "\n**%s** · typed name **%s** · friend code `%s` (as typed) · filed %s",
 			r.Ref, escapeName(r.InGameName), strings.ReplaceAll(fmtFC(r.FriendCode), "`", ""), ts(r.CreatedAt, "R"))
 		for _, c := range r.Candidates {
-			b.WriteString(RestoreCandidateLine(c))
-			b.WriteByte('\n')
+			rb.WriteString("\n" + RestoreCandidateLine(c))
 			for _, o := range checksFor(checks, r.Ref, c.ThrowawayProfileID) {
-				b.WriteString("  ↳ " + OwnerCheckLine(o) + "\n")
+				rb.WriteString("\n  ↳ " + OwnerCheckLine(o))
 			}
 		}
+		more := fmt.Sprintf("\n… and %d more (resolve the newest first)", len(rs)-k)
+		reserve := 0 // room for the "more" line after this review, when others follow
+		if k < len(rs)-1 {
+			reserve = runeLen(more)
+		}
+		block := rb.String()
+		room := limit - reserve - runeLen(b.String())
+		if k == 0 && runeLen(block) > room { // the newest review is always shown, cut if it must be
+			block = truncRunes(block, room)
+		}
+		if runeLen(block) > room {
+			b.WriteString(more)
+			break
+		}
+		b.WriteString(block)
 	}
-	b.WriteString("• Resolve: `/mod restore resolve ref:R-n profile:<id>`\n• Dismiss: `/mod restore dismiss ref:R-n`\n• Check: `/mod restore check ref:R-n profile:<id> player:@user`")
-	return truncRunes(b.String(), 1900)
+	return b.String()
 }
+
+// runeLen: the length of s in runes (Discord counts characters). Batch 52.
+func runeLen(s string) int { return len([]rune(s)) }
 
 // RestoreCandidateLine: one candidate, everything that helps a mod decide.
 func RestoreCandidateLine(c RestoreCandidate) string {
@@ -232,15 +254,17 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 	mod := i.Member.User.ID
 	switch action {
 	case "resolve":
-		if !b.requireHeadMod(i, g) { // batch 38: every resolve is head mods only
-			return
-		}
 		pid := optInt(opts, "profile")
 		if pid <= 0 || pid > 0xFFFFFFFF {
 			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/mod restore list`.")
 			return
 		}
 		b.defer_(i, true) // the ownership checks come from the game server
+		// Batch 52 (bot audit M3): the head-mod check runs after the defer (it makes REST lookups in the other
+		// servers, which could miss Discord's 3 s).
+		if !b.headModDeferred(i, g) { // batch 38: every resolve is head mods only
+			return
+		}
 		ctx, cancel := b.ctx()
 		cs, offered := b.reviewChecks(ctx, []int64{ref})
 		if msg := b.ownRestoreRefusal(ctx, g, i.Member, cs, ref, uint32(pid)); msg != "" {
@@ -331,6 +355,7 @@ func parseRestoreConfirm(id string) (action string, ref int64, pid uint32, mod s
 func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	action, ref, pid, mod, at, ok := parseRestoreConfirm(customID)
 	if !ok {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	if !CanModerate(g, i.Member) {
@@ -418,10 +443,14 @@ func (b *Bot) claimRestore(ctx context.Context, ref int64, kind, action, mod, gu
 }
 
 // releaseRestore drops this mod's claim after the game server refused (nothing was decided).
-func (b *Bot) releaseRestore(ctx context.Context, ref int64, kind, mod string) {
+// Batch 52 (bot audit M4): with its own fresh context; the caller's may be what ran out and made the game server
+// call fail, and a release on it failed too, which left the R-code claimed for good.
+func (b *Bot) releaseRestore(_ context.Context, ref int64, kind, mod string) {
 	if b.store == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	if err := b.store.ReleaseRestoreDecision(ctx, ref, kind, mod); err != nil {
 		log.Printf("restore decision release %d: %v", ref, err)
 	}

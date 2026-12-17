@@ -79,7 +79,9 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	if !t.Rated {
 		rated = "ratings don't change"
 	}
-	state := map[string]string{TStateSignup: "sign-ups open", TStateRunning: "running", TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
+	// Batch 52 (bot audit T5): check-in had no entry (the header showed an empty state).
+	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running", TStateFinished: "finished",
+		TStateCancelled: "cancelled"}[t.State]
 	head := fmt.Sprintf("**%s** · %s · Bo%d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
@@ -300,7 +302,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Neither player selected **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
 	case t.NoShowMinutes > 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
 		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Select **Ready** by %s, or a ready opponent wins the set (no-show).",
-			ts(NoShowAt(m, t.NoShowMinutes), "t"))
+			ts(NoShowAt(m, t.NoShowMinutes), "f")) // batch 52 (bot audit T12): with the date (up to 1440 min away)
 	}
 	progress := ""
 	if m.AWins+m.BWins > 0 {

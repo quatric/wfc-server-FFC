@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/jackc/pgx/v5"
 )
 
 // cfg: the current config (replaced as a whole on reload; never modified in place).
@@ -50,6 +51,15 @@ type Bot struct {
 	cacheAt   time.Time
 	syncCount int // rank syncs since start (every 4th also re-checks members whose rank didn't change)
 
+	// cacheFail (batch 52, bot audit UX-12): when a refresh with no ban list at all last failed; the next one waits
+	// bannedRetry (every caller waited the full API timeout while the game server was down).
+	cacheFail time.Time
+	// cacheBg (batch 52, bot audit T1): a background refresh started by cachedCodeMap is running
+	cacheBg atomic.Bool
+	// rankAbsent (batch 52, bot audit B10): "guild:user" of linked players who aren't in that server, so the
+	// syncs between two full ones don't look them up again; cleared by every full sync. Under rankMu.
+	rankAbsent map[string]bool
+
 	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
 
 	cool   cooldowns   // batch 16: per-user cooldowns on public answers (cooldown.go)
@@ -79,6 +89,7 @@ const (
 	tickEvery        = time.Minute
 	rankSyncEvery    = 15 * time.Minute
 	nameTTL          = 10 * time.Minute
+	nameRetry        = 30 * time.Second // batch 52 (bot audit B15): how long a name from a failed lookup is kept
 )
 
 func (b *Bot) ctx() (context.Context, context.CancelFunc) {
@@ -309,11 +320,17 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	}
 	g := b.guild(i.GuildID)
 	if g == nil {
+		// Batch 52 (bot audit B13): a server that isn't approved (any more) gets an answer instead of
+		// "This interaction failed".
+		if i.Type != discordgo.InteractionApplicationCommandAutocomplete {
+			b.replyEphemeral(i, "FFC BOT isn't set up in this server.")
+		}
 		return
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic in interaction: %v", r)
+			b.answerAfterPanic(i) // Batch 52 (bot audit B14): was left unanswered
 		}
 	}()
 	b.countInteraction(i)  // batch 38: counts only (batch38_usage.go)
@@ -457,6 +474,27 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	}
 }
 
+// answerAfterPanic (batch 52, bot audit B14): after a recovered panic the user is told to try again: a private
+// answer, or a followup when the interaction was already answered. A panic in here is only logged.
+func (b *Bot) answerAfterPanic(i *discordgo.InteractionCreate) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("panic answer: %v", r)
+		}
+	}()
+	if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
+		return
+	}
+	const text = "Something went wrong. Try again."
+	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
+	})
+	if err != nil {
+		b.followup(i, text)
+	}
+}
+
 var linkErrors = map[string]string{
 	"bad_friend_code":         "That isn't a valid friend code. Type your own 12 digits from the game, like 123456 789012.",
 	"unknown_profile":         "No game with that friend code has been online here yet. Go online once, then try again.",
@@ -566,10 +604,11 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.replyEphemeral(i, "Pick a player.")
 		return
 	}
-	if u.ID != i.Member.User.ID && !b.requireHeadMod(i, g) { // batch 36 (red team): unlinking anyone else is a head mod's
+	// Batch 52 (bot audit B17): deferred before the head-mod check (REST lookups in the other servers).
+	b.defer_(i, true)
+	if u.ID != i.Member.User.ID && !b.headModDeferred(i, g) { // batch 36 (red team): unlinking anyone else is a head mod's
 		return
 	}
-	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, u.ID)
@@ -647,6 +686,7 @@ func (b *Bot) displayName(guildID, userID string) string {
 	}
 	b.namesMu.Unlock()
 	name := ""
+	at := b.now()
 	if m, err := b.s.GuildMember(guildID, userID); err == nil && m.User != nil {
 		switch {
 		case m.Nick != "":
@@ -656,10 +696,17 @@ func (b *Bot) displayName(guildID, userID string) string {
 		default:
 			name = m.User.Username
 		}
-	} else if u, err := b.s.User(userID); err == nil {
-		name = u.GlobalName
-		if name == "" {
-			name = u.Username
+	} else {
+		if err != nil && !isNotFound(err) {
+			// Batch 52 (bot audit B15): a failed lookup (429, 5xx, timeout) is not a "left the server": its
+			// fallback name is kept for nameRetry only, not nameTTL.
+			at = at.Add(nameRetry - nameTTL)
+		}
+		if u, err := b.s.User(userID); err == nil {
+			name = u.GlobalName
+			if name == "" {
+				name = u.Username
+			}
 		}
 	}
 	if name == "" {
@@ -669,7 +716,7 @@ func (b *Bot) displayName(guildID, userID string) string {
 	if len(b.names) > 5000 {
 		b.names = map[string]nameEntry{}
 	}
-	b.names[key] = nameEntry{name: name, at: b.now()}
+	b.names[key] = nameEntry{name: name, at: at}
 	b.namesMu.Unlock()
 	return name
 }
@@ -1172,13 +1219,16 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		ok = false
 	}
 	if !ok {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
 		return
 	}
-	ctx, cancel := b.ctx()
+	// Batch 52 (bot audit B9): the read must fit in Discord's 3 s (a modal can't be deferred), and a DB error is
+	// not "I can't find that match".
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that match.")
+		b.replyEphemeral(i, matchReadText(err))
 		return
 	}
 	side := SideOf(m, i.Member.User.ID)
@@ -1242,6 +1292,25 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	if b.applyClaim(i, id, side, ClaimDNF) {
 		b.afterAnswer(i, id, side, "Saved: it didn't finish.")
 	}
+}
+
+// StaleButtonText (batch 52, bot audit B13/M14): the answer to a button or form whose id the bot can't read (an old
+// message, or a forged id); it was no answer at all ("This interaction failed").
+const StaleButtonText = "This button is out of date."
+
+// StaleCardText (batch 52, bot audit M14): a who-won card whose tier isn't offered any more.
+const StaleCardText = "This card is out of date. Select **Report score** again."
+
+// BusyText (batch 52, bot audit B9): a read that failed for another reason than "not there".
+const BusyText = "The bot is busy. Try again in a moment."
+
+// matchReadText: the answer when a session can't be read (batch 52, bot audit B9).
+func matchReadText(err error) string {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "I can't find that match."
+	}
+	log.Printf("read match: %v", err)
+	return BusyText
 }
 
 // afterAnswer: the private reply after a player's answer was saved (answerReply), as a followup. Batch 51 (bot
@@ -1360,6 +1429,7 @@ func (b *Bot) escalate(i *discordgo.InteractionCreate, id int64, side string) {
 func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSubmitInteractionData) {
 	id, tier, ok := ParseScoreModalID(d.CustomID) // batch 44: the tier picked on the who-won card
 	if !ok {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
 		return
 	}
 	v := ModalValues(d.Components)
@@ -1372,7 +1442,7 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that match.")
+		b.replyEphemeral(i, matchReadText(err)) // batch 52 (bot audit B9)
 		return
 	}
 	side := SideOf(m, i.Member.User.ID)
@@ -1430,6 +1500,12 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) {
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded (the
 // player has been told why).
 func (b *Bot) applyClaim(i *discordgo.InteractionCreate, id int64, side, claim string) bool {
+	return b.applyClaimWith(i, id, side, func(*Match) string { return claim })
+}
+
+// applyClaimWith is applyClaim with the claim made from the session as read under b.mu (batch 52, bot audit M15:
+// the quick pick adopts the other player's claim, which may have changed since the card's unlocked read).
+func (b *Bot) applyClaimWith(i *discordgo.InteractionCreate, id int64, side string, claimOf func(m *Match) string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
@@ -1441,6 +1517,7 @@ func (b *Bot) applyClaim(i *discordgo.InteractionCreate, id int64, side, claim s
 		return false
 	}
 	prev := m.Report.State
+	claim := claimOf(m)
 	// Batch 21: 24 h for everyone; Answer keeps the window the session has (48 h only for matches recorded with
 	// long_window before batch 21).
 	if !m.Report.Answer(side, claim, b.now()) {
@@ -1473,6 +1550,13 @@ func (b *Bot) afterChange(ctx context.Context, m *Match, prev string) {
 
 // afterChangeForce is afterChange; force = the outcome changed without a state change (a mod's /match set-score).
 func (b *Bot) afterChangeForce(ctx context.Context, m *Match, prev string, force bool) {
+	b.afterChangeLater(ctx, m, prev, force, "")
+}
+
+// afterChangeLater is afterChangeForce; with later != "" (the change, for the log) the OTHER sessions whose numbers
+// the replay changed are re-rendered in the background (rerenderLater: b.mu per session, paced) instead of now,
+// under the caller's b.mu. Batch 52 (bot audit: batch 51's open item for void, set-score and the tick's replay).
+func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force bool, later string) {
 	if m.Report.State != prev {
 		switch m.Report.State {
 		case StateFinal:
@@ -1493,14 +1577,20 @@ func (b *Bot) afterChangeForce(ctx context.Context, m *Match, prev string, force
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 			*m = *fresh
 		}
+		var others []int64
 		for _, id := range changed {
 			if id == m.ID {
+				continue
+			}
+			if later != "" {
+				others = append(others, id)
 				continue
 			}
 			if other, err := b.store.Match(ctx, id); err == nil {
 				b.render(ctx, other)
 			}
 		}
+		b.rerenderLater(later, others)
 	}
 	if m.Report.State == StateDisputed {
 		b.postModQueue(ctx, m)
@@ -1554,7 +1644,14 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 			log.Printf("mod queue post %d: %v", m.ID, err)
 			continue
 		}
-		_ = b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: gid, Kind: "modq", ChannelID: msg.ChannelID, MessageID: msg.ID})
+		// Batch 52 (bot audit B7): saved with a fresh context (retried once) and logged, so a failed save doesn't
+		// post a second queue copy on the next change.
+		p := Post{MatchID: m.ID, GuildID: gid, Kind: "modq", ChannelID: msg.ChannelID, MessageID: msg.ID}
+		if err := b.savePost(p); err != nil {
+			if err = b.savePost(p); err != nil {
+				log.Printf("save mod queue post %d: %v", m.ID, err)
+			}
+		}
 	}
 	b.pokeDashboard() // batch 17c: mod_dashboard.go
 }
@@ -1569,6 +1666,7 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	}
 	_, id, pick, ok := parseCustomID(customID)
 	if !ok || (pick != ClaimA && pick != ClaimB && pick != StateVoid) {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
 		return
 	}
 	b.ackUpdate(i)
@@ -1659,7 +1757,7 @@ func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
 		return "That match changed meanwhile: nothing was voided. Run the command again."
 	}
 	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
-	b.afterChange(ctx, m, prev)
+	b.afterChangeLater(ctx, m, prev, false, fmt.Sprintf("void of #%d", id)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
 	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s voided match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
 	return fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id)
 }
@@ -1686,13 +1784,12 @@ func (b *Bot) tick() {
 	rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	b.retryPosts(rctx)
 	if need, err := b.store.NeedsReplay(rctx); err == nil && need {
+		// Batch 52 (bot audit: batch 51's open item): only the replay under b.mu; the changed posts are
+		// re-rendered in the background (rerenderLater: b.mu per session, paced).
 		b.mu.Lock()
-		for _, id := range b.replay(rctx) {
-			if m, err := b.store.Match(rctx, id); err == nil {
-				b.render(rctx, m)
-			}
-		}
+		changed := b.replay(rctx)
 		b.mu.Unlock()
+		b.rerenderLater("replay", changed)
 	}
 	b.mu.Lock()
 	b.tournamentTick(rctx)
@@ -1749,14 +1846,22 @@ func (b *Bot) tickDisputes(now time.Time) {
 		if m.ModqReminded || !m.Report.DisputeReminderDue(now) {
 			continue
 		}
+		sent := false
 		for _, gid := range b.modQueueGuildsFor(ctx, m) {
 			if g := b.guild(gid); g != nil {
-				_, _ = b.sendTo(g.ModQueueChannel, iconPrefix("ui_timer")+fmt.Sprintf("Match `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
-					m.ID, mention(m.A), mention(m.B)), nil, nil)
+				if _, err := b.sendTo(g.ModQueueChannel, iconPrefix("ui_timer")+fmt.Sprintf("Match `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
+					m.ID, mention(m.A), mention(m.B)), nil, nil); err == nil {
+					sent = true
+				}
 			}
 		}
+		if !sent { // Batch 52 (bot audit B6): no reminder went out: try again next tick
+			continue
+		}
 		m.ModqReminded = true
-		_ = b.store.SetMatchFlags(ctx, m)
+		if err := b.store.SetMatchFlags(ctx, m); err != nil {
+			log.Printf("dispute reminder %d: save flag: %v", m.ID, err)
+		}
 	}
 }
 
@@ -1848,16 +1953,25 @@ func (b *Bot) pollLinks() {
 	for _, r := range rs {
 		st, err := b.api.LinkStatus(ctx, r.RequestID)
 		var ae *APIError
-		if errors.As(err, &ae) && ae.Status == 404 {
+		// Batch 52 (bot audit B5): only the server's own "not_found" answer means swept; a bare 404 (a missing
+		// route after a rollback) would expire every pending request at once.
+		if errors.As(err, &ae) && ae.Status == 404 && ae.Code == "not_found" {
 			// The server swept the request (finished or expired long ago): stop polling it.
 			st, err = LinkStatus{RequestID: r.RequestID, State: "expired"}, nil
 		}
 		if err != nil {
 			continue
 		}
-		switch st.State {
-		case "pending":
+		if st.State == "pending" {
 			continue
+		}
+		// Batch 52 (bot audit B5): the new state is saved BEFORE the link is announced, so a failed save can't
+		// announce it again every 2 s (a missed announcement beats a ping loop).
+		if err := b.store.SetLinkRequestState(ctx, r.RequestID, st.State); err != nil {
+			log.Printf("link request %d: save state %s: %v", r.RequestID, st.State, err)
+			continue
+		}
+		switch st.State {
 		case "linked":
 			b.event(ctx, EventLinkDone, 0, r.GuildID)
 			if _, err := b.store.SetHomeIfNone(ctx, r.DiscordID, r.GuildID); err != nil { // batch 21: home = where they linked
@@ -1870,7 +1984,6 @@ func (b *Bot) pollLinks() {
 		default:
 			b.event(ctx, EventLinkExpired, 0, r.GuildID)
 		}
-		_ = b.store.SetLinkRequestState(ctx, r.RequestID, st.State)
 	}
 }
 
@@ -1920,8 +2033,9 @@ func (b *Bot) linkedPlayers(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// seasonXPs: every listed player's XP in season s.
-func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string) (map[string]int, error) {
+// seasonXPs: every listed player's XP in season s. With skipFailed a player whose playtime can't be read is left
+// out of the map (batch 52, bot audit B10: one failure stopped the whole level sync); otherwise it is an error.
+func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string, skipFailed bool) (map[string]int, error) {
 	rule := b.cfg().SeasonRule()
 	end := s.End
 	counts, err := b.store.RatedSessionXP(ctx, s.Start, end)
@@ -1932,6 +2046,10 @@ func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string) (map[string
 	for _, id := range ids {
 		pt, err := b.api.Playtime(ctx, id)
 		if err != nil {
+			if skipFailed && ctx.Err() == nil {
+				log.Printf("season xp of %s: %v; their level role stays", id, err)
+				continue
+			}
 			return nil, err
 		}
 		out[id] = rule.SeasonXP(s, pt.Days, counts[id])
@@ -1953,7 +2071,7 @@ func (b *Bot) syncRanks() {
 		return
 	}
 	season := b.cfg().SeasonRule().At(b.now())
-	xps, err := b.seasonXPs(ctx, season, ids)
+	xps, err := b.seasonXPs(ctx, season, ids, true)
 	if err != nil {
 		log.Printf("season xp: %v", err)
 		return
@@ -1961,6 +2079,9 @@ func (b *Bot) syncRanks() {
 	banned := b.bannedSet(ctx)
 	b.syncCount++
 	full := b.syncCount%4 == 1
+	if full || b.rankAbsent == nil {
+		b.rankAbsent = map[string]bool{}
+	}
 	for _, g := range b.guildList() {
 		roles, err := b.ensureRankRoles(ctx, g.GuildID)
 		if err != nil {
@@ -1968,15 +2089,26 @@ func (b *Bot) syncRanks() {
 			continue
 		}
 		for _, id := range ids {
-			rank := RankFor(xps[id])
+			xp, ok := xps[id]
+			if !ok {
+				continue // batch 52 (bot audit B10): their playtime couldn't be read; the stored level stays
+			}
+			rank := RankFor(xp)
 			if banned[id] {
 				rank = 0 // no level role
 			}
 			if have, hs, known, _ := b.store.MemberRank(ctx, g.GuildID, id); !full && known && have == rank && hs == season.N {
 				continue
 			}
+			key := g.GuildID + ":" + id
+			if b.rankAbsent[key] {
+				continue
+			}
 			mem, err := b.s.GuildMember(g.GuildID, id)
 			if err != nil {
+				if isNotFound(err) {
+					b.rankAbsent[key] = true // batch 52 (bot audit B10): not looked up again until the next full sync
+				}
 				continue
 			}
 			if b.applyRank(g.GuildID, mem, roles, rank) {
@@ -2002,12 +2134,16 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	}
 	if old, err := b.store.LevelRoles(ctx, guildID); err == nil {
 		dels := OldLevelRoles(existing, old)
+		failed := false
 		for _, id := range dels {
 			if err := b.s.GuildRoleDelete(guildID, id); err != nil {
 				log.Printf("delete old level role %s in %s: %v", id, guildID, err)
+				failed = true
 			}
 		}
-		if len(old) > 0 || len(dels) > 0 {
+		// Batch 52 (bot audit B10): the stored ids are cleared only once every old role is gone; a role that
+		// couldn't be deleted is tried again next sync (it was forgotten and stayed for good).
+		if !failed && (len(old) > 0 || len(dels) > 0) {
 			_ = b.store.ClearLevelRoles(ctx, guildID)
 			if existing, err = b.s.GuildRoles(guildID); err != nil {
 				return nil, err
@@ -2041,11 +2177,16 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 		if err != nil {
 			return nil, err
 		}
-		roles[rank] = r.ID
-		created = true
 		if err := b.store.SetRankRole(ctx, guildID, rank, r.ID); err != nil {
+			// Batch 52 (bot audit B10): the new role isn't remembered, so it is deleted (the next sync would make
+			// another "FFC Level N").
+			if derr := b.s.GuildRoleDelete(guildID, r.ID); derr != nil {
+				log.Printf("delete unsaved level role %s in %s: %v", r.ID, guildID, derr)
+			}
 			return nil, err
 		}
+		roles[rank] = r.ID
+		created = true
 	}
 	if created {
 		if existing, err = b.s.GuildRoles(guildID); err != nil {
@@ -2108,23 +2249,31 @@ func (b *Bot) seasonRollover() {
 		}
 		return
 	}
-	ended := rule.ByNumber(last)
 	ids, err := b.linkedPlayers(ctx)
 	if err != nil {
 		return
 	}
-	xps, err := b.seasonXPs(ctx, ended, ids)
-	if err != nil {
-		log.Printf("season %d xp: %v", ended.N, err)
-		return
-	}
-	var rs []SeasonResult
-	for _, id := range ids {
-		rs = append(rs, SeasonResult{DiscordID: id, XP: xps[id], Rank: RankFor(xps[id])})
-	}
-	if err := b.store.SaveSeasonResults(ctx, ended.N, rs); err != nil {
-		log.Printf("save season %d: %v", ended.N, err)
-		return
+	// Batch 52 (bot audit B11): every season that ended while the bot was down is saved (was: only the stored one,
+	// so after a long outage the season in between was never saved). The last one is posted.
+	var ended Season
+	for n := last; n < cur.N; n++ {
+		ended = rule.ByNumber(n)
+		xps, err := b.seasonXPs(ctx, ended, ids, false)
+		if err != nil {
+			log.Printf("season %d xp: %v", ended.N, err)
+			return
+		}
+		var rs []SeasonResult
+		for _, id := range ids {
+			rs = append(rs, SeasonResult{DiscordID: id, XP: xps[id], Rank: RankFor(xps[id])})
+		}
+		if err := b.store.SaveSeasonResults(ctx, ended.N, rs); err != nil {
+			log.Printf("save season %d: %v", ended.N, err)
+			return
+		}
+		if n < cur.N-1 {
+			log.Printf("season %d ended while the bot was down: saved, not posted", ended.N)
+		}
 	}
 	if err := b.store.SetMeta(ctx, "season", strconv.Itoa(cur.N)); err != nil {
 		return
@@ -2242,10 +2391,7 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 			}
 		}
 	}
-	_ = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-		Data: &discordgo.InteractionResponseData{Choices: choices},
-	})
+	b.respondChoices(i, choices) // batch 52 (bot audit B16): always sends a choices field
 }
 
 // onlyModsText: why a mod action was refused (batch 21: mods of every approved server can act).

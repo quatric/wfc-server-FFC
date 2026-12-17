@@ -283,6 +283,12 @@ func (s *Store) NeedsReplay(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
+// DeleteManualMatch removes a mod-entered match (negative id) that never got its score (batch 52, bot audit UX-13).
+func (s *Store) DeleteManualMatch(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM matches WHERE id = $1 AND id < 0 AND state = 'pending'`, id)
+	return err
+}
+
 // NextManualID: an id for a session a mod enters by hand (/match create): negative, so it can never collide with the
 // game server's battle ids.
 func (s *Store) NextManualID(ctx context.Context) (int64, error) {

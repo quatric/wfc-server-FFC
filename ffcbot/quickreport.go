@@ -158,10 +158,12 @@ func (b *Bot) onQuickTier(i *discordgo.InteractionCreate, rest string) {
 	id, err := strconv.ParseInt(rest, 10, 64)
 	v := i.MessageComponentData().Values
 	if err != nil || len(v) != 1 {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	tier, ok := parseTierCode(v[0])
 	if !ok {
+		b.replyEphemeral(i, StaleCardText) // Batch 52 (bot audit M14): e.g. a tier no longer offered
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -192,12 +194,14 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	pick, code, hasTier := strings.Cut(pick, ":")
 	id, err := strconv.ParseInt(ids, 10, 64)
 	if err != nil {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	tier := ""
 	if hasTier {
 		t, ok := parseTierCode(code)
 		if !ok {
+			b.replyEphemeral(i, StaleCardText) // Batch 52 (bot audit M14): e.g. a tier no longer offered
 			return
 		}
 		tier = t
@@ -205,6 +209,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	switch pick {
 	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard:
 	default:
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -223,9 +228,9 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		b.replyEphemeral(i, "This match is already decided.")
 		return
 	}
-	mine, other := m.Report.ClaimA, m.Report.ClaimB
+	mine := m.Report.ClaimA
 	if side == ClaimB {
-		mine, other = other, mine
+		mine = m.Report.ClaimB
 	}
 	if !hasTier {
 		tier = ReportTier(m, side)
@@ -259,11 +264,19 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		return
 	}
 	claim, adopted := ClaimDNF, false
-	if pick != pickDNF {
-		claim, adopted = QuickClaimTier(side, pick, other, tier)
-	}
 	b.ackUpdate(i) // the card is updated with the result below
-	if !b.applyClaim(i, id, side, claim) {
+	// Batch 52 (bot audit M15): the other player's claim is read under b.mu, with the save (was: from the read
+	// above, which may be stale by then).
+	if !b.applyClaimWith(i, id, side, func(fresh *Match) string {
+		if pick != pickDNF {
+			other := fresh.Report.ClaimB
+			if side == ClaimB {
+				other = fresh.Report.ClaimA
+			}
+			claim, adopted = QuickClaimTier(side, pick, other, tier)
+		}
+		return claim
+	}) {
 		return
 	}
 	actx, acancel := b.ctx() // Batch 51 (bot audit B2): fresh; ctx may have run out while applyClaim waited for b.mu

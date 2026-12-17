@@ -85,6 +85,9 @@ type uxState struct {
 	fullAt   time.Time            // last full linked-role sync (also members already seen)
 	panelAt  time.Time            // last check that the panel exists (panel.go)
 	live     map[string]liveState // per server: the live leaderboard's last text and edit (livelb.go)
+
+	// linkedAbsent (batch 52, bot audit M11): "guild:user" not in that server (cleared by the hourly full sync)
+	linkedAbsent map[string]bool
 }
 
 // uxKV: the meta table (nil without a database).

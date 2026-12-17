@@ -293,6 +293,33 @@ func (s *Store) SaveTMatches(ctx context.Context, tid int64, ms []*TMatch) error
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := saveTMatchesTx(ctx, tx, tid, ms); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SaveTournamentAndTMatches saves tournament t's row and its sets ms in one transaction (batch 52, bot audit T4).
+func (s *Store) SaveTournamentAndTMatches(ctx context.Context, t *Tournament, ms []*TMatch) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := saveTMatchesTx(ctx, tx, t.ID, ms); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE tournaments SET state = $2, round = $3, swiss_rounds = $4, started_at = $5, finished_at = $6,
+		champion = $7, bracket_channel = $8, bracket_msg = $9, checkin_ends = $10, checkin_channel = $11, checkin_msg = $12 WHERE id = $1`,
+		t.ID, t.State, t.Round, t.SwissRounds, nullTime(t.StartedAt), nullTime(t.FinishedAt), t.Champion, t.BracketChannel, t.BracketMsg,
+		nullTime(t.CheckInEnds), t.CheckInChannel, t.CheckInMsg); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// saveTMatchesTx is SaveTMatches inside tx (batch 52).
+func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) error {
 	for _, m := range ms {
 		src, _ := json.Marshal([2]Source{m.SrcA, m.SrcB})
 		if _, err := tx.Exec(ctx, `INSERT INTO tournament_matches (tournament_id, key, bracket, round, src, a, b, state, winner, loser,
@@ -313,7 +340,7 @@ func (s *Store) SaveTMatches(ctx context.Context, tid int64, ms []*TMatch) error
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 // TMatches: every match of tournament tid, by key.

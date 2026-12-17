@@ -105,11 +105,13 @@ func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	rest := strings.TrimPrefix(customID, historyPrefix)
 	k := strings.LastIndex(rest, ":")
 	if k <= 0 {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	target := rest[:k]
 	page, err := strconv.Atoi(rest[k+1:])
 	if err != nil || page < 1 {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	if target != i.Member.User.ID && !CanModerate(g, i.Member) {

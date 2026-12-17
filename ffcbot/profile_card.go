@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -132,6 +133,17 @@ type profileData struct {
 	board  []*PlayerRating
 }
 
+// errProfileDB: loadProfile couldn't read the bot's own database (batch 52, bot audit R7).
+var errProfileDB = errors.New("profile: database read failed")
+
+// profileErrText: the answer when loadProfile failed (batch 52).
+func profileErrText(err error) string {
+	if errors.Is(err, errProfileDB) {
+		return "Couldn't read the ratings. Try again in a minute."
+	}
+	return "The game server didn't answer. Try again in a minute."
+}
+
 // loadProfile reads target's profiles, playtime, rating and season XP. err = the game server didn't answer (a failed
 // playtime lookup doesn't fail it, batch 16: XP then counts matches only).
 func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileData, error) {
@@ -148,10 +160,19 @@ func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileD
 	if err != nil {
 		log.Printf("profile playtime %s: %v", target, err)
 	}
-	ratings, _ := b.store.Ratings(ctx)
+	// Batch 52 (bot audit R7): a failed read fails the card (it showed a fresh 1000 and "no rated match yet").
+	ratings, err := b.store.Ratings(ctx)
+	if err != nil {
+		log.Printf("profile ratings: %v", err)
+		return d, errProfileDB
+	}
 	d.p = ratings[target]
 	d.season = b.cfg().SeasonRule().At(b.now())
-	counts, _ := b.store.RatedSessionXP(ctx, d.season.Start, d.season.End)
+	counts, err := b.store.RatedSessionXP(ctx, d.season.Start, d.season.End)
+	if err != nil {
+		log.Printf("profile xp: %v", err)
+		return d, errProfileDB
+	}
 	d.xp = b.cfg().SeasonRule().SeasonXP(d.season, d.pt.Days, counts[target])
 	d.rank = RankFor(d.xp)
 	d.board, _ = b.visibleBoardFrom(ctx, guildID, false, ratings) // batch 51 (bot audit R1): no board on an error
@@ -182,7 +203,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	defer cancel()
 	d, err := b.loadProfile(ctx, g.GuildID, target)
 	if err != nil {
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
+		b.replyPrivateAfterPublicDefer(i, profileErrText(err)) // Batch 52 (bot audit R8): was a public answer
 		return
 	}
 	if len(d.ps) == 0 {
@@ -247,7 +268,7 @@ func (b *Bot) onMoreStats(i *discordgo.InteractionCreate, g *GuildConfig, target
 	defer cancel()
 	d, err := b.loadProfile(ctx, g.GuildID, target)
 	if err != nil {
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
+		b.editReply(i, profileErrText(err))
 		return
 	}
 	if len(d.ps) == 0 {

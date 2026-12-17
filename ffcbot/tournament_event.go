@@ -84,6 +84,19 @@ func eventHash(parts ...string) string {
 	return hex.EncodeToString(h[:8])
 }
 
+// permanentRefusal: Discord refused for good (403 or 400, or a missing-permissions code), not a passing failure.
+// Batch 52 (bot audit T10).
+func permanentRefusal(err error) bool {
+	var re *discordgo.RESTError
+	if !errors.As(err, &re) {
+		return false
+	}
+	if re.Message != nil && re.Message.Code == discordgo.ErrCodeMissingPermissions {
+		return true
+	}
+	return re.Response != nil && (re.Response.StatusCode == http.StatusForbidden || re.Response.StatusCode == http.StatusBadRequest)
+}
+
 func isNotFound(err error) bool {
 	var re *discordgo.RESTError
 	return errors.As(err, &re) && re.Response != nil && re.Response.StatusCode == http.StatusNotFound
@@ -112,6 +125,12 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 			ScheduledStartTime: &start, ScheduledEndTime: &end, PrivacyLevel: discordgo.GuildScheduledEventPrivacyLevelGuildOnly,
 			EntityType: discordgo.GuildScheduledEventEntityTypeExternal, EntityMetadata: &discordgo.GuildScheduledEventEntityMetadata{Location: EventLocation}})
 		if err != nil {
+			// Batch 52 (bot audit T10): only a refusal (403, missing permissions, a 400) is for good; anything else
+			// (5xx, timeout) is tried again at the next render (was: no event for this tournament ever).
+			if !permanentRefusal(err) {
+				log.Printf("tournament %d event: %v (tried again later)", t.ID, err)
+				return
+			}
 			e.Gone = true
 			_ = b.store.SaveTournamentEvent(ctx, e)
 			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:event", t.ID), fmt.Sprintf("**%s**: no Discord event was made (%s). Give the bot **Manage Events** (Create Events) to get one for the next tournament.",

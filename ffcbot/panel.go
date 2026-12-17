@@ -152,6 +152,7 @@ func (b *Bot) setupPanel(g *GuildConfig, ch string) string {
 	if err := store.SetMeta(ctx, metaPanelChannel+g.GuildID, ch); err != nil {
 		return "Couldn't save that. Try again."
 	}
+	b.stickyChannelsChanged() // batch 52 (bot audit UX-14)
 	if note := b.postPanel(ctx, g.GuildID, ch); note != "" {
 		return note
 	}
@@ -163,6 +164,7 @@ func (b *Bot) postPanel(ctx context.Context, guildID, ch string) string {
 	msg, err := b.s.ChannelMessageSendComplex(ch, silent(PanelMessage(b.panelStatusLine())))
 	if err != nil {
 		log.Printf("panel post in %s: %v", guildID, err)
+		b.forgetChannelIfGone(ctx, b.uxKV(), metaPanelChannel+guildID, err) // batch 52 (bot audit UX-10)
 		return "Couldn't post the panel in <#" + ch + "> (can I send messages there?)."
 	}
 	if err := b.uxKV().SetMeta(ctx, metaPanelMsg+guildID, msg.ID); err != nil {

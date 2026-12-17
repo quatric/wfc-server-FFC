@@ -89,12 +89,22 @@ func (b *Bot) goTiers() {
 }
 
 // syncTiers gives every opted-in member of each tier server exactly their tier's role and takes tier roles from
-// members who opted out. One run at a time (a run already going is not repeated).
+// members who opted out. One run at a time. Batch 52 (bot audit R11): a request while a run is going is not dropped:
+// it marks a rerun, and the running sync goes once more when it is done (a /settings rating_tier change made during
+// a sync waited for the next 15-minute one).
 func (b *Bot) syncTiers() {
-	if !b.b17.tierMu.TryLock() {
-		return
+	b.b17.tierRerun.Store(true)
+	for b.b17.tierRerun.Load() && b.b17.tierMu.TryLock() {
+		b.b17.tierRerun.Store(false)
+		func() {
+			defer b.b17.tierMu.Unlock()
+			b.syncTiersOnce()
+		}()
 	}
-	defer b.b17.tierMu.Unlock()
+}
+
+// syncTiersOnce is one tier-role sync (caller holds tierMu).
+func (b *Bot) syncTiersOnce() {
 	cfg := b.cfg()
 	var guilds []GuildConfig
 	for _, g := range b.guildList() {
@@ -174,6 +184,10 @@ func (b *Bot) ensureTierRoles(ctx context.Context, guildID string, tiers []Tier)
 			return nil, err
 		}
 		if err := b.store.SetTierRole(ctx, guildID, t.Name, r.ID); err != nil {
+			// Batch 52 (bot audit R12): the new role isn't remembered, so it is deleted (each sync made another).
+			if derr := b.s.GuildRoleDelete(guildID, r.ID); derr != nil {
+				log.Printf("delete unsaved tier role %s in %s: %v", r.ID, guildID, derr)
+			}
 			return nil, err
 		}
 		out[k] = r.ID

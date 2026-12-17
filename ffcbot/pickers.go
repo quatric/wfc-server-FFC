@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,10 +96,22 @@ func (b *Bot) respondChoices(i *discordgo.InteractionCreate, choices []*discordg
 	if choices == nil {
 		choices = []*discordgo.ApplicationCommandOptionChoice{}
 	}
-	_ = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-		Data: &discordgo.InteractionResponseData{Choices: choices},
-	})
+	// Batch 52 (bot audit B16): discordgo drops an empty choices list (omitempty), but Discord requires the field;
+	// the answer is marshalled here so "no matches" is sent as "choices": [].
+	body := autocompleteResult{Type: discordgo.InteractionApplicationCommandAutocompleteResult}
+	body.Data.Choices = choices
+	endpoint := discordgo.EndpointInteractionResponse(i.ID, i.Token)
+	if _, err := b.s.RequestWithBucketID("POST", endpoint, body, endpoint); err != nil {
+		log.Printf("autocomplete answer: %v", err)
+	}
+}
+
+// autocompleteResult is an autocomplete answer whose choices field is always sent (batch 52, bot audit B16).
+type autocompleteResult struct {
+	Type discordgo.InteractionResponseType `json:"type"`
+	Data struct {
+		Choices []*discordgo.ApplicationCommandOptionChoice `json:"choices"`
+	} `json:"data"`
 }
 
 // autocompletePickers answers every autocomplete request except /code's (bot.go).

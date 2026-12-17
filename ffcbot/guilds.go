@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -121,6 +122,10 @@ func (b *Bot) isMember(guildID, userID string) bool {
 	v := "0"
 	if err == nil {
 		v = "1"
+	} else if !isNotFound(err) {
+		// Batch 52 (bot audit M12, UX-5): only Discord's "not found" is remembered as "not a member"; a 429, 5xx or
+		// timeout is not cached (it was taken as "not a member" for 10 minutes).
+		return false
 	}
 	b.namesMu.Lock()
 	if len(b.names) > 5000 {
@@ -143,6 +148,9 @@ func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 		log.Printf("leave %s: %v", g.ID, err)
 	}
 }
+
+// notApprovedText (batch 52, bot audit M13/UX-16): a long setup run whose server was dropped from the config.
+const notApprovedText = "This server isn't approved any more."
 
 // cmdSetup: server admins (Manage Server) set this server's channels and mod role; stored in the bot database.
 func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -183,40 +191,49 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			}
 		case "log_channel":
 			set.LogChannel = optID(o)
-		case "status_channel": // batch 14: status.go (any server since batch 21; kept in meta, not guild_settings)
-			if msg := b.setupStatusChannel(i, g, optID(o)); msg != "" {
-				b.editReply(i, msg)
-				return
-			}
-		case "panel": // batch 17a: panel.go (any server since batch 21; kept in meta)
-			if msg := b.setupPanel(g, optID(o)); msg != "" {
-				b.editReply(i, msg)
-				return
-			}
-		case "leaderboard_live": // batch 17a: livelb.go (kept in meta)
-			if msg := b.setupLiveBoard(g, optID(o)); msg != "" {
-				b.editReply(i, msg)
-				return
-			}
-		case "mod_dashboard": // batch 17c: mod_dashboard.go (any server since batch 21; kept in meta)
-			if msg := b.setupDashboard(g, optID(o)); msg != "" {
-				b.editReply(i, msg)
-				return
-			}
 		}
 	}
 	postRules, _ := optBool(opts, "post_rules")
 	ctx, cancel := b.ctx()
 	defer cancel()
+	// Batch 52 (bot audit UX-15): the channel settings are saved first, then the options kept in meta (status,
+	// panel, live board, dashboard) are applied one by one; their refusals are listed in the answer and the rest
+	// still runs (was: the first refusal stopped everything after it, the settings unsaved).
 	if err := b.store.SetGuildChannels(ctx, set, i.Member.User.ID); err != nil {
 		log.Printf("setup %s: %v", g.GuildID, err)
 		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
+	var refused []string
+	for _, o := range opts {
+		msg := ""
+		switch o.Name {
+		case "status_channel": // batch 14: status.go (any server since batch 21; kept in meta, not guild_settings)
+			msg = b.setupStatusChannel(i, g, optID(o))
+		case "panel": // batch 17a: panel.go (any server since batch 21; kept in meta)
+			msg = b.setupPanel(g, optID(o))
+		case "leaderboard_live": // batch 17a: livelb.go (kept in meta)
+			msg = b.setupLiveBoard(g, optID(o))
+		case "mod_dashboard": // batch 17c: mod_dashboard.go (any server since batch 21; kept in meta)
+			msg = b.setupDashboard(g, optID(o))
+		}
+		if msg != "" {
+			refused = append(refused, msg)
+		}
+	}
 	b.reloadGuilds(ctx)
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
-	cur := *b.guild(g.GuildID)
-	text := b.setupSummary(&cur)
+	cg := b.guild(g.GuildID) // Batch 52 (bot audit M13/UX-16): nil when a config reload dropped the server
+	if cg == nil {
+		b.editReply(i, notApprovedText)
+		return
+	}
+	cur := *cg
+	text := strings.Join(refused, "\n")
+	if text != "" {
+		text += "\n\n"
+	}
+	text += b.setupSummary(&cur)
 	text += b.setup17b(i, g, opts) // batch 17b: hooks17b.go
 	if postRules {
 		text += "\n" + b.postRules(&cur)
@@ -324,20 +341,34 @@ func (b *Bot) reloadConfig() {
 	merged := *cur
 	merged.Guilds, merged.MainInviteURL, merged.AnnounceLinks, merged.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
 	merged.Batch22 = nc.Batch22 // batch 22: tier_labels, vivosaur_names
-	if fmt.Sprint(cur.AppID, cur.TokenFile, cur.APIBase, cur.APIKeyFile, cur.DatabaseURL, cur.RatingDay.Zone, cur.RatingDay.ResetHour != nil,
+	// Batch 52 (bot audit M19): the reset hour's value is compared (was only whether it was set).
+	if fmt.Sprint(cur.AppID, cur.TokenFile, cur.APIBase, cur.APIKeyFile, cur.DatabaseURL, cur.RatingDay.Zone, resetHourText(cur.RatingDay.ResetHour),
 		cur.Seasons, cur.RankXPTable) != fmt.Sprint(nc.AppID, nc.TokenFile, nc.APIBase, nc.APIKeyFile, nc.DatabaseURL, nc.RatingDay.Zone,
-		nc.RatingDay.ResetHour != nil, nc.Seasons, nc.RankXPTable) {
+		resetHourText(nc.RatingDay.ResetHour), nc.Seasons, nc.RankXPTable) {
 		log.Printf("config reload: token/API/database/rating day/seasons/level table changes need a restart; kept the running values")
+	}
+	// Batch 52 (bot audit B18): the command list only changes with a restart, so only servers that weren't listed
+	// before get the commands (each reload overwrote them in every server, which counts against Discord's quota).
+	listed := map[string]bool{}
+	for _, g := range cur.Guilds {
+		listed[g.GuildID] = true
 	}
 	b.cfgp.Store(&merged)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.reloadGuilds(ctx)
 	if b.s != nil && b.s.State != nil {
-		for _, g := range b.s.State.Guilds {
+		// Batch 52 (bot audit M19): the gateway's server list is copied under its lock (the gateway changes it).
+		b.s.State.RLock()
+		gs := append([]*discordgo.Guild(nil), b.s.State.Guilds...)
+		b.s.State.RUnlock()
+		for _, g := range gs {
 			if b.guild(g.ID) == nil {
 				log.Printf("config reload: leaving %s (no longer listed)", g.ID)
 				b.leaveWithNote(&discordgo.GuildCreate{Guild: g})
+				continue
+			}
+			if listed[g.ID] {
 				continue
 			}
 			if _, err := b.s.ApplicationCommandBulkOverwrite(merged.AppID, g.ID, commands); err != nil {
@@ -346,4 +377,12 @@ func (b *Bot) reloadConfig() {
 		}
 	}
 	log.Printf("config reloaded: %d server(s)", len(merged.Guilds)) // batch 43: the journal only
+}
+
+// resetHourText: the configured reset hour for a change check ("" when not set). Batch 52 (bot audit M19).
+func resetHourText(h *int) string {
+	if h == nil {
+		return ""
+	}
+	return strconv.Itoa(*h)
 }

@@ -44,7 +44,15 @@ type stickyState struct {
 	dirty   map[string]time.Time // channel -> time of the last bot post there
 	started bool                 // the start-up check ran
 	runMu   sync.Mutex           // one stickyLoop at a time
+	// chans (batch 52, bot audit UX-14): the channels that hold a sticky message, read at chansAt (wall clock);
+	// nil = read them again. Was: about 6 meta reads per server on every bot post.
+	chans   map[string]bool
+	chansAt time.Time
 }
+
+// stickyChansTTL: how long the cached set of sticky channels is used (batch 52, bot audit UX-14); a setup that
+// changes a sticky channel clears it at once (stickyChannelsChanged).
+const stickyChansTTL = 2 * time.Minute
 
 // stickyRef: one sticky message.
 type stickyRef struct {
@@ -98,12 +106,38 @@ func (b *Bot) stickyPosted(ch string) {
 	if ch == "" {
 		return
 	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if len(b.stickyRefs(ctx, ch)) == 0 {
+	if !b.isStickyChannel(ch) { // batch 52 (bot audit UX-14): from the cached set, not ~6 queries per server
 		return
 	}
 	b.stickyMark(ch, b.now())
+}
+
+// isStickyChannel: ch holds a sticky message (the cached set, read again after stickyChansTTL). Batch 52.
+func (b *Bot) isStickyChannel(ch string) bool {
+	b.sticky.mu.Lock()
+	if b.sticky.chans != nil && time.Since(b.sticky.chansAt) < stickyChansTTL {
+		ok := b.sticky.chans[ch]
+		b.sticky.mu.Unlock()
+		return ok
+	}
+	b.sticky.mu.Unlock()
+	ctx, cancel := b.ctx()
+	defer cancel()
+	set := map[string]bool{}
+	for _, r := range b.stickyRefs(ctx, "") {
+		set[r.channel] = true
+	}
+	b.sticky.mu.Lock()
+	b.sticky.chans, b.sticky.chansAt = set, time.Now()
+	b.sticky.mu.Unlock()
+	return set[ch]
+}
+
+// stickyChannelsChanged: a sticky channel was set or changed; the cached set is read again (batch 52, UX-14).
+func (b *Bot) stickyChannelsChanged() {
+	b.sticky.mu.Lock()
+	b.sticky.chans = nil
+	b.sticky.mu.Unlock()
 }
 
 func (b *Bot) stickyMark(ch string, at time.Time) {
@@ -325,8 +359,8 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 	}
 	d := b.dashData(ctx, g)
 	text, comps := DashboardText(d), DashboardButtons(d)
-	full := text + "\nUpdated " + ts(b.now(), "R") + "."
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: full, Components: comps, AllowedMentions: noMentions()}))
+	// Batch 52 (bot audit UX-8): no "Updated …" line (batch 43 dropped it from the dashboard).
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
 		return

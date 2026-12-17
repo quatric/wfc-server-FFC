@@ -56,6 +56,7 @@ func RematchText(by, other string) string {
 func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	id, err := strconv.ParseInt(strings.TrimPrefix(customID, rematchPrefix), 10, 64)
 	if err != nil {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -75,6 +76,20 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 		b.replyEphemeral(i, "Too old for the rematch button. Ask in the chat!")
 		return
 	}
+	// Batch 52 (bot audit M9): the rematch is posted in this server's battle post channel of the match (was: the
+	// channel of whatever message the button came with, so a forged press could post and ping anywhere).
+	postCh := ""
+	if posts, err := b.store.Posts(ctx, m.ID); err == nil {
+		for _, p := range posts {
+			if p.Kind == "battle" && p.GuildID == g.GuildID {
+				postCh = p.ChannelID
+			}
+		}
+	}
+	if postCh == "" {
+		b.replyEphemeral(i, StaleButtonText)
+		return
+	}
 	ok, err := b.store.AddRematch(ctx, m.ID, g.GuildID, user, b.now())
 	if err != nil {
 		b.replyEphemeral(i, "Couldn't save that. Try again.")
@@ -90,10 +105,14 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	if b.homeOf(ctx, other) == g.GuildID && b.isMember(g.GuildID, other) {
 		ping = []string{other} // batch 21: only in the other player's home server; never the player who pressed
 	}
-	if _, err := b.sendTo(i.ChannelID, RematchText(user, other), nil, ping); err != nil {
+	if _, err := b.sendTo(postCh, RematchText(user, other), nil, ping); err != nil {
 		log.Printf("rematch post %d: %v", m.ID, err)
 	}
 	b.mu.Lock()
+	// Batch 52 (bot audit M8): read again under the lock, so a void or fix made meanwhile isn't drawn over.
+	if fresh, err := b.store.Match(ctx, m.ID); err == nil {
+		m = fresh
+	}
 	b.render(ctx, m) // the button goes from this post
 	b.mu.Unlock()
 }

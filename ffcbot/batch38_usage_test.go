@@ -39,7 +39,8 @@ func TestBatch38CustomIDKind(t *testing.T) {
 		"rrv:resolve:12:1000000001:4242:17": "rrv:resolve",
 		"123":                               "other",
 		"":                                  "other",
-		"a:b:c:d:e":                         "a:b:c",
+		"a:b:c:d:e":                         "other", // batch 52 (bot audit R10): not a prefix the bot routes
+		"ux:lb:g:r:1":                       "ux:lb:g",
 		"x@y:z":                             "other",
 	} {
 		if got := CustomIDKind(id); got != want {

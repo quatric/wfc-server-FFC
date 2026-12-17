@@ -111,14 +111,20 @@ func RoundRobinStandings(players []string, rating map[string]float64, ms []*TMat
 		}
 		decided = append(decided, m)
 		sa, sb := st[m.A], st[m.B]
+		// Batch 52 (bot audit T7): a set decided by forfeit, deadline or no-show counts 0–0, as the rule says (its
+		// partial games counted before).
+		diff := m.AWins - m.BWins
+		if m.Forfeit {
+			diff = 0
+		}
 		if sa != nil {
 			sa.Played++
-			sa.GameDiff += m.AWins - m.BWins
+			sa.GameDiff += diff
 			sa.Opponents = append(sa.Opponents, m.B)
 		}
 		if sb != nil {
 			sb.Played++
-			sb.GameDiff += m.BWins - m.AWins
+			sb.GameDiff -= diff
 			sb.Opponents = append(sb.Opponents, m.A)
 		}
 		if s := st[m.Winner]; s != nil {

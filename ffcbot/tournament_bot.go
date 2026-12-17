@@ -201,6 +201,11 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 
 func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
+	b.joinDeferred(i, g)
+}
+
+// joinDeferred is /tournament join after the private defer (batch 52: the Sign up button defers first, T15).
+func (b *Bot) joinDeferred(i *discordgo.InteractionCreate, g *GuildConfig) {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	// Batch 36 (red team): the game-server calls (up to 10 s each) run before the bot-wide lock is taken, so a slow
@@ -262,16 +267,32 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 
 func (b *Bot) tLeave(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
+	b.leaveDeferred(i, g)
+}
+
+// leaveDeferred is /tournament leave after the private defer (batch 52, bot audit T15).
+func (b *Bot) leaveDeferred(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
+	b.leaveLocked(ctx, i, g)
+}
+
+// leaveLocked is /tournament leave after the defer, under b.mu (batch 52: tDrop uses it too, bot audit T15).
+func (b *Bot) leaveLocked(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig) {
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
 		b.editReply(i, "You can only leave before the start. After it, use `/tournament drop`.")
 		return
 	}
-	if ok, _ := b.store.RemovePlayer(ctx, t.ID, i.Member.User.ID); !ok {
+	ok, err := b.store.RemovePlayer(ctx, t.ID, i.Member.User.ID)
+	if err != nil { // Batch 52 (bot audit T11): a DB error isn't "You weren't signed up."
+		log.Printf("tournament %d leave: %v", t.ID, err)
+		b.editReply(i, "Couldn't save that. Try again.")
+		return
+	}
+	if !ok {
 		b.editReply(i, "You weren't signed up.")
 		return
 	}
@@ -316,7 +337,7 @@ func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	}
 	if t.State == TStateSignup && t.CheckInMinutes > 0 {
 		b.openCheckIn(ctx, t, ps)
-		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players select **Check in**; run `/mod tournament start` again to start early.", ts(t.CheckInEnds, "t")))
+		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players select **Check in**; run `/mod tournament start` again to start early.", ts(t.CheckInEnds, "f"))) // batch 52 (bot audit T12): with the date
 		return
 	}
 	if t.State == TStateCheckIn {
@@ -356,8 +377,49 @@ func (b *Bot) openCheckIn(ctx context.Context, t *Tournament, ps []TPlayer) {
 	if err == nil {
 		t.CheckInChannel, t.CheckInMsg = msg.ChannelID, msg.ID
 	}
-	_ = b.store.SaveTournament(ctx, t)
+	b.saveTournamentLogged(t) // batch 52 (bot audit T11): was `_ =`
 	b.renderTournament(ctx, t)
+}
+
+// saveTournamentLogged saves t with a fresh 5 s context and logs a failure (batch 52, bot audit T11: these saves
+// were `_ =`, and the caller's context may be spent by the posts before them).
+func (b *Bot) saveTournamentLogged(t *Tournament) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.store.SaveTournament(ctx, t); err != nil {
+		log.Printf("save tournament %d: %v", t.ID, err)
+		return false
+	}
+	return true
+}
+
+// closeCancelled (batch 52, bot audit T13): after a cancel, the check-in post loses its Check in button and its
+// "select Check in by" line, and the pairing posts of the sets still open lose their Ready button.
+func (b *Bot) closeCancelled(ctx context.Context, t *Tournament) {
+	if t.CheckInMsg != "" {
+		if ps, err := b.store.Players(ctx, t.ID); err == nil {
+			text, empty := CheckInText(t, ps), []discordgo.MessageComponent{}
+			if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.CheckInMsg, Channel: t.CheckInChannel, Content: &text,
+				Components: &empty, AllowedMentions: noMentions()}); err != nil {
+				log.Printf("check-in edit %d: %v", t.ID, err)
+			}
+		}
+	}
+	ms, err := b.store.TMatches(ctx, t.ID)
+	if err != nil {
+		return
+	}
+	codes := b.cachedCodeMap()
+	for _, m := range ms {
+		if m.MsgID == "" || m.State != TMPlayable {
+			continue
+		}
+		text, empty := PairingText(t, m, codes), []discordgo.MessageComponent{}
+		if err := b.editPairingPost(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text, Components: &empty,
+			AllowedMentions: noMentions()}, false); err != nil {
+			log.Printf("pairing edit %d/%d: %v", t.ID, m.Key, err)
+		}
+	}
 }
 
 func firstN(ids []string, n int) []string {
@@ -444,7 +506,10 @@ func (b *Bot) checkInTick(ctx context.Context) {
 		in := CheckedIn(ps)
 		if len(in) < 2 {
 			t.State, t.FinishedAt = TStateCancelled, b.now()
-			_ = b.store.SaveTournament(ctx, t)
+			if !b.saveTournamentLogged(t) { // batch 52 (bot audit T11): tried again at the next tick
+				continue
+			}
+			b.closeCancelled(ctx, t) // batch 52 (bot audit T13)
 			_, _ = b.sendTo(b.tChannel(t), "**"+escapeName(t.Name)+"** was cancelled: fewer than 2 players checked in.", nil, nil)
 			b.renderTournament(ctx, t)
 			b.modLog(ctx, t.GuildID, "**"+escapeName(t.Name)+"** was cancelled: fewer than 2 players checked in.")
@@ -499,18 +564,16 @@ func (b *Bot) onCheckInButton(i *discordgo.InteractionCreate, customID string) {
 
 // tDrop: a player drops out: before the start it is /tournament leave; after it, they forfeit their remaining sets.
 func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
-	ctx, cancel := b.ctx()
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	cancel()
-	if err == nil && t != nil && t.State != TStateRunning {
-		b.tLeave(i, g)
-		return
-	}
+	// Batch 52 (bot audit T15): deferred first (the tournament read came before any answer).
 	b.defer_(i, true)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ctx, cancel = b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
+	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err == nil && t != nil && t.State != TStateRunning {
+		b.leaveLocked(ctx, i, g)
+		return
+	}
 	t, _, ok := b.activeRunning(ctx, i, g)
 	if !ok {
 		return
@@ -527,7 +590,11 @@ func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
 		b.editReply(i, "You're not playing in **"+escapeName(t.Name)+"**.")
 		return
 	}
-	_ = b.store.SavePlayers(ctx, t.ID, ps)
+	if err := b.store.SavePlayers(ctx, t.ID, ps); err != nil { // Batch 52 (bot audit T11): was `_ =`
+		log.Printf("tournament %d drop: %v", t.ID, err)
+		b.editReply(i, "Couldn't save that. Try again.")
+		return
+	}
 	b.advance(ctx, t)
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s dropped out of **%s** (remaining sets forfeited).", mention(user), escapeName(t.Name)))
 	b.editReply(i, "You dropped out of **"+escapeName(t.Name)+"**. Your remaining sets are forfeited.")
@@ -627,7 +694,15 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 			started = append(started, m)
 		}
 	}
-	if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
+	// Batch 52 (bot audit T4): the tournament row (its round, or finished with the champion) and its sets are
+	// saved in one transaction BEFORE the pairing posts and the champion announcement (was: the round's sets
+	// first and the row afterwards, its error only logged, so a failed second write paired the round again or
+	// announced the champion again).
+	done := champion != "" && champion != ByeID
+	if done {
+		t.State, t.Champion, t.FinishedAt = TStateFinished, champion, b.now()
+	}
+	if err := b.store.SaveTournamentAndTMatches(ctx, t, ms); err != nil {
 		log.Printf("save tournament %d: %v", t.ID, err)
 		return
 	}
@@ -635,7 +710,7 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 		b.eventData(ctx, EventTSetStarted, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "round": m.Round, "bracket": m.Bracket})
 	}
 	b.postPairings(ctx, t, ms)
-	if champion != "" && champion != ByeID {
+	if done {
 		b.finishTournament(ctx, t, champion)
 	}
 	if err := b.store.SaveTournament(ctx, t); err != nil {
@@ -682,7 +757,7 @@ func (b *Bot) tChannel(t *Tournament) string {
 // buttons changed (MsgHash).
 func (b *Bot) postPairings(ctx context.Context, t *Tournament, ms []*TMatch) {
 	ch := b.tChannel(t)
-	codes := b.codeMap(ctx)
+	codes := b.cachedCodeMap() // batch 52 (bot audit T1): no game API call under b.mu
 	dirty := false
 	for _, m := range ms {
 		if m.A == ByeID || m.B == ByeID || m.NotNeeded {
@@ -736,14 +811,43 @@ func (b *Bot) codeMap(ctx context.Context) map[string]string {
 	return out
 }
 
+// cachedCodeMap is codeMap without waiting for the game server (batch 52, bot audit T1): postPairings runs under
+// b.mu, where a refresh (up to 2 API calls of 10 s) held every handler. A stale cache is refreshed in the
+// background; a code that is missing now is filled in by a later edit (the post's hash changes).
+func (b *Bot) cachedCodeMap() map[string]string {
+	b.cacheMu.Lock()
+	stale := b.banned == nil || b.now().Sub(b.cacheAt) >= cacheTTL
+	out := make(map[string]string, len(b.codeOf))
+	for k, v := range b.codeOf {
+		out[k] = v
+	}
+	b.cacheMu.Unlock()
+	if stale && b.api != nil && b.cacheBg.CompareAndSwap(false, true) {
+		go safely("cache refresh", func() {
+			defer b.cacheBg.Store(false)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			b.refreshCaches(ctx)
+		})
+	}
+	return out
+}
+
 // renderTournament posts or edits the bracket message.
 func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
 	defer b.afterTournamentChange(ctx, t) // batch 17c: role, threads, event (tournament17c.go)
 	text := b.tournamentText(ctx, t)
 	comps := SignupButtons(t) // batch 17c: Sign up / Withdraw (tournament_signup.go)
 	if t.BracketMsg != "" {
-		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.BracketMsg, Channel: t.BracketChannel, Content: &text,
-			Components: &comps, AllowedMentions: noMentions()}); err == nil {
+		_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.BracketMsg, Channel: t.BracketChannel, Content: &text,
+			Components: &comps, AllowedMentions: noMentions()})
+		if err == nil {
+			return
+		}
+		// Batch 52 (bot audit T3): only a deleted post is posted again; any other error (5xx, timeout) keeps the
+		// post (was: a second bracket post on any error).
+		if !isNotFound(err) {
+			log.Printf("bracket edit %d: %v", t.ID, err)
 			return
 		}
 	}
@@ -753,7 +857,12 @@ func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
 		return
 	}
 	t.BracketChannel, t.BracketMsg = msg.ChannelID, msg.ID
-	_ = b.store.SaveTournament(ctx, t)
+	// Batch 52 (bot audit T3): saved with a fresh context and logged (a lost id made every render post again).
+	sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer scancel()
+	if err := b.store.SaveTournament(sctx, t); err != nil {
+		log.Printf("bracket post %d: save: %v", t.ID, err)
+	}
 }
 
 func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
@@ -791,15 +900,16 @@ func (b *Bot) tBracket(i *discordgo.InteractionCreate, g *GuildConfig, pick stri
 	ctx, cancel := b.ctx()
 	defer cancel()
 	t, err := b.pickedTournament(ctx, g, pick) // batch 17c: an older tournament by name (pickers.go)
+	// Batch 52 (bot audit T14): the error answers are private (the public "thinking" answer is removed).
 	if errors.Is(err, errNoSuchTournament) {
-		b.editReply(i, "There's no tournament of that name here.")
+		b.replyPrivateAfterPublicDefer(i, "There's no tournament of that name here.")
 		return
 	}
 	if err == nil && t == nil {
 		t, err = b.store.LatestTournament(ctx, g.GuildID)
 	}
 	if err != nil || t == nil {
-		b.editReply(i, "No tournaments here yet.")
+		b.replyPrivateAfterPublicDefer(i, "No tournaments here yet.")
 		return
 	}
 	b.editReplyEmbed(i, b.tournamentEmbed(ctx, t)) // an embed reads better on phones than the code block (tournament_bracket.go)
@@ -857,7 +967,11 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.editReply(i, mention(u.ID)+" isn't in this tournament.")
 		return
 	}
-	_ = b.store.SavePlayers(ctx, t.ID, ps)
+	if err := b.store.SavePlayers(ctx, t.ID, ps); err != nil { // Batch 52 (bot audit T11): was `_ =`
+		log.Printf("tournament %d forfeit: %v", t.ID, err)
+		b.editReply(i, "Couldn't save that. Try again.")
+		return
+	}
 	log.Printf("tournament %d: mod %s forfeited %s", t.ID, i.Member.User.ID, u.ID)
 	b.advance(ctx, t)
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s forfeited %s out of **%s**.", mention(i.Member.User.ID), mention(u.ID), escapeName(t.Name)))
@@ -992,7 +1106,12 @@ func (b *Bot) tCancel(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	t.State, t.FinishedAt = TStateCancelled, b.now()
-	_ = b.store.SaveTournament(ctx, t)
+	if err := b.store.SaveTournament(ctx, t); err != nil { // Batch 52 (bot audit T11): was `_ =`
+		log.Printf("tournament %d cancel: %v", t.ID, err)
+		b.editReply(i, "Couldn't save that. Try again.")
+		return
+	}
+	b.closeCancelled(ctx, t) // batch 52 (bot audit T13)
 	log.Printf("tournament %d cancelled by %s", t.ID, i.Member.User.ID)
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s cancelled **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
 	b.renderTournament(ctx, t)
@@ -1221,6 +1340,11 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 				set.AWins, set.BWins = aw, bw
 				notes = append(notes, iconPrefix("ui_restore")+fmt.Sprintf("**%s** match %d: a mod cancelled a match. The set is open again at %d–%d (first to %d).",
 					escapeName(t.Name), set.Key+1, aw, bw, Need(t.BestOf)))
+				if tie { // Batch 52 (bot audit T6): a reopened set that is tied is flagged to the mods, as below
+					set.TieFlagged = true
+					modNote = fmt.Sprintf("**%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (their next match counts) unless you decide it with `/mod tournament set-result`.",
+						escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf))
+				}
 			}
 			b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s** match %d was recomputed after a session change: %s %d–%d %s.",
 				escapeName(t.Name), set.Key+1, mention(set.A), aw, bw, mention(set.B)))

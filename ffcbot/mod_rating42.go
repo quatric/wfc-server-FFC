@@ -63,6 +63,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		return
 	}
 	if len(opts) != 1 {
+		b.replyEphemeral(i, "Pick a subcommand.") // Batch 52 (bot audit B13/M14): was no answer
 		return
 	}
 	pa, pb := optUserID(opts[0].Options, "a"), optUserID(opts[0].Options, "b")
@@ -77,6 +78,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 	switch opts[0].Name {
 	case ratingSameSub, ratingNotSameSub, ratingVoidSub, ratingAllowSub, ratingRemoveSub:
 	default:
+		b.replyEphemeral(i, "Pick a subcommand.") // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	// Batch 51 (bot audit M2): deferred first; the mod-log posts, the re-renders and the head-mod check (REST

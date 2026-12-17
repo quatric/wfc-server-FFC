@@ -120,31 +120,46 @@ func (b *Bot) giveLinkedRole(ctx context.Context, user string) {
 
 // addLinkedRole gives the role unless the member already has it (or isn't in the server). seen = skip members the
 // last sync already found with it.
-func (b *Bot) addLinkedRole(guildID, roleID, user string, seen bool) {
+//
+// Batch 52 (bot audit M11): looked = a member lookup was made (the sync paces those); a member who isn't in the
+// server (Discord's 404) is remembered until the next full sync, so the syncs between don't look them up again.
+func (b *Bot) addLinkedRole(guildID, roleID, user string, seen bool) (looked bool) {
 	key := guildID + ":" + user
 	if seen {
 		b.ux.mu.Lock()
-		ok := b.ux.linkedOK[key]
+		ok := b.ux.linkedOK[key] || b.ux.linkedAbsent[key]
 		b.ux.mu.Unlock()
 		if ok {
-			return
+			return false
 		}
 	}
 	mem, err := b.s.GuildMember(guildID, user)
 	if err != nil || mem == nil || mem.User == nil {
-		return // not a member there
+		if isNotFound(err) {
+			b.ux.mu.Lock()
+			if b.ux.linkedAbsent == nil {
+				b.ux.linkedAbsent = map[string]bool{}
+			}
+			b.ux.linkedAbsent[key] = true
+			b.ux.mu.Unlock()
+		}
+		return true // not a member there
 	}
+	b.ux.mu.Lock()
+	delete(b.ux.linkedAbsent, key)
+	b.ux.mu.Unlock()
 	for _, r := range mem.Roles {
 		if r == roleID {
 			b.markLinked(key, true)
-			return
+			return true
 		}
 	}
 	if err := b.s.GuildMemberRoleAdd(guildID, user, roleID); err != nil {
 		log.Printf("add linked role: %v", err)
-		return
+		return true
 	}
 	b.markLinked(key, true)
+	return true
 }
 
 func (b *Bot) markLinked(key string, ok bool) {
@@ -178,6 +193,10 @@ func (b *Bot) dropLinkedRole(ctx context.Context, user string) {
 	}
 }
 
+// linkedPace: the pause after each member lookup of a linked-role sync (batch 52, bot audit M11), so the sync
+// doesn't crowd the member endpoint that interaction-time lookups use.
+const linkedPace = 100 * time.Millisecond
+
 // syncLinkedRoles gives the linked role to every linked player who lacks it (full = also re-check members the last
 // sync already found with it: someone who left and rejoined). Paced like the level roles.
 func (b *Bot) syncLinkedRoles(full bool) {
@@ -199,6 +218,7 @@ func (b *Bot) syncLinkedRoles(full bool) {
 	if full {
 		b.ux.mu.Lock()
 		b.ux.linkedOK = map[string]bool{}
+		b.ux.linkedAbsent = map[string]bool{} // batch 52 (bot audit M11)
 		b.ux.mu.Unlock()
 	}
 	for _, g := range gs {
@@ -213,7 +233,9 @@ func (b *Bot) syncLinkedRoles(full bool) {
 			if ctx.Err() != nil {
 				return
 			}
-			b.addLinkedRole(g.GuildID, rid, id, true)
+			if b.addLinkedRole(g.GuildID, rid, id, true) && !b.noPace {
+				time.Sleep(linkedPace) // batch 52 (bot audit M11): the comment above said paced; nothing paced it
+			}
 		}
 	}
 }

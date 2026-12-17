@@ -302,16 +302,21 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 		b.mu.Unlock()
 		return "Couldn't read the matches. Try again."
 	}
-	var done []string
+	var done, skipped []string
 	var ids []int64
 	for _, m := range ms {
 		prev := m.Report.State
 		if !m.Report.Void(mod, b.now()) {
+			skipped = append(skipped, "`#"+strconv.FormatInt(m.ID, 10)+"`") // Batch 52 (bot audit M5 follow-up): named in the answer
 			continue
 		}
 		m.DecidedIn = guildID
 		won, err := b.store.SaveReportIf(ctx, m, prev)
 		if err != nil || !won {
+			if err != nil {
+				log.Printf("void-pair %d: %v", m.ID, err)
+			}
+			skipped = append(skipped, "`#"+strconv.FormatInt(m.ID, 10)+"`")
 			continue
 		}
 		log.Printf("mod %s voided match %d in %s (void-pair)", mod, m.ID, guildID)
@@ -332,7 +337,16 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	b.rerenderLater("void-pair", ids)
 	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s voided %d match(es) of %s and %s in %s: %s.", mention(mod), len(done),
 		mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
-	return fmt.Sprintf("Voided %d match(es); ratings recalculated.", len(done))
+	return fmt.Sprintf("Voided %d match(es); ratings recalculated.", len(done)) + skippedLine(skipped)
+}
+
+// skippedLine (batch 52, batch 51's open item): the matches void-pair left alone (changed meanwhile, or the save
+// failed), so the mod knows which to check; "" when none.
+func skippedLine(skipped []string) string {
+	if len(skipped) == 0 {
+		return ""
+	}
+	return "\nNot voided (changed meanwhile or couldn't be saved): " + strings.Join(skipped, " ") + "."
 }
 
 // parseVoidPairClaim: "a-b" from the Confirm button.

@@ -243,7 +243,11 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 		return ""
 	}
 	key := "tournament_role:" + t.GuildID
-	id, _ := b.store.Meta(ctx, key)
+	id, err := b.store.Meta(ctx, key)
+	if err != nil { // Batch 52 (bot audit T9): a failed read isn't "no role yet" (it made another role)
+		log.Printf("tournament role in %s: %v", t.GuildID, err)
+		return ""
+	}
 	if id != "" {
 		roles, err := b.s.GuildRoles(t.GuildID)
 		if err != nil {

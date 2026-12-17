@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Daily-limit warnings before a match counts (batch 17a, owner). /profile (your own) shows how many rated matches
@@ -106,12 +107,21 @@ func (c DayCount) pairFull(opp string) bool {
 
 // CapsLeftText: "Rated matches left today: 17 (none left vs Tyra, Max)". names = display names of opponents.
 func CapsLeftText(c DayCount, names func(id string) string) string {
+	return CapsLeftTextReset(c, names, time.Time{})
+}
+
+// CapsLeftTextReset is CapsLeftText with the time of the next server-day reset (batch 52, bot audit R9: the text
+// said "6 AM Eastern" whatever rating_day was set to); zero = the default wording.
+func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time) string {
 	left := PlayerDailyRated - c.Total
 	if left < 0 {
 		left = 0
 	}
 	t := fmt.Sprintf("Rated matches left today: %d", left)
 	if left == 0 {
+		if !reset.IsZero() {
+			return t + " (new day at " + ts(reset, "t") + ")"
+		}
 		return t + " (new day at 6 AM Eastern)"
 	}
 	var full []string
@@ -212,7 +222,7 @@ func (b *Bot) capsLine(ctx context.Context, guildID, id string) string {
 	dayOf := b.cfg().DayOf()
 	c := RatedOnDay(fin, id, dayOf(b.now()), dayOf, 0)
 	c.WeekCap = b.cfg().RatingRules().PairWeekly
-	return CapsLeftText(c, func(o string) string { return b.displayName(guildID, o) })
+	return CapsLeftTextReset(c, func(o string) string { return b.displayName(guildID, o) }, b.cfg().NextDayReset(b.now()))
 }
 
 // Batch 47: the cap note is made once per match and shown in every server's post, so it names the players with

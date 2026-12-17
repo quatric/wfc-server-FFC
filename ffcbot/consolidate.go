@@ -87,12 +87,13 @@ func (b *Bot) consolidateState(ctx context.Context, g *GuildConfig) map[string]s
 
 // cmdConsolidate: /admin setup consolidate (Manage Server already checked): the preview.
 func (b *Bot) cmdConsolidate(i *discordgo.InteractionCreate, g *GuildConfig) {
+	b.defer_(i, true) // Batch 52 (bot audit UX-5): about 8 meta reads come before the preview
 	ctx, cancel := b.ctx()
 	defer cancel()
 	text := ConsolidatePreviewText(b.consolidateState(ctx, g))
 	stamp := strconv.FormatInt(b.now().Unix(), 10)
 	id := func(what string) string { return consolidatePrefix + what + ":" + i.Member.User.ID + ":" + stamp }
-	b.replyEphemeralComps(i, truncRunes(text, 1990), []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+	b.editReplyComps(i, truncRunes(text, 1990), []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: "Move", Style: discordgo.SuccessButton, CustomID: id("go")},
 		discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: id("no")},
 	}}})
@@ -102,6 +103,7 @@ func (b *Bot) cmdConsolidate(i *discordgo.InteractionCreate, g *GuildConfig) {
 func (b *Bot) onConsolidateButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	parts := strings.Split(strings.TrimPrefix(customID, consolidatePrefix), ":")
 	if len(parts) != 3 || (parts[0] != "go" && parts[0] != "no") {
+		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
 	at, err := strconv.ParseInt(parts[2], 10, 64)
@@ -157,6 +159,12 @@ func (b *Bot) layoutChannels(i *discordgo.InteractionCreate, g *GuildConfig) (ma
 		for _, c := range chs {
 			if c.Type == discordgo.ChannelTypeGuildText && c.ParentID == category {
 				have[strings.ToLower(c.Name)] = c.ID
+				// Batch 52 (bot audit UX-11): a #mod that is reused must be private (disputes and restore
+				// requests go there).
+				if strings.EqualFold(c.Name, "mod") && !hiddenFromEveryone(c, g.GuildID) {
+					return nil, "#mod in the **" + CreateCategoryName + "** category can be seen by everyone. Make it private " +
+						"(or rename it) and run this again. Nothing was changed."
+				}
 			}
 		}
 	}
@@ -207,7 +215,11 @@ func (b *Bot) consolidate(i *discordgo.InteractionCreate, g *GuildConfig) string
 	b.turnOffStatusAndLive(ctx, g)
 	keep := map[string]bool{ids["start-here"]: true, ids["battles"]: true, ids["mod"]: true}
 	old := oldChannels(before, keep)
-	cur := *b.guild(g.GuildID)
+	cg := b.guild(g.GuildID) // Batch 52 (bot audit UX-16): nil when a config reload dropped the server
+	if cg == nil {
+		return notApprovedText
+	}
+	cur := *cg
 	out := []string{fmt.Sprintf("Moved. #start-here <#%s>, #battles <#%s>, #mod <#%s>.", ids["start-here"], ids["battles"], ids["mod"])}
 	var bad []string
 	for _, s := range createSlots {
@@ -241,7 +253,10 @@ func (b *Bot) repointAll(ctx context.Context, i *discordgo.InteractionCreate, g 
 		}
 	}
 	b.reloadGuilds(ctx)
-	cur := *b.guild(g.GuildID)
+	cur := *g
+	if cg := b.guild(g.GuildID); cg != nil { // Batch 52 (bot audit UX-16): nil when a config reload dropped the server
+		cur = *cg
+	}
 	try := func(key string, f func(ch string) string) {
 		if msg := f(assign[key]); msg != "" {
 			bad[key] = strings.TrimSuffix(msg, ".")
@@ -289,4 +304,15 @@ func (b *Bot) turnOffStatusAndLive(ctx context.Context, g *GuildConfig) {
 			_ = kv.SetMeta(ctx, metaLiveMsg+g.GuildID, "")
 		}
 	}
+}
+
+// hiddenFromEveryone: channel c denies View Channel to @everyone (the role with the server's id). Batch 52 (bot
+// audit UX-11).
+func hiddenFromEveryone(c *discordgo.Channel, guildID string) bool {
+	for _, o := range c.PermissionOverwrites {
+		if o.Type == discordgo.PermissionOverwriteTypeRole && o.ID == guildID && o.Deny&discordgo.PermissionViewChannel != 0 {
+			return true
+		}
+	}
+	return false
 }
