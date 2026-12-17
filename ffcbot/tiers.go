@@ -37,33 +37,19 @@ var tierSettingOption = &discordgo.ApplicationCommandOption{Type: discordgo.Appl
 	Description: "A rank role for your rating (Bronze, Silver, Gold…) in servers that use them",
 	Choices:     []*discordgo.ApplicationCommandOptionChoice{{Name: "on", Value: "on"}, {Name: "off", Value: "off"}}}
 
-// settingsTier17b: the /settings hook. Saves rating_tier when given and returns the reply line for it.
-func (b *Bot) settingsTier17b(ctx context.Context, user string, opts []*discordgo.ApplicationCommandInteractionDataOption) string {
-	if b.store == nil {
-		return ""
+// saveRankRole: the /settings rank_role option, saved when given (batch 56: the answer is the settings card).
+// saved = it was given and saved; refused = why it couldn't be saved ("" = fine).
+func (b *Bot) saveRankRole(ctx context.Context, user string, opts []*discordgo.ApplicationCommandInteractionDataOption) (saved bool, refused string) {
+	v := optString(opts, "rank_role")
+	if b.store == nil || (v != "on" && v != "off") {
+		return false, ""
 	}
-	if v := optString(opts, "rank_role"); v == "on" || v == "off" {
-		if err := b.store.SetTierOptIn(ctx, user, v == "on"); err != nil {
-			log.Printf("tier opt-in: %v", err)
-			return "\n· rank role: couldn't save that. Try again."
-		}
-		b.goTiers() // the role follows within seconds (and at every check)
+	if err := b.store.SetTierOptIn(ctx, user, v == "on"); err != nil {
+		log.Printf("tier opt-in: %v", err)
+		return false, "Couldn't save your rank role. Try again."
 	}
-	on, err := b.store.TierOptIn(ctx, user)
-	if err != nil {
-		return ""
-	}
-	anyServer := false
-	for _, g := range b.guildList() {
-		anyServer = anyServer || b.cfg().TiersIn(g.GuildID)
-	}
-	switch {
-	case !on:
-		return "\n· rank role: off (`/settings rank_role:on` for a Bronze/Silver/Gold… role)"
-	case !anyServer:
-		return "\n· rank role: on (no server uses rank roles yet)"
-	}
-	return "\n· rank role: on (where a server uses them, after 5 rated matches)"
+	b.goTiers() // the role follows within seconds (and at every check)
+	return true, ""
 }
 
 // tierTick: start a tier check every tierSyncEvery (in the background: role changes are paced).

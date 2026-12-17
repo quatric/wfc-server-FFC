@@ -295,20 +295,3 @@ func (b *Bot) setHomeServer(ctx context.Context, i *discordgo.InteractionCreate,
 	}
 	return "", true
 }
-
-// homeLine: the /settings line for the home server.
-func (b *Bot) homeLine(ctx context.Context, user string) string {
-	gid := b.homeOf(ctx, user)
-	if gid == "" {
-		return "\n· home server: none (battle reports don't ping you)"
-	}
-	name := b.serverName(gid)
-	if name == "" {
-		name = "another FFC server" // batch 53 (wording audit W80): no raw Discord id
-	}
-	line := "\n· home server: " + escapeName(name) + " (battle reports ping you there)"
-	if !b.isMember(gid, user) {
-		line += "\n-# You aren't in that server, so nothing pings you. Change it with `/settings home_server`."
-	}
-	return line
-}

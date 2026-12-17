@@ -146,8 +146,8 @@ func TestBatch29Panel(t *testing.T) {
 			t.Fatalf("emoji %q in the panel", r)
 		}
 	}
-	row := m.Components[0].(discordgo.ActionsRow).Components
-	if len(row) != 5 || row[4].(discordgo.Button).CustomID != uxPrefix+"p:lb" || row[4].(discordgo.Button).Label != "Leaderboard" {
+	row := m.Components[1].(discordgo.ActionsRow).Components // batch 56 (U3): rows of three
+	if len(row) != 3 || row[1].(discordgo.Button).CustomID != uxPrefix+"p:lb" || row[1].(discordgo.Button).Label != "Leaderboard" {
 		t.Fatal(row)
 	}
 	if strings.Contains(PanelMessage("").Embeds[0].Description, "**") && !strings.HasPrefix(PanelMessage("").Embeds[0].Description, "1.") {

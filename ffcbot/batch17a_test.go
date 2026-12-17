@@ -70,14 +70,16 @@ func TestFriendCodeReadBack(t *testing.T) {
 	if out := sentText(fd.take()); !strings.Contains(out, `"type":7`) {
 		t.Fatal(out)
 	}
-	// Confirm: the server is asked for exactly that code; the steps replace the card (buttons gone).
+	// Confirm: the server is asked for exactly that code; the steps replace the card (its buttons gone; batch 56:
+	// Check again and New code instead).
 	fs.answers["/api/ffc/bot/link/start"] = answer(200, `{"request_id":9,"profile_id":5,"name":"Nate","challenge_code":"999100000123"}`)
 	b.onInteraction(b.s, button(testMain, member("1"), "ux:fc:ok:210987654321"))
 	calls := fd.take()
 	if reqs := strings.Join(fs.take(), "\n"); !strings.Contains(reqs, "210987654321") {
 		t.Fatal(reqs)
 	}
-	if out := sentText(calls); !strings.Contains(out, "999100 000123") || !strings.Contains(out, `"components":[]`) {
+	if out := sentText(calls); !strings.Contains(out, "999100 000123") || strings.Contains(out, "ux:fc:") ||
+		!strings.Contains(out, `"custom_id":"ux:lk:c:1:9:`) || !strings.Contains(out, `"custom_id":"ux:lk:n:1:210987654321"`) {
 		t.Fatal(out)
 	}
 }
@@ -258,7 +260,8 @@ func TestGetStartedPanel(t *testing.T) {
 	if strings.Contains(out, "/pins/") {
 		t.Fatal("batch 19: the panel isn't pinned", out)
 	}
-	for _, want := range []string{"POST /api/v9/channels/pc/messages", "ux:p:link", "ux:p:code", "ux:p:conn", "ux:p:how",
+	for _, want := range []string{"POST /api/v9/channels/pc/messages", "ux:p:link", "ux:p:code", "ux:p:mm", "ux:p:lfb", "ux:p:set", "ux:p:lb", // batch 56
+		`"custom_id":"ux:ph"`, `"value":"connection"`, `"value":"how"`, `"value":"else"`,
 		`"allowed_mentions":{"parse":[]`} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)
@@ -354,7 +357,7 @@ func TestReportButtons(t *testing.T) {
 		ms = append(ms, &Match{ID: k})
 	}
 	rows := ReportButtons(ms)
-	if len(rows) != 2 || len(rows[1].(discordgo.ActionsRow).Components) != 5 {
+	if len(rows) != 4 || len(rows[0].(discordgo.ActionsRow).Components) != 3 || len(rows[3].(discordgo.ActionsRow).Components) != 1 { // batch 56: rows of 3
 		t.Fatal(rows)
 	}
 	if btn := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); btn.CustomID != "ux:q:1:card" || btn.Label != "Report #1" {

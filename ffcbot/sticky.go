@@ -293,7 +293,7 @@ func (b *Bot) movePanel(ctx context.Context, r stickyRef) {
 	if cur, _ := kv.Meta(ctx, metaPanelMsg+r.guildID); cur != r.msgID {
 		return // re-posted meanwhile (/setup or the deleted-panel check)
 	}
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(PanelMessage(b.panelStatusLine())))
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(b.panelMessage(b.panelStatusLine())))
 	if err != nil {
 		log.Printf("sticky: panel post in %s: %v", r.guildID, err)
 		return

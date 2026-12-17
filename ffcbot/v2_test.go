@@ -410,7 +410,7 @@ func TestHelpAndSettingsText(t *testing.T) {
 			t.Errorf("help lacks %s", w)
 		}
 	}
-	if s := SettingsText(MemberSettings{HideBoard: true, Reminders: true}, false); !strings.Contains(strings.ToLower(s), "hidden") {
+	if s, _ := SettingsCard(settingsView{User: "1", Hidden: true}); !strings.Contains(strings.ToLower(s), "hidden") { // batch 56: the card
 		t.Error(s)
 	}
 }

@@ -567,10 +567,10 @@ func TestBatch44TextAndExport(t *testing.T) {
 	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: keep the score and pick the right tier.") { // batch 50
 		t.Fatal(d)
 	}
-	if d := PlayerFeaturesEmbed().Description; !strings.Contains(d, "`/leaderboard tier:A`") {
+	if d := whatElseAll(); !strings.Contains(d, "`/leaderboard tier:A`") {
 		t.Fatal(d)
 	}
-	for _, s := range []string{HelpTopic(g, HelpRating), howToModAll(""), PlayerFeaturesEmbed().Description} {
+	for _, s := range []string{HelpTopic(g, HelpRating), howToModAll(""), whatElseAll()} {
 		if strings.Contains(s, "<@") {
 			t.Fatal("mention")
 		}

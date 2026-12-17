@@ -10,22 +10,8 @@ import (
 // page for mod features"; batch 40: "it should be a button like the other ones"): shown privately by the panel's
 // Features button (players) and the mod dashboard's How to mod button (mods only; batch 43). Plain text, no Unicode emoji (emoji_policy.go); each line names the command so it can be typed directly.
 
-// PlayerFeaturesEmbed: what players can do, shown under the Get-started panel.
-func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
-	return &discordgo.MessageEmbed{
-		Title: "What else FFC BOT does",
-		Description: "• **Battle reports:** battles between linked players post by themselves. Select ✓ **Agree** to confirm the score; then it changes your rating and level.\n" +
-			"• `/profile`: your rating, record, level and last matches. Add a player for head-to-head.\n" +
-			"• `/leaderboard`: the rating leaderboard (everyone or this server).\n" +
-			"• **Tiers:** pick the tier when you report. Each tier has its own leaderboard: `/leaderboard tier:A`.\n" +
-			"• **Looking for a battle:** the board where players share their friend codes. Get on it, or opt in to battle pings.\n" +
-			"• `/tournament`: join, leave, and see the bracket.\n" +
-			"• `/vivo`: stats, skills and tier of any vivosaur. `/tierlist`: the mods' tier list.\n" +
-			"• `/code`: your friend code. `/help`: how it works, connecting, and error codes (`/help error`).\n" +
-			"• `/settings`: hide from the leaderboard, unlink a game, or delete your data.\n" +
-			"• Hold (phone) or right-click a member: **Apps → " + ViewProfileMenu + "**. The same on a message with an error code: **Apps → " + ExplainErrorMenu + "**.",
-	}
-}
+// The players' guide is the "What else can I do?" menu since batch 56 (U4: the 10-bullet wall became a menu like
+// How to mod; players56.go WhatElsePage).
 
 // How to mod (batch 50, owner: "This is a giant wall of text and some stuff is worded poorly"; the rewrite and the
 // menu approved with "Yes"): a short guide with a "What happened?" menu. Picking a situation shows only its answer,

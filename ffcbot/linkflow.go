@@ -134,7 +134,7 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code str
 		if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
 			text += "\n" + w
 		}
-		b.editReplyComps(i, text, none)
+		b.editReplyComps(i, text, LinkedNextButtons()) // batch 56 (P46): what next
 		return
 	}
 	if b.store != nil { // nil in tests without a database
@@ -147,5 +147,10 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code str
 	if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
 		text += "\n" + w
 	}
-	b.editReplyComps(i, truncRunes(text, 1990), none)
+	// Batch 56 (P43, M14): Check again (how long is left, or linked) and New code (when it ran out or was mistyped).
+	exp := res.ExpiresAt
+	if exp.IsZero() {
+		exp = b.now().Add(linkCodeTTL)
+	}
+	b.editReplyComps(i, truncRunes(text, 1990), LinkStepsButtons(user, res.RequestID, exp, res.ChallengeCode, code))
 }

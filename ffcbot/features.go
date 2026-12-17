@@ -417,7 +417,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Then a post appears in " + battleCh + ". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
 			"1. Select **Report score** and pick who won.",
 			"2. The other player selects " + iconText("ui_check", "**Agree**") + ". Done!",
-			"• Your `/profile` lists matches waiting for your score.",
+			"• **My matches** (on the Get started panel or your `/profile`) lists matches waiting for your score.", // batch 56 (W105)
 			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
 	case HelpDeadlines:
 		return strings.Join([]string{"**Report deadlines**",
@@ -469,12 +469,11 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"• `/profile`: your card and the matches waiting for your score (select **Report #…**). `/leaderboard`.",
+			"• `/profile`: your card; **My matches** on it lists matches waiting for your score. `/leaderboard`.",
 			"• `/profile player:@x`: their card and your record vs them.",
 			"• `/profile player:@x versus:@y`: x vs y.",
-			"• `/settings hide_from_leaderboard:True`: off the leaderboards, your playtime hidden.",
-			"• `/settings rank_role:on`: a rank role (Bronze, Silver, Gold…) where a server uses them.",
-			"• `/settings forget_me:True`: unlinks your games and deletes your bot data.",
+			"• **My settings** on the panel (or `/settings`): hide from the leaderboards, home server, rank role (Bronze, Silver, Gold…), unlink a game.", // batch 56 (U1)
+			"• **Delete my data…** there unlinks your games and deletes your bot data.",
 			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
@@ -500,7 +499,8 @@ var rulesTopics = []string{HelpLinking, HelpBattles, HelpDeadlines, HelpRating, 
 // rulesMore: the rules post's last embed.
 func rulesMore() string {
 	return strings.Join([]string{"**More help**",
-		"• `/help` has the rest: levels, finding a battle, tiers, connecting, your data (`/settings`; `/settings forget_me` deletes it).",
+		"• Select **More help** below (or `/help`): levels, finding a battle, tiers, connecting.", // batch 56 (WR-W113)
+		"• Your settings and your data: `/settings` (`/settings forget_me` deletes it).",
 		"• The bot never DMs you. Stuck? Ask a mod."}, "\n")
 }
 
@@ -522,6 +522,15 @@ func RulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
 	return append(out, topicEmbed(rulesMore()))
 }
 
+// RulesButtons: the rules post's buttons (batch 56, WR-W113): More help (the /help card, privately) and What else
+// can I do? (the menu).
+func RulesButtons() []discordgo.MessageComponent {
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: "More help", Style: discordgo.PrimaryButton, CustomID: uxPrefix + helpBtnKind + ":"},
+		discordgo.Button{Label: "What else can I do?", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:feat"},
+	}}}
+}
+
 func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
 	if err := b.respondPrivate(i, b.helpCard(g, i.Member, topic)); err != nil { // batch 17a: help_card.go
 		log.Printf("help: %v", err)
@@ -539,7 +548,7 @@ func (b *Bot) postRules(g *GuildConfig) string {
 		}
 		seen[ch] = true
 		msg, err := b.postMessage(ch, &discordgo.MessageSend{
-			Embeds: RulesEmbeds(g), AllowedMentions: noMentions()}) // batch 20: one short embed per topic
+			Embeds: RulesEmbeds(g), Components: RulesButtons(), AllowedMentions: noMentions()}) // batch 20: one short embed per topic
 		if err != nil {
 			out = append(out, "couldn't post in <#"+ch+">")
 			continue
@@ -584,21 +593,17 @@ func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 		b.editReply(i, refused)
 		return
 	}
-	b.editReply(i, SettingsText(st, changed || saved)+b.homeLine(ctx, user)+b.settingsTier17b(ctx, user, opts)) // batch 17b: tiers.go
-}
-
-// SettingsText: a member's settings for the /settings reply. (Batch 16: the reminders setting was cut; reminder lines
-// never pinged, and the post names both players anyway.)
-func SettingsText(st MemberSettings, changed bool) string {
-	head := "**Your settings**"
-	if changed {
+	rank, refusedRank := b.saveRankRole(ctx, user, opts) // batch 17b: tiers.go
+	if refusedRank != "" {
+		b.editReply(i, refusedRank)
+		return
+	}
+	// Batch 56 (U1, P1): the answer is the settings card (buttons and menus); the typed options still work.
+	head := ""
+	if changed || saved || rank {
 		head = "**Saved.** Your settings"
 	}
-	board := "leaderboards: shown"
-	if st.HideBoard {
-		board = "leaderboards: hidden (your rating stays; others can't see your playtime)"
-	}
-	return head + "\n· " + board
+	b.fillSettingsCard(i, head)
 }
 
 // ---------------------------------------------------------------- /h2h
@@ -814,18 +819,8 @@ func NewTombstone() string {
 }
 
 func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
-	user := i.Member.User.ID
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
-			Content: "**Delete your FFC BOT data?** This can't be undone.\n" +
-				"• Unlinks every game; deletes your rating, levels, settings and season results.\n" +
-				"• Past matches show \"(deleted player)\"; your opponents keep their results.",
-			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-				discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
-				discordgo.Button{Label: "Keep my data", Style: discordgo.SecondaryButton, CustomID: "forget:" + user + ":no"}, // batch 55 (WR-W82)
-			}}}},
-	})
+		Type: discordgo.InteractionResponseChannelMessageWithSource, Data: ForgetPrompt(i.Member.User.ID)}) // batch 56: players56.go
 	if err != nil {
 		log.Printf("forget-me: %v", err)
 	}

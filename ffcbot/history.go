@@ -110,7 +110,7 @@ func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	}
 	target := rest[:k]
 	page, err := strconv.Atoi(rest[k+1:])
-	if err != nil || page < 1 {
+	if err != nil || page < 0 { // batch 56: page 0 = the newest (My matches' Last matches)
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
@@ -120,13 +120,19 @@ func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	off := historyFirst + (page-1)*historyPer
-	ms, total, err := b.store.HistoryPage(ctx, target, off, historyPer)
+	off, n := historyFirst+(page-1)*historyPer, historyPer
+	if page == 0 {
+		off, n = 0, historyFirst
+	}
+	ms, total, err := b.store.HistoryPage(ctx, target, off, n)
 	if err != nil {
 		b.replyEphemeral(i, "Couldn't read the matches. Try again.")
 		return
 	}
 	head := fmt.Sprintf("**Matches of %s** (%d–%d of %d, newest first)", escapeName(b.displayName(g.GuildID, target)), off+1, off+len(ms), total)
+	if len(ms) == 0 {
+		head = fmt.Sprintf("**Matches of %s**", escapeName(b.displayName(g.GuildID, target)))
+	}
 	text := HistoryText(head, ms, target)
 	comps := []discordgo.MessageComponent{}
 	if off+len(ms) < total {

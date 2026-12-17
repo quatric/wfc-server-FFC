@@ -165,7 +165,7 @@ func TestBatch21HomeNotMemberNoPingPostgres(t *testing.T) {
 	}
 	// /settings shows the problem privately.
 	b.onInteraction(b.s, slash(testMain, member("111"), "settings"))
-	if out := g.out21(); !strings.Contains(out, "home server: Offshoot") || !strings.Contains(out, "You aren't in that server") ||
+	if out := g.out21(); !strings.Contains(out, "Home server: Offshoot") || !strings.Contains(out, "You aren't in that server") ||
 		!strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
@@ -556,11 +556,11 @@ func TestBatch21SettingsHomeServerPostgres(t *testing.T) {
 	}
 	// Default: the legacy main server (no row yet).
 	b.onInteraction(b.s, slash(testOff, member("111"), "settings"))
-	if out := g.out21(); !strings.Contains(out, "home server: FFC Main") || !strings.Contains(out, `"flags":64`) {
+	if out := g.out21(); !strings.Contains(out, "Home server: FFC Main") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("home_server", testOff)))
-	if out := g.out21(); !strings.Contains(out, "**Saved.**") || !strings.Contains(out, "home server: Offshoot") {
+	if out := g.out21(); !strings.Contains(out, "**Saved.**") || !strings.Contains(out, "Home server: Offshoot") {
 		t.Fatal(out)
 	}
 	if gid, src, _ := s.Home(ctx, "111"); gid != testOff || src != HomeFromUser {

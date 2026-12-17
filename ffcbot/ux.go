@@ -35,6 +35,18 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onMoreStats(i, g, rest)
 	case "lb", "lbs", "lbt": // lbt: batch 46, the tier select
 		b.onBoardComponent(i, g, id)
+	case "ph": // batch 56: players56.go (the panel's Help menu)
+		b.onPanelHelp(i, g)
+	case "wf": // batch 56: What else can I do?
+		b.onWhatElse(i)
+	case "mm": // batch 56: My matches (the presser's own)
+		b.showMyMatches(i, g)
+	case "st": // batch 56: the settings card
+		b.onSettingsComponent(i, g, rest)
+	case "lk": // batch 56: link status (Check again, New code)
+		b.onLinkStatus(i, g, rest)
+	default:
+		b.replyEphemeral(i, StaleButtonText)
 	}
 }
 

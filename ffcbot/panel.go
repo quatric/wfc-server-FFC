@@ -27,8 +27,20 @@ var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.Applicatio
 
 // PanelMessage: the panel post (an embed, buttons, no pings). Batch 29 (owner: "I like all your suggestions"): the
 // panel lives in #start-here and carries the live status line ("N online · M battling", the separate status embed is
-// optional now) and a Leaderboard button; no emoji. statusLine "" = not known yet (left out).
+// optional now) and a Leaderboard button; no emoji. statusLine "" = not known yet (left out). No season line: see
+// PanelMessageSeason.
 func PanelMessage(statusLine string) *discordgo.MessageSend {
+	return PanelMessageSeason(statusLine, Season{})
+}
+
+// PanelMessageSeason is PanelMessage with the season countdown (batch 56, P29: "Season 1 ends <in 104 days>", a
+// Discord time, so it counts down by itself; a zero season = no line).
+//
+// Batch 56 (U3, WR-W3): phone-width rows of three: [Link my game] [My matches] [Find a battle], then [My friend
+// code] [Leaderboard] [My settings], then a "Help…" menu (How it works, Connection help, Levels and seasons,
+// Tournaments, Vivosaurs and tier list, What the bot keeps, What else can I do?). The old buttons' ids (conn, how,
+// feat) still answer, for panels not edited yet.
+func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 	// Batch 53 (wording audit W1): step 2 names the key step (adding the bot's code); "friend" suggested they must
 	// already be friends.
 	desc := "1. Select **Link my game**\n" +
@@ -37,24 +49,38 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 	if statusLine != "" {
 		desc = "**" + statusLine + "**\n" + desc
 	}
+	if l := SeasonEndsLine(s); l != "" {
+		desc += "\n-# " + l
+	}
+	btn := func(lbl, act string, style discordgo.ButtonStyle) discordgo.MessageComponent {
+		return discordgo.Button{Label: lbl, Style: style, CustomID: uxPrefix + "p:" + act}
+	}
 	return &discordgo.MessageSend{
 		Embeds: []*discordgo.MessageEmbed{{
 			Title:       "New here? Get started",
 			Description: desc,
 			Footer:      &discordgo.MessageEmbedFooter{Text: "Only you see the answers to these buttons."},
 		}},
-		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link"},
-			discordgo.Button{Label: "My friend code", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:code"},
-			discordgo.Button{Label: "Connection help", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:conn"},
-			discordgo.Button{Label: "How it works", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:how"},
-			discordgo.Button{Label: "Leaderboard", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:lb"},
-		}}, discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			// batch 40 (owner: "it should be a button like the other ones"): the feature list, privately
-			discordgo.Button{Label: "What else?", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:feat"},
-		}}},
+		Components: []discordgo.MessageComponent{
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				btn("Link my game", "link", discordgo.SuccessButton),
+				btn("My matches", "mm", discordgo.PrimaryButton),
+				btn("Find a battle", "lfb", discordgo.SecondaryButton),
+			}},
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				btn("My friend code", "code", discordgo.SecondaryButton),
+				btn("Leaderboard", "lb", discordgo.SecondaryButton),
+				btn("My settings", "set", discordgo.SecondaryButton),
+			}},
+			PanelHelpMenu(),
+		},
 		AllowedMentions: noMentions(),
 	}
+}
+
+// panelMessage: the panel as it is now (status line and season).
+func (b *Bot) panelMessage(statusLine string) *discordgo.MessageSend {
+	return PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
 }
 
 // panelStatusLine: the status line the panel shows now ("" before the first status round).
@@ -73,7 +99,7 @@ func (b *Bot) refreshPanels(ctx context.Context, line string) {
 	}
 	b.ux.postMu.Lock()
 	defer b.ux.postMu.Unlock()
-	m := PanelMessage(line)
+	m := b.panelMessage(line)
 	for _, g := range b.guildList() {
 		ch, _ := store.Meta(ctx, metaPanelChannel+g.GuildID)
 		id, _ := store.Meta(ctx, metaPanelMsg+g.GuildID)
@@ -114,10 +140,16 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 		if err := b.respondPrivate(i, b.helpCard(g, i.Member, "")); err != nil {
 			log.Printf("panel help: %v", err)
 		}
-	case "feat": // batch 40: what else the bot does, privately
-		if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{PlayerFeaturesEmbed()}}); err != nil {
+	case "feat": // batch 40; batch 56 (U4): the "What else can I do?" menu
+		if err := b.respondPrivate(i, WhatElsePage("")); err != nil {
 			log.Printf("panel features: %v", err)
 		}
+	case "mm": // batch 56 (U2): the matches waiting for your score
+		b.showMyMatches(i, g)
+	case "lfb": // batch 56 (U3): the board, privately, with its buttons
+		b.showBoardPrivately(i, g)
+	case "set": // batch 56 (U1): the settings card
+		b.showSettingsCard(i, g)
 	case "lb": // batch 29: the leaderboard, privately (the leaderboard channel is gone from the default layout)
 		b.deferPrivate(i)
 		ctx, cancel := b.ctx()
@@ -163,7 +195,7 @@ func (b *Bot) setupPanel(g *GuildConfig, ch string) string {
 
 // postPanel posts the panel in ch and stores its id. Returns a problem text, "" when it was posted.
 func (b *Bot) postPanel(ctx context.Context, guildID, ch string) string {
-	msg, err := b.s.ChannelMessageSendComplex(ch, silent(PanelMessage(b.panelStatusLine())))
+	msg, err := b.s.ChannelMessageSendComplex(ch, silent(b.panelMessage(b.panelStatusLine())))
 	if err != nil {
 		log.Printf("panel post in %s: %v", guildID, err)
 		b.forgetChannelIfGone(ctx, b.uxKV(), metaPanelChannel+guildID, err) // batch 52 (bot audit UX-10)

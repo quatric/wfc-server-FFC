@@ -583,16 +583,7 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 		b.editReply(i, msg)
 		return
 	}
-	if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
-		log.Printf("unlink %s: profile %d: ok=%v err=%v", user, p.ProfileID, ok, err)
-		b.editReply(i, "Couldn't unlink that game. Try again in a minute.")
-		return
-	}
-	if len(ps) == 1 {
-		b.dropLinkedRole(ctx, user) // batch 17a: the last profile went
-	}
-	b.lfbUnlinked(ctx, user, []uint32{p.ProfileID}, len(ps) == 1) // batch 17: integration17.go
-	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and matches stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
+	b.editReply(i, b.unlinkProfile(ctx, user, p, len(ps))) // batch 56: shared with the settings card (players56.go)
 }
 
 // unlinkAll: the friend_code value of "All their games" in the /mod unlink-player list (batch 55, U26).
@@ -2049,6 +2040,7 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 		}
 		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
+			Components: LinkedNextButtons(), // batch 56 (P46): what next, for the new player (anyone's press is private)
 		}); err != nil {
 			log.Printf("link announce: %v", err)
 		}

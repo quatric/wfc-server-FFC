@@ -133,7 +133,7 @@ func ReportButtonsVs(ms []*Match, viewer string, name func(id string) string) []
 		}
 		row = append(row, discordgo.Button{Label: lbl, Style: discordgo.PrimaryButton,
 			CustomID: fmt.Sprintf("%sq:%d:%s", uxPrefix, m.ID, pickCard)})
-		if len(row) == 5 {
+		if len(row) == 3 { // batch 56: phone-width rows of three
 			rows = append(rows, discordgo.ActionsRow{Components: row})
 			row = nil
 		}

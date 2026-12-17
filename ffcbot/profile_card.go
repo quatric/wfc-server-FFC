@@ -58,6 +58,7 @@ type ProfileCard struct {
 	BattlesWon int // battles won in every final match
 	Inactive   bool
 	TiersLine  string   // batch 44: "Tiers: A 1032 · B 1010 (new 2/5)" ("" = no tier match yet)
+	Season     Season   // batch 56 (P29): "Season 1 ends <in 104 days>" under the level (zero = no line)
 	Lines      []string // extra lines under the headline
 	AvatarURL  string   // the thumbnail ("" = none)
 }
@@ -74,6 +75,9 @@ func (c ProfileCard) Headline() string {
 		fmt.Fprintf(&level, "%s · top level", bar)
 	} else {
 		fmt.Fprintf(&level, "%s · %d XP to Level %d", bar, toNext, c.Level+1)
+	}
+	if l := SeasonEndsLine(c.Season); l != "" {
+		level.WriteString("\n-# " + l)
 	}
 	if !c.PlaytimeOK {
 		level.WriteString("\n-# Playtime unavailable right now: XP counts matches only.")
@@ -182,7 +186,7 @@ func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileD
 // card: the headline card of target from d.
 func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
 	cfg := b.cfg()
-	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, XP: d.xp, PlaytimeOK: d.ptOK,
+	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, XP: d.xp, PlaytimeOK: d.ptOK, Season: d.season,
 		Rating: Shown(StartRating), MinN: cfg.RatingRules().EstOpponents, Days: cfg.InactiveDays()}
 	if p := d.p; p != nil {
 		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon, c.Opponents = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins, p.Opponents
@@ -218,34 +222,54 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	row := []discordgo.MessageComponent{moreStatsButton(target)}
 	viewer := i.Member.User.ID
-	content := ""
-	if viewer == target {
-		if t := b.capsLine(ctx, g.GuildID, target); t != "" { // batch 17a: capnote.go
-			c.Lines = append([]string{t}, c.Lines...)
-		}
-		// Batch 16: /history folded in; your own /profile lists your last matches.
-		hist, more := b.historyBlock(ctx, target)
-		if more {
-			row = append(row, historyButton(target, 1)[0].(discordgo.ActionsRow).Components...)
-		}
-		content = truncRunes(hist, 1990)
-	}
-	b.editReplyCard(i, content, c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
-	if viewer == target { // batch 29 (was /reports): the matches waiting for your score, privately, with Report buttons
-		if mine, links := b.waitingMatches(ctx, g.GuildID, target); len(mine) > 0 {
-			// Batch 53 (wording audit W52): Discord already labels these "Only you can see this".
-			b.followupComps(i, WaitingText(mine, links), ReportButtonsVs(mine, target, func(id string) string { return b.displayName(g.GuildID, id) }))
-		}
-	} else if line := b.h2hLine(ctx, g, viewer, target); line != "" { // batch 29 (was /h2h): your record against them
-		b.followupComps(i, line, nil)
-	}
-	if viewer != target && CanModerate(g, i.Member) {
-		hist, more := b.historyBlock(ctx, target)
+	if viewer != target {
+		b.editReplyCard(i, "", c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
+		// Batch 56 (U19): the private parts in one reply: your record against them, and (mods) their matches.
+		var parts []string
 		comps := []discordgo.MessageComponent{}
-		if more {
-			comps = historyButton(target, 1)
+		if line := b.h2hLine(ctx, g, viewer, target); line != "" { // batch 29 (was /h2h): your record against them
+			parts = append(parts, line)
 		}
-		b.followupComps(i, hist, comps)
+		if CanModerate(g, i.Member) {
+			hist, more := b.historyBlock(ctx, target)
+			if hist != "" {
+				parts = append(parts, hist)
+			}
+			if more {
+				comps = historyButton(target, 1)
+			}
+		}
+		if len(parts) > 0 {
+			b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
+		}
+	} else {
+		// Batch 56 (U2, U19): the public card has My matches (N); the rated matches left today, the matches waiting
+		// for your score and your last matches are one private reply (they were public under the card).
+		mine, links := b.waitingMatches(ctx, g.GuildID, target)
+		row = append(row, myMatchesButton(len(mine)))
+		b.editReplyCard(i, "", c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
+		var parts []string
+		if t := WaitingText(mine, links); t != "" { // batch 29 (was /reports)
+			parts = append(parts, t)
+		}
+		if t := b.capsLine(ctx, g.GuildID, target); t != "" { // batch 17a: capnote.go
+			parts = append(parts, t)
+		}
+		hist, more := b.historyBlock(ctx, target) // batch 16: /history folded in
+		if hist != "" {
+			parts = append(parts, hist)
+		}
+		comps := ReportButtonsVs(mine, target, func(id string) string { return b.displayName(g.GuildID, id) })
+		if more {
+			comps = append(comps, historyButton(target, 1)...)
+		}
+		if comps == nil {
+			comps = []discordgo.MessageComponent{}
+		}
+		if len(parts) > 0 {
+			// Batch 53 (wording audit W52): Discord already labels these "Only you can see this".
+			b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
+		}
 	}
 }
 

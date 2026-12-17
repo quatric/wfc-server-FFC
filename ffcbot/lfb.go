@@ -469,6 +469,10 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		b.onLFBTier(i, user, pid)
 		return
 	}
+	if rest, ok := strings.CutPrefix(id, lfbPrefix+"ps:"); ok { // batch 56 (U28): Turn on / Turn off
+		b.onPingSet(i, g, rest)
+		return
+	}
 	switch strings.TrimPrefix(id, lfbPrefix) {
 	case "on":
 		b.defer_(i, true)
@@ -534,40 +538,9 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 			b.lfbDirty()
 			b.replyEphemeral(i, "You're off the board. Thanks!")
 		}
-	case "ping":
+	case "ping": // batch 56 (U28): the answer says on or off, with the way back (players56.go)
 		b.defer_(i, true)
-		ctx, cancel := b.ctx()
-		defer cancel()
-		if !b.cfg().LFBPings(g) {
-			b.editReply(i, "This server doesn't use battle pings.")
-			return
-		}
-		role := b.lfbRole(ctx, g.GuildID, true)
-		if role == "" {
-			b.editReply(i, "Battle pings aren't working right now. The mods have been told.") // batch 53 (wording audit W76)
-			b.modLog(ctx, g.GuildID, iconPrefix("ui_warn")+"Battle pings: the bot couldn't set up the battle-ping role here (it needs **Manage Roles**).")
-			return
-		}
-		has := false
-		for _, r := range i.Member.Roles {
-			if r == role {
-				has = true
-			}
-		}
-		var err error
-		text := "Battle pings **on**: you get pinged here when someone starts looking. Select it again to turn them off."
-		if has {
-			err = b.s.GuildMemberRoleRemove(g.GuildID, user, role)
-			text = "Battle pings **off**."
-		} else {
-			err = b.s.GuildMemberRoleAdd(g.GuildID, user, role)
-		}
-		if err != nil {
-			log.Printf("lfb ping role toggle in %s: %v", g.GuildID, err)
-			text = "Battle pings aren't working right now. The mods have been told."
-			b.modLog(ctx, g.GuildID, iconPrefix("ui_warn")+"Battle pings: the bot couldn't give or take the battle-ping role (its own role must be above it).")
-		}
-		b.editReply(i, text)
+		b.setBattlePings(i, g, nil)
 	}
 }
 

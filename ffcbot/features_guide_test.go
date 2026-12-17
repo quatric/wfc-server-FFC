@@ -31,7 +31,7 @@ func TestFeatureGuides(t *testing.T) {
 	walk("", modCommand.Options) // batch 43: the guide names /mod only (never /admin)
 	cmd := regexp.MustCompile("`/([a-z]+)((?: [a-z_-]+)*)`")
 	sub := regexp.MustCompile("`([a-z_-]+)`")
-	for _, e := range []*discordgo.MessageEmbed{PlayerFeaturesEmbed(), {Title: "How to mod", Description: howToModAll("")}} {
+	for _, e := range []*discordgo.MessageEmbed{{Title: "What else", Description: whatElseAll()}, {Title: "How to mod", Description: howToModAll("")}} {
 		if n := len(e.Title) + len(e.Description); n > 3500 {
 			t.Fatalf("%s: %d chars", e.Title, n)
 		}
@@ -55,11 +55,12 @@ func TestFeatureGuides(t *testing.T) {
 		}
 	}
 	p := PanelMessage("x")
-	if len(p.Embeds) != 1 || len(p.Components) != 2 {
-		t.Fatal("panel: one embed, two button rows")
+	if len(p.Embeds) != 1 || len(p.Components) != 3 {
+		t.Fatal("panel: one embed, two button rows and the Help menu (batch 56)")
 	}
-	if bt := p.Components[1].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "What else?" || bt.CustomID != uxPrefix+"p:feat" {
-		t.Fatal("panel Features button:", bt)
+	menu := p.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	if last := menu.Options[len(menu.Options)-1]; last.Label != "What else can I do?" || last.Value != panelHelpElse || menu.CustomID != panelHelpID {
+		t.Fatal("panel What else entry:", last)
 	}
 	rows := DashboardButtons(DashData{})
 	last := rows[len(rows)-1].(discordgo.ActionsRow).Components
