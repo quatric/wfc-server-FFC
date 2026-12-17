@@ -6,9 +6,16 @@ import (
 	"strings"
 )
 
-// ffcPatchJPPageHTML is the /ffc/patch/jp page (ffc_patch.go, slot ffcPatchJP): the cross-play patch for the Japanese
-// game, in Japanese with one English line. The base ROM checksum is not written here: it comes from the slot's
-// notes.txt (shown escaped, like the US page), so a new release only changes the data folder.
+// Texts of the Japanese slot's error answers (plain text; the US slot keeps net/http's English ones).
+const (
+	ffcPatchJP404 = "ページが見つかりません。"
+	ffcPatchJP429 = "アクセスが集中しています。しばらくしてから、もう一度お試しください。"
+)
+
+// ffcPatchJPPageHTML is the separate Japanese page /ffc/jp (ffc_patch.go, slot ffcPatchJP): the cross-play patch for the
+// Japanese game. Every visible text is Japanese (the footer too: sourceFooterHTMLJa); tool names stay as they are. It
+// does not link the US page. The base ROM checksum and the server's DNS are not written here: they come from the
+// slot's notes.txt (shown escaped under 「リリース情報」), so a new release only changes the data folder.
 func ffcPatchJPPageHTML(p ffcPatchFile, fileURL string) string {
 	hasNotes := strings.TrimSpace(p.notes) != ""
 	var b strings.Builder
@@ -27,7 +34,7 @@ code,pre{font:12px/1.4 ui-monospace,monospace;word-break:break-all;white-space:p
 a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;background:var(--acc);color:#fff;text-decoration:none}
 </style></head><body>
 <h1>スーパーカセキホリダー 日米クロスプレイパッチ</h1>
-<p>このパッチを当てると、Wi-Fi たいせんの「ともだちと」と「だれとでも」で、海外版（Fossil Fighters: Champions）の
+<p>このパッチを当てると、「ともだちと Wi-Fi たいせん」と「だれとでも Wi-Fi たいせん」で、海外版（Fossil Fighters: Champions）の
 プレイヤーとも対戦できるようになります。日本のプレイヤーとは、これまでどおり対戦できます。</p>
 <div class="box">
 <div>ファイル: <code>`)
@@ -64,11 +71,9 @@ a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;bac
 <ul><li>必ず DS モードで起動してください。エミュレーターでは DSi モードにしないでください。</li>
 <li>DSi・3DS 本体では、パッチを当てたファイルをフラッシュカートに入れて、DS モードで起動してください。
 ゲームカードにはパッチを当てられません。</li>
-<li>Wi-Fi 設定の DNS をこのサーバーのアドレスに変えてから接続してください（アドレスはサーバーの案内をご覧ください）。</li>
+<li>Wi-Fi 接続設定で DNS を変更してから接続してください。接続先（DNS）はこのページの「リリース情報」またはサーバーの案内をご覧ください。</li>
 <li>海外のプレイヤーの名前は、短く省略されて表示されます。</li>
 <li>エラーが出たときは <a href="/ffc/errors">エラーコード一覧</a>（英語）をご覧ください。</li></ul>
-<p class="mut" lang="en">English: cross-play patch for the Japanese game (Super Kaseki Horider, VDEJ Rev 1) so it can
-battle the US game. US players: see the <a href="/ffc/patch">US patch page</a>.</p>
 </body></html>
 `)
 	return b.String()

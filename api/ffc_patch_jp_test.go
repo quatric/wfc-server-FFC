@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// The US slot (/ffc/patch) and the JP slot (/ffc/patch/jp) follow the same rules, each from its own folder.
+// The US slot (/ffc/patch) and the separate JP slot (/ffc/jp) follow the same rules, each from its own folder.
 var ffcPatchSlotsUnderTest = []struct {
 	name string
 	slot *ffcPatchSlot
@@ -114,7 +114,14 @@ func TestFFCPatchSlotsServe(t *testing.T) {
 					t.Fatal("missing", want)
 				}
 			}
-			noFooter := strings.Replace(body, sourceFooterHTML(), "", 1)
+			footer := sourceFooterHTML()
+			if s.footer != nil {
+				footer = s.footer()
+			}
+			if !strings.Contains(body, footer) {
+				t.Fatal("footer missing")
+			}
+			noFooter := strings.Replace(body, footer, "", 1)
 			for _, bad := range []string{"<script", "http://", "https://", "<img", "<link", "<iframe"} {
 				if strings.Contains(noFooter, bad) {
 					t.Fatal("has", bad)
@@ -146,17 +153,15 @@ func TestFFCPatchSlotsServe(t *testing.T) {
 	}
 }
 
-// The slots never see each other's file, and the mux sends /ffc/patch/jp[/...] to the JP slot only.
+// The slots never see each other's file; /ffc/jp[/...] goes to the JP slot only, the old /ffc/patch/jp is gone (404),
+// and neither page links the other.
 func TestFFCPatchSlotsRouting(t *testing.T) {
 	usDir := ffcPatchSlotTestDir(t, ffcPatchUS)
 	jpDir := ffcPatchSlotTestDir(t, ffcPatchJP)
 	os.WriteFile(filepath.Join(usDir, "us.xdelta"), []byte("US"), 0o644)
 	os.WriteFile(filepath.Join(jpDir, "jp.xdelta"), []byte("JP"), 0o644)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)
-	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile)
-	mux.HandleFunc("/ffc/patch/jp", HandleFFCPatchJPPage)
-	mux.HandleFunc("/ffc/patch/jp/", HandleFFCPatchJPFile)
+	RegisterHandlers(mux)
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", path, nil)
 		req.RemoteAddr = "10.1.0.2:1"
@@ -164,27 +169,44 @@ func TestFFCPatchSlotsRouting(t *testing.T) {
 		mux.ServeHTTP(rec, req)
 		return rec
 	}
-	if rec := get("/ffc/patch"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `href="/ffc/patch/us.xdelta"`) ||
-		!strings.Contains(rec.Body.String(), `<a href="/ffc/patch/jp" lang="ja">日本語版</a> / Japanese version`) {
-		t.Fatal("us page", rec.Code)
+	us := get("/ffc/patch")
+	if us.Code != 200 || !strings.Contains(us.Body.String(), `href="/ffc/patch/us.xdelta"`) {
+		t.Fatal("us page", us.Code)
 	}
-	if rec := get("/ffc/patch/jp"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `href="/ffc/patch/jp/jp.xdelta"`) ||
-		!strings.Contains(rec.Body.String(), `<html lang="ja">`) {
-		t.Fatal("jp page", rec.Code)
+	for _, bad := range []string{"/ffc/jp", "日本語", "/ffc/patch/jp"} {
+		if strings.Contains(us.Body.String(), bad) {
+			t.Fatal("us page has", bad)
+		}
 	}
-	for path, want := range map[string]string{"/ffc/patch/us.xdelta": "US", "/ffc/patch/jp/jp.xdelta": "JP"} {
+	jp := get("/ffc/jp")
+	if jp.Code != 200 || !strings.Contains(jp.Body.String(), `href="/ffc/jp/jp.xdelta"`) ||
+		!strings.Contains(jp.Body.String(), `<html lang="ja">`) {
+		t.Fatal("jp page", jp.Code)
+	}
+	if strings.Contains(jp.Body.String(), `href="/ffc/patch`) {
+		t.Fatal("jp page links the US page")
+	}
+	for path, want := range map[string]string{"/ffc/patch/us.xdelta": "US", "/ffc/jp/jp.xdelta": "JP"} {
 		if rec := get(path); rec.Code != 200 || rec.Body.String() != want {
 			t.Fatal(path, rec.Code, rec.Body.String())
 		}
 	}
-	for _, path := range []string{"/ffc/patch/jp.xdelta", "/ffc/patch/jp/us.xdelta", "/ffc/patch/jp/", "/ffc/patch/jp/jp/jp.xdelta"} {
+	for _, path := range []string{"/ffc/patch/jp", "/ffc/patch/jp/", "/ffc/patch/jp/jp.xdelta", "/ffc/patch/jp.xdelta",
+		"/ffc/jp/us.xdelta", "/ffc/jp/", "/ffc/jp/jp/jp.xdelta"} {
 		if rec := get(path); rec.Code != 404 {
 			t.Fatal(path, rec.Code)
 		}
 	}
+	// JP 404s are in Japanese; US ones keep net/http's text.
+	if rec := get("/ffc/jp/us.xdelta"); !strings.Contains(rec.Body.String(), ffcPatchJP404) {
+		t.Fatal("jp 404 text", rec.Body.String())
+	}
+	if rec := get("/ffc/patch/jp"); rec.Body.String() != "404 page not found\n" {
+		t.Fatalf("us 404 text %q", rec.Body.String())
+	}
 	// No JP file: the JP page is gone, the US page is not.
 	os.Remove(filepath.Join(jpDir, "jp.xdelta"))
-	if rec := get("/ffc/patch/jp"); rec.Code != 404 {
+	if rec := get("/ffc/jp"); rec.Code != 404 || !strings.Contains(rec.Body.String(), ffcPatchJP404) {
 		t.Fatal("jp page without file", rec.Code)
 	}
 	if rec := get("/ffc/patch"); rec.Code != 200 {
@@ -192,23 +214,56 @@ func TestFFCPatchSlotsRouting(t *testing.T) {
 	}
 }
 
+// The JP page's visible text is Japanese only: no English sentence or footer word left.
+func TestFFCPatchJPPageNoEnglish(t *testing.T) {
+	for _, onRequest := range []bool{false, true} {
+		old := sourceRepoURL
+		if onRequest {
+			sourceRepoURL = "request"
+		}
+		dir := ffcPatchSlotTestDir(t, ffcPatchJP)
+		os.WriteFile(filepath.Join(dir, "jp.xdelta"), []byte("JP"), 0o644)
+		body := slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
+		sourceRepoURL = old
+		for _, bad := range []string{"English", "Privacy", "Source code", "Download", "download the", "bytes", "version ",
+			"US patch", "lang=\"en\"", "on request", "ask in our"} {
+			if strings.Contains(body, bad) {
+				t.Fatalf("on request %v: has %q", onRequest, bad)
+			}
+		}
+		for _, want := range []string{"<title>スーパーカセキホリダー", "バイト）", "SHA-256:", "パッチをダウンロード",
+			`href="/ffc/privacy"`, ">プライバシー</a>（英語）", "ソースコード (AGPL-3.0)", "バージョン "} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("on request %v: missing %q", onRequest, want)
+			}
+		}
+	}
+	// Rate-limited answer in Japanese too.
+	rec := httptest.NewRecorder()
+	ffcPatchJP.limited(rec)
+	if rec.Code != 429 || !strings.Contains(rec.Body.String(), ffcPatchJP429) || rec.Header().Get("Retry-After") != "60" {
+		t.Fatal("jp 429", rec.Code, rec.Body.String())
+	}
+}
+
 func TestFFCPatchJPPageContent(t *testing.T) {
 	dir := ffcPatchSlotTestDir(t, ffcPatchJP)
 	os.WriteFile(filepath.Join(dir, "ffc_xplay_jp.xdelta"), []byte("VCD\xd6 jp"), 0o644)
-	body := slotPage(ffcPatchJP, "GET", "/ffc/patch/jp").Body.String()
-	for _, want := range []string{"スーパーカセキホリダー", "「ともだちと」と「だれとでも」", "海外版", "日本のプレイヤーとは、これまでどおり",
-		"Rev 1", "VDEJ", "Rom Patcher JS", "xdelta UI", "DS モード", "DSi モードにしないで", "フラッシュカート",
-		"短く省略", "DNS", `href="/ffc/errors"`, `lang="en">English:`, `href="/ffc/patch"`, "パッチをダウンロード"} {
+	body := slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
+	for _, want := range []string{"スーパーカセキホリダー", "「ともだちと Wi-Fi たいせん」と「だれとでも Wi-Fi たいせん」", "海外版",
+		"日本のプレイヤーとは、これまでどおり", "Rev 1", "VDEJ", "Rom Patcher JS", "xdelta UI", "Delta Patcher", "DS モード",
+		"DSi モードにしないで", "フラッシュカート", "短く省略", "接続先（DNS）はこのページの「リリース情報」またはサーバーの案内をご覧ください。",
+		`href="/ffc/errors"`, "パッチをダウンロード"} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
 	}
-	if strings.Contains(body, "リリース情報") || strings.Contains(body, "SHA-1") {
+	if strings.Contains(body, "<pre>") || strings.Contains(body, "SHA-1") {
 		t.Fatal("notes box / SHA-1 hint shown without notes.txt")
 	}
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("元ROM SHA-1: 0123abcd"), 0o644)
-	body = slotPage(ffcPatchJP, "GET", "/ffc/patch/jp").Body.String()
-	for _, want := range []string{"リリース情報", "元ROM SHA-1: 0123abcd", "SHA-1 は上のリリース情報"} {
+	body = slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
+	for _, want := range []string{`<div class="mut">リリース情報</div>`, "元ROM SHA-1: 0123abcd", "SHA-1 は上のリリース情報"} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
@@ -223,7 +278,7 @@ func TestFFCPatchJPFunnel(t *testing.T) {
 	old := ffcPatchCount
 	ffcPatchCount = func(kind, item string, player []byte) { got = append(got, kind+" "+item) }
 	defer func() { ffcPatchCount = old }()
-	slotPage(ffcPatchJP, "GET", "/ffc/patch/jp")
+	slotPage(ffcPatchJP, "GET", "/ffc/jp")
 	slotFile(ffcPatchJP, "GET", "jp.xdelta")
 	if strings.Join(got, "|") != "patch page_jp|patch jp.xdelta" {
 		t.Fatalf("counted %q", got)

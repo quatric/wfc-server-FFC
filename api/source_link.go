@@ -79,13 +79,33 @@ func sourceFooterHTML() string {
 `
 }
 
+// sourceFooterHTMLJa is sourceFooterHTML in Japanese (the separate Japanese patch page /ffc/jp): same links; the
+// privacy notice and the Discord are English only, so they are marked （英語）.
+func sourceFooterHTMLJa() string {
+	commit := buildRevision()
+	short := commit
+	if len(short) > 12 {
+		short = short[:12]
+	}
+	src := `<a href="` + html.EscapeString(sourceLinkURL(sourceRepoURL, commit)) + `" target="_blank" rel="noopener noreferrer">ソースコード (AGPL-3.0)</a>`
+	if sourceOnRequest() {
+		src = `ソースコード (AGPL-3.0) はご依頼に応じてお渡しします：<a href="` + sourceRequestURL + `" target="_blank" rel="noopener noreferrer">Discord でお問い合わせください</a>（英語）`
+	}
+	return `<p class="src" style="margin:2em 0 .5em;font-size:.8em;opacity:.7"><a href="/ffc/privacy" target="_blank" rel="noopener noreferrer">プライバシー</a>（英語） / ` +
+		src + ` / バージョン ` + html.EscapeString(short) + `</p>
+`
+}
+
 // withSourceFooter inserts the footer before the page's last </body>.
-func withSourceFooter(page string) string {
+func withSourceFooter(page string) string { return withFooter(page, sourceFooterHTML()) }
+
+// withFooter inserts footer before the page's last </body>.
+func withFooter(page, footer string) string {
 	i := strings.LastIndex(page, "</body>")
 	if i < 0 {
-		return page + sourceFooterHTML()
+		return page + footer
 	}
-	return page[:i] + sourceFooterHTML() + page[i:]
+	return page[:i] + footer + page[i:]
 }
 
 // sourceRequestURL is where players ask for the source when the repository is private (config.xml

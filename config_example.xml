@@ -97,7 +97,7 @@
           host unless the proxy itself blocks those paths: every request would look like loopback. -->
      <adminLoopbackOnly>false</adminLoopbackOnly>
 
-     <!-- Source code link (AGPL-3.0 section 13) shown in the footer of the HTML pages (/ffc/restore_fc, /ffc/patch, /ffc/patch/jp,
+     <!-- Source code link (AGPL-3.0 section 13) shown in the footer of the HTML pages (/ffc/restore_fc, /ffc/patch, /ffc/jp,
           /ffc/widget) together with the running commit. Point it at your fork's public repository. -->
      <sourceURL>https://github.com/totomam/wfc-server-FFC</sourceURL>
 
@@ -135,7 +135,8 @@
      <!-- Player patch pages (api/ffc_patch.go), unlisted, no login. Each folder (not in git, read-only for the server)
           holds exactly one *.xdelta/*.bps/*.ips file and an optional notes.txt shown on the page (e.g. the base ROM
           SHA-1); no file = that page and its download are 404. ffcPatchDir: US page /ffc/patch. ffcPatchDirJP:
-          Japanese page /ffc/patch/jp for the cross-play patch of the JP game (VDEJ Rev 1). Relative to the run dir. -->
+          separate Japanese page /ffc/jp for the cross-play patch of the JP game (VDEJ Rev 1); its notes.txt should also
+          give the server's DNS (the page sends players there for it). Relative to the run dir. -->
      <ffcPatchDir>ffc_patch</ffcPatchDir>
      <ffcPatchDirJP>ffc_patch_jp</ffcPatchDirJP>
 

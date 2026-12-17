@@ -22,13 +22,12 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-// Player patch pages (rollout 2026-11-30; Japanese slot 2026-12-17): unlisted, no login, like /ffc/restore_fc.
-//   GET /ffc/patch             US page: file name, size, SHA-256, download link, short how-to
-//   GET /ffc/patch/<name>      the US patch file itself (attachment)
-//   GET /ffc/patch/jp          Japanese page for the スーパーカセキホリダー cross-play patch (same layout, in Japanese)
-//   GET /ffc/patch/jp/<name>   the JP patch file itself
-// "jp" can never be a patch file name (a patch name must end in .xdelta/.bps/.ips), and the JP routes are registered
-// separately (longest mux pattern wins), so the two slots never shadow each other.
+// Player patch pages (rollout 2026-11-30; Japanese page 2026-12-17): unlisted, no login, like /ffc/restore_fc.
+//   GET /ffc/patch          US page: file name, size, SHA-256, download link, short how-to
+//   GET /ffc/patch/<name>   the US patch file itself (attachment)
+//   GET /ffc/jp             separate Japanese page for the スーパーカセキホリダー cross-play patch (all text in Japanese,
+//                           Japanese footer and error texts; ffc_patch_jp.go). The two pages do not link each other.
+//   GET /ffc/jp/<name>      the JP patch file itself
 // Each slot is an ffcPatchSlot with its own data folder outside git (config.xml <ffcPatchDir>, default "ffc_patch";
 // <ffcPatchDirJP>, default "ffc_patch_jp", both in the server working dir). A folder must hold exactly ONE regular file
 // named like a patch (*.xdelta, *.bps, *.ips, <= 64 chars) and at most ffcPatchMaxBytes; zero, several, a symlink or an
@@ -51,9 +50,9 @@ var (
 	// ffcPatchUS is the original /ffc/patch slot (US game); main.go sets dir from config.
 	ffcPatchUS = &ffcPatchSlot{name: "FFC patch page", route: "/ffc/patch", dir: "ffc_patch", pageItem: "page", page: ffcPatchPageHTML,
 		dlLog: "FFC patch downloaded:"}
-	// ffcPatchJP is the /ffc/patch/jp slot (Japanese game, cross-play patch); main.go sets dir from config.
-	ffcPatchJP = &ffcPatchSlot{name: "FFC JP patch page", route: "/ffc/patch/jp", dir: "ffc_patch_jp", pageItem: "page_jp", page: ffcPatchJPPageHTML,
-		dlLog: "FFC JP patch downloaded:"}
+	// ffcPatchJP is the separate Japanese /ffc/jp slot (JP game, cross-play patch); main.go sets dir from config.
+	ffcPatchJP = &ffcPatchSlot{name: "FFC JP patch page", route: "/ffc/jp", dir: "ffc_patch_jp", pageItem: "page_jp", page: ffcPatchJPPageHTML,
+		dlLog: "FFC JP patch downloaded:", footer: sourceFooterHTMLJa, msg404: ffcPatchJP404, msg429: ffcPatchJP429}
 )
 
 // ffcPatchSlot is one patch page + its file: a data folder, the page route (the file is served under route + "/"),
@@ -65,6 +64,9 @@ type ffcPatchSlot struct {
 	pageItem string // ffccollect item for a page view
 	dlLog    string // log text for a full download
 	page     func(p ffcPatchFile, fileURL string) string
+	footer   func() string // nil = sourceFooterHTML (English)
+	msg404   string        // plain-text 404 body; "" = net/http's default
+	msg429   string        // plain-text 429 body; "" = ffcPatchLimited's English text
 
 	mu    sync.Mutex
 	cache ffcPatchFile
@@ -237,7 +239,6 @@ flashcart or to the SD card used by TWiLight Menu++ (DSi or 3DS) and set the DNS
 <h2>Emulator</h2>
 <p>Load the patched .nds in melonDS (or another emulator with Wi-Fi) and set its DNS to the server.</p>
 <p class="mut">If the patcher reports a checksum error, your copy is a different version or already modified.</p>
-<p class="mut"><a href="/ffc/patch/jp" lang="ja">日本語版</a> / Japanese version (cross-play patch for スーパーカセキホリダー)</p>
 </body></html>
 `)
 	return b.String()
@@ -249,33 +250,60 @@ func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) { ffcPatchUS.han
 // HandleFFCPatchFile: GET /ffc/patch/<name> (the current file's name only).
 func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) { ffcPatchUS.handleFile(w, r) }
 
-// HandleFFCPatchJPPage: GET /ffc/patch/jp.
+// HandleFFCPatchJPPage: GET /ffc/jp (separate Japanese page).
 func HandleFFCPatchJPPage(w http.ResponseWriter, r *http.Request) { ffcPatchJP.handlePage(w, r) }
 
-// HandleFFCPatchJPFile: GET /ffc/patch/jp/<name> (the current JP file's name only).
+// HandleFFCPatchJPFile: GET /ffc/jp/<name> (the current JP file's name only).
 func HandleFFCPatchJPFile(w http.ResponseWriter, r *http.Request) { ffcPatchJP.handleFile(w, r) }
+
+// notFound answers 404 in the slot's language.
+func (s *ffcPatchSlot) notFound(w http.ResponseWriter, r *http.Request) {
+	if s.msg404 == "" {
+		http.NotFound(w, r)
+		return
+	}
+	http.Error(w, s.msg404, http.StatusNotFound)
+}
+
+// limited answers 429 in the slot's language.
+func (s *ffcPatchSlot) limited(w http.ResponseWriter) {
+	if s.msg429 == "" {
+		ffcPatchLimited(w)
+		return
+	}
+	w.Header().Set("Retry-After", "60")
+	http.Error(w, s.msg429, http.StatusTooManyRequests)
+}
+
+// html adds the slot's footer to a page.
+func (s *ffcPatchSlot) html(page string) string {
+	if s.footer == nil {
+		return withSourceFooter(page)
+	}
+	return withFooter(page, s.footer())
+}
 
 func (s *ffcPatchSlot) handlePage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != s.route {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	if !ffcPatchMethodOK(w, r) {
 		return
 	}
 	if !ffclimit.Allow(ffclimit.FFCPatchPage, ffclimit.IPv6KeyBy64(ffcClientIP(r))) {
-		ffcPatchLimited(w)
+		s.limited(w)
 		return
 	}
 	p, ok := s.current()
 	if !ok {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	if r.Method == http.MethodGet { // batch 37: patch funnel (page views per day; distinct visitors counted in memory)
 		ffcPatchCount(ffccollect.KindPatch, s.pageItem, []byte(ffclimit.IPv6KeyBy64(ffcClientIP(r))))
 	}
-	body := []byte(withSourceFooter(s.page(p, s.route+"/"+p.name)))
+	body := []byte(s.html(s.page(p, s.route+"/"+p.name)))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", ffcPatchCSP)
@@ -294,7 +322,7 @@ func (s *ffcPatchSlot) handlePage(w http.ResponseWriter, r *http.Request) {
 func (s *ffcPatchSlot) handleFile(w http.ResponseWriter, r *http.Request) {
 	name, ok := strings.CutPrefix(r.URL.Path, s.route+"/")
 	if !ok || !ffcPatchIsPatchName(name) {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	if !ffcPatchMethodOK(w, r) {
@@ -302,7 +330,7 @@ func (s *ffcPatchSlot) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	p, ok := s.current()
 	if !ok || p.name != name {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	h := w.Header()
@@ -311,7 +339,7 @@ func (s *ffcPatchSlot) handleFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", `"`+p.sum+`"`)
 	h.Set("Content-Type", "application/octet-stream")
-	cw := &ffcCountWriter{ResponseWriter: w}
+	cw := &ffcCountWriter{ResponseWriter: w, slot: s}
 	if r.Method != http.MethodHead {
 		// Ops re-review 2026-12-03: the token is taken on the status ServeContent actually sends (WriteHeader), so only
 		// a real 304 is free; guessing from the request headers missed cases ServeContent answers 200 (If-None-Match
@@ -345,6 +373,7 @@ const ffcPatchWriteTimeout = 5 * time.Minute
 // body is dropped (Write fails, so ServeContent stops copying).
 type ffcCountWriter struct {
 	http.ResponseWriter
+	slot    *ffcPatchSlot // for the 429 text (nil = English)
 	gate    func(code int) bool
 	status  int
 	err     error
@@ -363,7 +392,11 @@ func (c *ffcCountWriter) WriteHeader(code int) {
 		for _, k := range []string{"Content-Disposition", "Content-Range", "Content-Length", "Accept-Ranges", "Last-Modified", "ETag"} {
 			h.Del(k)
 		}
-		ffcPatchLimited(c.ResponseWriter)
+		if c.slot != nil {
+			c.slot.limited(c.ResponseWriter)
+		} else {
+			ffcPatchLimited(c.ResponseWriter)
+		}
 		return
 	}
 	c.status = code
