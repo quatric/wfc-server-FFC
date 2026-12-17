@@ -172,6 +172,11 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   is sent at once (stock); log `FFC hold: <pid> not held`.
   A backend reload/shutdown releases every hold (held answers and held friend RESERVATIONs) before the frontend
   waits for in-flight requests (package `ffchold`, RPC `RPCPacket.ReleaseHolds`), so a reload never waits for a cap.
+  `xplay_jp` (default false = stock): Battle with Anyone also pairs Japanese games with the cross-play patch (ffc-decomp
+  `work/xplay_jp` + `work/xplay_anyone`, QR2 `ConnectType = 'AnyXPJ'`) with stock US (`'Anybody_Noa'`) and stock JP
+  (`'Anybody'`) players: the query's ConnectType term is widened (US -> US or AnyXPJ, JP -> JP or AnyXPJ, AnyXPJ ->
+  all three; `ffcmatch/xplay.go`). Stock US and stock JP still never meet (their layouts differ; the battle crashes).
+  The region rule (`region_sec`) still applies, so a US/JP pair is listed only after `region_sec` of searching.
 - Friend match (dental2ds only; each key default 0 = off = stock, independent of `enabled`):
   `self_lookup_wait_ms` (suggested 150, max 1000): a `dwc_pid = X` lookup that finds nothing re-checks for up to this
   long instead of answering empty (an empty answer costs the DS 12 s).
@@ -205,7 +210,7 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   enabling local.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
-  `widen_hoststate`, `hold_empty_ms` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
+  `widen_hoststate`, `hold_empty_ms`, `xplay_jp` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
   (or no ffc_match.json at all) = off, so deploying a new build never turns them on by itself.
 
 ## Challenges (ffc-decomp ROADMAP #73, server part)

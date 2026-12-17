@@ -67,6 +67,11 @@ type Config struct {
 	// NatnegSameHomeLocal: send such a pair each other's local address in CONNECT, once per pair of profiles;
 	// every later attempt for that pair uses the public address.
 	NatnegSameHomeLocal bool `json:"natneg_same_home_local"`
+
+	// XplayJP: Battle with Anyone also pairs Japanese games carrying the cross-play patch (ConnectType 'AnyXPJ')
+	// with stock US and stock JP games; stock US and stock JP still never meet (xplay.go). Off unless set;
+	// independent of Enabled.
+	XplayJP bool `json:"xplay_jp"`
 }
 
 // Suggested on-values for the friend-match keys (FFC.md).
@@ -95,7 +100,7 @@ func (c Config) HoldLimit() int {
 var Default = Config{
 	Enabled: true, RankWindow: 2, RankWidenPerSec: 0.5, RegionSec: 20, RematchSec: 30, RematchMemory: 600,
 	OpenAfterSec: 60, DefaultRank: 10,
-	// WidenHostState, HoldEmptyMs and the friend-match keys stay off by default: a missing key (or a missing ffc_match.json) never turns
+	// WidenHostState, HoldEmptyMs, XplayJP and the friend-match keys stay off by default: a missing key (or a missing ffc_match.json) never turns
 	// them on, so a deploy keeps whatever the live file says (ops review S1).
 }
 
