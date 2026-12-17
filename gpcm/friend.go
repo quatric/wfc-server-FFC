@@ -244,6 +244,9 @@ func (g *GameSpySession) setStatus(command common.GameSpyCommand) {
 	}
 
 	// Fossil Fighters: Champions overflows small stack buffers on long status values (FFC NET-39)
+	if g.GameName == ffcGameName {
+		statstring, locstring = ffcWireBytes(statstring), ffcWireBytes(locstring) // the game's own bytes (UTF-8 names)
+	}
 	if g.GameName == ffcGameName && !ffcStatusValid(statstring, locstring) {
 		logging.Warn(g.ModuleName, "Rejected status with over-long statstring/locstring:", aurora.Cyan(statstring), aurora.Cyan(locstring))
 		return

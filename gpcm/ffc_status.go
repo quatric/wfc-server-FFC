@@ -2,6 +2,7 @@ package gpcm
 
 import (
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -80,7 +81,8 @@ func ffcLocStringValid(locstring string) bool {
 	if !ok || !utf8.ValidString(name) {
 		return false
 	}
-	return utf8.RuneCountInString(name) <= ffcMaxLocNameLen
+	// The game turns the UTF-8 name into UTF-16 halfwords: count those (a character outside the BMP takes two).
+	return len(utf16.Encode([]rune(name))) <= ffcMaxLocNameLen
 }
 
 // ffcStatusValid applies both checks.
@@ -95,4 +97,20 @@ func ffcRelayAllowed(receiver, sender *GameSpySession) bool {
 		return true
 	}
 	return ffcStatusValid(sender.StatString, sender.LocString)
+}
+
+// ffcWireBytes undoes the GPCM reader's one-rune-per-byte copy (gpcm/main.go), giving back the exact bytes the game
+// sent. A Japanese name such as "りゅうか" arrives as 12 UTF-8 bytes; read as 12 runes it failed the 8-character check
+// (every Japanese player's status was refused, so friends never saw them online), and relayed as runes each byte
+// above 0x7f went out as two bytes (a garbled name). The result is stored and relayed as is. Strings that already
+// hold a rune above 0xff (not from the reader) are returned unchanged.
+func ffcWireBytes(s string) string {
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		if r > 0xff {
+			return s
+		}
+		b = append(b, byte(r))
+	}
+	return string(b)
 }

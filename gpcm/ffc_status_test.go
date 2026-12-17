@@ -108,3 +108,43 @@ func TestFFCStatusRelayGuard(t *testing.T) {
 		t.Fatalf("over-long status relayed to dental2ds friend: %q", sent)
 	}
 }
+
+// asReceived: s as the GPCM reader stores it (one rune per received byte, gpcm/main.go).
+func asReceived(s string) string {
+	r := make([]rune, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		r = append(r, rune(s[i]))
+	}
+	return string(r)
+}
+
+// TestFFCStatusJapaneseName (batch 62): the Japanese release sends its name as UTF-8; a 4-character name is 12 bytes.
+// It used to count as 12 characters (refused: Japanese players never showed online to friends); now it is accepted
+// and relayed as the same bytes the game sent, while the 8-character (UTF-16) cap still holds.
+func TestFFCStatusJapaneseName(t *testing.T) {
+	cases := []struct {
+		name, loc string
+		relayed   bool
+	}{
+		{"jp-4", "MO=3:NAME=りゅうか", true},
+		{"jp-8", "MO=3:NAME=あいうえおかきく", true},
+		{"jp-9", "MO=3:NAME=あいうえおかきくけ", false},
+		{"non-bmp-5", "MO=3:NAME=😀😀😀😀😀", false}, // 10 UTF-16 halfwords
+		{"non-bmp-4", "MO=3:NAME=😀😀😀😀", true},
+		{"bad-utf8", "MO=3:NAME=\xff\xfe", false},
+		{"ascii", "MO=1:NAME=Dino", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g, _ := dentalPair(t)
+			g.setStatus(statusCmd("/SCM/1/SCN/0/VER/90/LCK/0", asReceived(c.loc)))
+			sent := takeSent(92)
+			if got := len(sent) > 0; got != c.relayed {
+				t.Fatalf("relayed=%v, want %v (sent %q)", got, c.relayed, sent)
+			}
+			if c.relayed && !strings.Contains(sent[0], "|ls|"+c.loc+"|") {
+				t.Fatalf("relayed status %q lacks the original bytes of %q", sent[0], c.loc)
+			}
+		})
+	}
+}
