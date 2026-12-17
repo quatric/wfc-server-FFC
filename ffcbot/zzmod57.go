@@ -56,6 +56,9 @@ func init() {
 		Type: discordgo.ApplicationCommandOptionSubCommandGroup, Name: playerGroup, Options: playerSubcommands})
 	commands = append(commands, &discordgo.ApplicationCommand{Type: discordgo.UserApplicationCommand, Name: LookupMenuName,
 		DefaultMemberPermissions: &permModOnly})
+	// Batch 58 (M20): the message Apps menu "Fix this match", hidden from non-mods like /mod (fix58.go).
+	commands = append(commands, &discordgo.ApplicationCommand{Type: discordgo.MessageApplicationCommand, Name: FixMatchMenu,
+		DefaultMemberPermissions: &permModOnly})
 	applyModDescriptions57()
 }
 

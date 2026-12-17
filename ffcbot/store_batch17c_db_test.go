@@ -648,7 +648,8 @@ func TestModDashboardPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, mod, "x17:dd:31"))
 	calls = rd.take()
 	ids = customIDs(calls)
-	if len(ids) != 3 || ids[0] != "x17:ds:31:a" || !strings.Contains(sent17(calls), `"flags":64`) {
+	// Batch 58 (U7, U12): + [Another score] (the mods' who-won card), for this mod only.
+	if len(ids) != 4 || ids[0] != "x17:ds:31:a" || ids[3] != "x58:o:31:"+testMod || !strings.Contains(sent17(calls), `"flags":64`) {
 		t.Fatal(sent17(calls))
 	}
 	// Batch 55 (U5): the choice first asks (in place of the private copy); nothing is decided before Yes.

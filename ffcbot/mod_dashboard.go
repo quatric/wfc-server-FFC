@@ -652,6 +652,7 @@ func (b *Bot) dashDispute(i *discordgo.InteractionCreate, g *GuildConfig, id int
 			}
 		}
 	}
+	comps = append(comps, AnotherScoreRow(m.ID, i.Member.User.ID)) // batch 58 (U7, U12): any other score, the who-won card (fix58.go)
 	b.replyEphemeralComps(i, ModQueueText(m), comps)
 }
 

@@ -487,7 +487,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**For mods**",
 			"• Everything that needs you is on the Mod dashboard post in #mod. Its **How to mod** button explains each case; **Mod tools** opens each tool.", // batch 57 (M0)
 			"• Score disagreements: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
-			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed.",
+			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed. On a battle post: **Apps → " + FixMatchMenu + "**.", // batch 58 (M20)
 			"• `/mod restore`: lost friend codes; `check` lets a player prove which save is theirs.",
 			"• `/mod tournament`: run this server's tournament. `/mod rating`: siblings on one console or Wi-Fi, one player with two accounts, cancel a pair's matches.",
 			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod player`: look up a player (also the member's Apps menu: **" +
@@ -1332,8 +1332,9 @@ var matchCommand = &discordgo.ApplicationCommand{
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "a", Description: "Player A", Required: true},
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "b", Description: "Player B", Required: true},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles A won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
+				// Batch 58 (U12): optional; left out, a who-won card with buttons asks (fix58.go).
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles A won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: pick from the list, or type e.g. 2026-12-08 21:30 (default: now)", Autocomplete: true}, // batch 55 (U26)
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: no tier)",
@@ -1342,8 +1343,9 @@ var matchCommand = &discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "fix-score", Description: "Fix a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
+				// Batch 58 (U12): optional; left out, the who-won card with the players' names asks (fix58.go).
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The match didn't finish (no result)"},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: keep the match's tier)",
@@ -1384,7 +1386,8 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		return
 	}
 	sc := Score{A: aw, B: bw, D: dr}
-	if sc.Total() == 0 {
+	typed := hasOpt(opts, "a_wins") || hasOpt(opts, "b_wins") || hasOpt(opts, "draws") // batch 58: else the card
+	if typed && sc.Total() == 0 {
 		b.replyEphemeral(i, "Enter at least one battle.")
 		return
 	}
@@ -1398,29 +1401,38 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		}
 		at = t
 	}
+	if !typed { // batch 58 (U12): who won with buttons, then "Add match: …?" (fix58.go)
+		b.startEnterCard(i, g, ua.ID, ub.ID, at, tier)
+		return
+	}
 	b.defer_(i, true)
 	// Batch 52 (bot audit M3/B17): after the defer (the check makes REST lookups in the other servers).
 	if !b.headModDeferred(i, g) { // batch 36 (red team): an invented match is rated at once and can decide a set
 		return
 	}
+	b.editReply(i, b.enterMatch(i.Member.User.ID, g, ua.ID, ub.ID, sc, tier, at))
+}
+
+// enterMatch adds a match of a and bID with score sc in tier, played at, for mod acting in g (the typed
+// `/mod match enter`, and Yes on the batch 58 add card), and returns the answer for the mod.
+func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, tier string, at time.Time) string {
+	aw, bw, dr := sc.A, sc.B, sc.D
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.mu.Lock()
 	id, err := b.store.NextManualID(ctx)
 	if err != nil {
 		b.mu.Unlock()
-		b.editReply(i, "Couldn't create it. Try again.")
-		return
+		return "Couldn't create it. Try again."
 	}
-	m := &Match{ID: id, A: ua.ID, B: ub.ID, StartedAt: at, EndedAt: at}
+	m := &Match{ID: id, A: a, B: bID, StartedAt: at, EndedAt: at}
 	m.Report = Report{EndedAt: at, State: StatePending}
 	if _, err := b.store.InsertMatch(ctx, m); err != nil {
 		b.mu.Unlock()
-		b.editReply(i, "Couldn't create it. Try again.")
-		return
+		return "Couldn't create it. Try again."
 	}
 	prev := m.Report.State
-	m.Report.SetScore(ClaimWithTier(sc.Claim(), tier), i.Member.User.ID, b.now())
+	m.Report.SetScore(ClaimWithTier(sc.Claim(), tier), mod, b.now())
 	m.DecidedIn = g.GuildID
 	if _, err := b.store.SaveReportIf(ctx, m, prev); err != nil {
 		// Batch 52 (bot audit UX-13): the half-made match is removed again (it stayed as a "no score yet" match),
@@ -1432,11 +1444,10 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		}
 		dcancel()
 		b.mu.Unlock()
-		b.editReply(i, "Couldn't save the score. Try again.")
-		return
+		return "Couldn't save the score. Try again."
 	}
 	b.tournamentForSession(ctx, m)
-	b.event(ctx, EventModCreated, m.ID, i.GuildID)
+	b.event(ctx, EventModCreated, m.ID, g.GuildID)
 	b.afterChange(ctx, m, prev)
 	b.mu.Unlock()
 	b.postMatch(ctx, m)
@@ -1444,16 +1455,26 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	if tier != "" {
 		tierText = ", " + TierName(tier)
 	}
-	b.modAct(ctx, true, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActEnter, Target: strconv.FormatInt(m.ID, 10), A: ua.ID, B: ub.ID}, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s%s) in %s.", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActEnter, Target: strconv.FormatInt(m.ID, 10), A: a, B: bID}, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s%s) in %s.", mention(mod), m.ID, mention(a), aw, bw, mention(bID),
 		plural(dr, "draw", "draws"), tierText, b.serverLabel(g.GuildID)))
-	b.editReply(i, fmt.Sprintf("Entered match `#%d`: %s %d–%d %s%s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID), tierText))
+	return fmt.Sprintf("Entered match `#%d`: %s %d–%d %s%s. Ratings recalculated.", m.ID, mention(a), aw, bw, mention(bID), tierText)
 }
 
 func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	id := optInt(opts, "match")
 	aw, bw, dr := int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins")), int(optInt(opts, "draws"))
 	claim := Score{A: aw, B: bw, D: dr}.Claim()
-	if dnf, _ := optBool(opts, "didnt_finish"); dnf {
+	dnf, _ := optBool(opts, "didnt_finish")
+	if !dnf && !hasOpt(opts, "a_wins") && !hasOpt(opts, "b_wins") && !hasOpt(opts, "draws") {
+		// Batch 58 (U12): no numbers: the who-won card with the players' names (fix58.go); a tier option picks its tier.
+		var tier *string
+		if t, ok := parseTierCode(optString(opts, "tier")); ok && optString(opts, "tier") != "" {
+			tier = &t
+		}
+		b.showFixCard(i, id, tier)
+		return
+	}
+	if dnf {
 		claim = ClaimDNF
 	} else if aw+bw+dr == 0 {
 		b.replyEphemeral(i, "Enter at least one battle, or set didnt_finish.")

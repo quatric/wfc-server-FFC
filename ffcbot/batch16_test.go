@@ -222,7 +222,12 @@ func TestCommandList(t *testing.T) {
 		*c.DefaultMemberPermissions != discordgo.PermissionManageMessages {
 		t.Fatal("the mods' member menu is missing or not hidden")
 	}
-	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b)+1 { // batch 17b: + the two context menus; batch 43: + /admin; batch 57: + the mods' menu
+	// Batch 58 (M20): + the message Apps menu "Fix this match" for mods, hidden like /mod.
+	if c := byName[FixMatchMenu]; c == nil || c.Type != discordgo.MessageApplicationCommand || c.DefaultMemberPermissions == nil ||
+		*c.DefaultMemberPermissions != discordgo.PermissionManageMessages {
+		t.Fatal("the mods' message menu is missing or not hidden")
+	}
+	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b)+1+1 { // batch 17b: + the two context menus; batch 43: + /admin; batch 57: + the mods' menu; batch 58: + Fix this match
 		t.Fatalf("unexpected commands: %d", len(byName))
 	}
 	subs := func(os []*discordgo.ApplicationCommandOption) string {

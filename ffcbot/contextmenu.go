@@ -78,6 +78,9 @@ func (b *Bot) onContextMenu(i *discordgo.InteractionCreate, g *GuildConfig) bool
 	case LookupMenuName: // batch 57 (U17, M10): tools57.go
 		b.onLookupMenu(i, g, d.TargetID)
 		return true
+	case FixMatchMenu: // batch 58 (M20): fix58.go
+		b.onFixMenu(i, g, d.TargetID)
+		return true
 	case ExplainErrorMenu:
 		content := ""
 		if d.Resolved != nil && d.Resolved.Messages[d.TargetID] != nil {

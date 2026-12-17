@@ -252,28 +252,15 @@ func fixForm(m *Match, nameA, nameB, mod string) *discordgo.InteractionResponseD
 			field("d", "Draws (empty = 0)")}}
 }
 
-// fixPicked: a match picked for Fix a score: the score form.
+// fixPicked: a match picked for Fix a score: batch 58 (U12) the mods' who-won card (fix58.go; was the score form,
+// which is now its Add exact score).
 func (b *Bot) fixPicked(i *discordgo.InteractionCreate, v string) {
 	id, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || id <= 0 || b.store == nil {
 		b.replyEphemeral(i, StaleButtonText)
 		return
 	}
-	ctx, cancel := b.ctx()
-	m, err := b.store.Match(ctx, id)
-	cancel()
-	if err != nil {
-		b.replyEphemeral(i, "That match can't be found.")
-		return
-	}
-	if PlayedIn(i.Member.User.ID, m.A, m.B) {
-		b.replyEphemeral(i, OwnMatchText)
-		return
-	}
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
-		Data: fixForm(m, b.quickName(i.GuildID, m.A), b.quickName(i.GuildID, m.B), i.Member.User.ID)}); err != nil {
-		log.Printf("fix form: %v", err)
-	}
+	b.showFixCard(i, id, nil)
 }
 
 // ParseFixForm: the three numbers of the score form (empty draws = 0); ok=false for anything else.

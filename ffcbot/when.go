@@ -42,7 +42,9 @@ func wallForward(t time.Time, want string, loc *time.Location) time.Time {
 }
 
 var (
-	reIn      = regexp.MustCompile(`^in (\d{1,3}) ?(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$`)
+	reIn = regexp.MustCompile(`^in (\d{1,3}) ?(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$`)
+	// reAgo: "2 hours ago", "30 min ago" (batch 58, WR-M39: a past time for /mod match enter).
+	reAgo     = regexp.MustCompile(`^(\d{1,3}) ?(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days) ago$`)
 	reClock   = regexp.MustCompile(`^(\d{1,2})(?::(\d{2}))? ?(am|pm|a\.m\.|p\.m\.)?$`)
 	weekdayOf = map[string]time.Weekday{"sunday": time.Sunday, "sun": time.Sunday, "monday": time.Monday, "mon": time.Monday,
 		"tuesday": time.Tuesday, "tue": time.Tuesday, "tues": time.Tuesday, "wednesday": time.Wednesday, "wed": time.Wednesday,
@@ -124,6 +126,16 @@ func ParseWhen(raw string, now time.Time, loc *time.Location) (time.Time, bool) 
 		}
 		return now.Add(time.Duration(n) * unit).Truncate(time.Minute), true
 	}
+	if m := reAgo.FindStringSubmatch(s); m != nil { // batch 58 (WR-M39)
+		n, _ := strconv.Atoi(m[1])
+		switch m[2][0] {
+		case 'h':
+			return now.Add(-time.Duration(n) * time.Hour).Truncate(time.Minute), true
+		case 'd':
+			return now.AddDate(0, 0, -n).Truncate(time.Minute), true
+		}
+		return now.Add(-time.Duration(n) * time.Minute).Truncate(time.Minute), true
+	}
 	day := func(offset int, h, mi int) time.Time {
 		t := time.Date(now.Year(), now.Month(), now.Day()+offset, h, mi, 0, 0, loc)
 		return wallForward(t, time.Date(now.Year(), now.Month(), now.Day()+offset, h, mi, 0, 0, time.UTC).Format(whenLayout), loc)
@@ -145,6 +157,11 @@ func ParseWhen(raw string, now time.Time, loc *time.Location) (time.Time, bool) 
 	case "today":
 		if h, mi, ok := clock(20); ok {
 			return day(0, h, mi), true
+		}
+		return time.Time{}, false
+	case "yesterday": // batch 58 (WR-M39): "yesterday 9pm" for /mod match enter
+		if h, mi, ok := clock(20); ok {
+			return day(-1, h, mi), true
 		}
 		return time.Time{}, false
 	case "tomorrow":

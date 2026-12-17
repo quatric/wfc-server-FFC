@@ -66,6 +66,7 @@ type Bot struct {
 	ux     uxState     // batch 17a: player UX (ux.go)
 	b17    social17b   // batch 17b: social features (hooks17b.go)
 	dash   dashState   // batch 17c: the mod dashboard (mod_dashboard.go)
+	b58    b58State    // batch 58: the waiting "Add a match" cards (fix58.go)
 	sticky stickyState // batch 19: the panel and boards stay at the bottom (sticky.go)
 
 	cdn *http.Client // batch 23: downloads of a mod's tier-list image (tierimage.go); nil = a client with a timeout
@@ -154,7 +155,7 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where the public link messages go", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Mod queue: score disagreements for mods to decide", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Mod queue: notes for mods (score disagreements too, if no Mod dashboard)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
@@ -465,6 +466,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
 		case strings.HasPrefix(id, b57Prefix):
 			b.onB57Component(i, g, id) // batch 57: mod57.go, tools57.go
+		case strings.HasPrefix(id, b58Prefix):
+			b.onB58Component(i, g, id) // batch 58: fix58.go
 		case id == dnsSelectID: // batch 27: dns.go
 			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
@@ -480,6 +483,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onUXModal(i, g, d)
 		} else if strings.HasPrefix(d.CustomID, b57Prefix) { // batch 57: tools57.go forms
 			b.onB57Component(i, g, d.CustomID)
+		} else if strings.HasPrefix(d.CustomID, b58Prefix) { // batch 58: fix58.go forms
+			b.onB58Component(i, g, d.CustomID)
 		}
 	}
 }
@@ -1686,7 +1691,7 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 	}
 	for _, gid := range b.modQueueGuildsFor(ctx, m) {
 		g := b.guild(gid)
-		if g == nil || have[gid] {
+		if g == nil || have[gid] || b.hasDashboard(ctx, gid) { // batch 58 (U7): decided on the Mod dashboard post there
 			continue
 		}
 		msg, err := b.postMessage(g.ModQueueChannel, &discordgo.MessageSend{
@@ -1868,8 +1873,7 @@ func (b *Bot) tickDisputes(now time.Time) {
 		sent := false
 		for _, gid := range b.modQueueGuildsFor(ctx, m) {
 			if g := b.guild(gid); g != nil {
-				if _, err := b.sendTo(g.ModQueueChannel, iconPrefix("ui_timer")+fmt.Sprintf("Match `#%d` (%s vs %s): the score disagreement has waited over 48 hours for a mod.",
-					m.ID, mention(m.A), mention(m.B)), nil, nil); err == nil {
+				if _, err := b.sendTo(g.ModQueueChannel, DisputeReminderText(m, b.hasDashboard(ctx, gid)), nil, nil); err == nil { // batch 58 (U7)
 					sent = true
 				}
 			}

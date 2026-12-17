@@ -564,7 +564,7 @@ func TestBatch44TextAndExport(t *testing.T) {
 	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
 		t.Fatal(h)
 	}
-	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: keep the score and pick the right tier.") { // batch 50
+	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: pick the tier, then the same winner.") { // batch 50; batch 58 (M24): the who-won card
 		t.Fatal(d)
 	}
 	if d := whatElseAll(); !strings.Contains(d, "`/leaderboard tier:A`") {

@@ -499,8 +499,11 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 	if !strings.Contains(out, "**Fix a score**") || !strings.Contains(out, `"custom_id":"x57:mf:`+testMod+`"`) || !strings.Contains(out, `"value":"5707"`) {
 		t.Fatal(out)
 	}
+	// Batch 58 (U12): the pick opens the mods' who-won card in place (was the score form; the form is its Add exact
+	// score, and a form opened before still works below).
 	b.onInteraction(b.s, selectMenu(testMain, mod, "x57:mf:"+testMod, true, "5707"))
-	if out := sent17(fd.take()); !strings.Contains(out, `"type":9`) || !strings.Contains(out, `"custom_id":"x57:mfm:5707:`+testMod+`"`) {
+	if out := sent17(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "**Fix match #5707:") ||
+		!strings.Contains(out, `"custom_id":"x58:w:5707:a:none:`+testMod+`"`) || !strings.Contains(out, `"custom_id":"x58:w:5707:e:none:`+testMod+`"`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("111", testModRole), "x57:mf:111", true, "5707"))

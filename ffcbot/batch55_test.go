@@ -349,7 +349,8 @@ func TestBatch55PastTimes(t *testing.T) {
 	if cs := PastWhenChoices("2026-12-17 18:30", now, loc); cs[0][1] != "2026-12-17 18:30" {
 		t.Fatal(cs)
 	}
-	if cs := PastWhenChoices("yesterday", now, loc); len(cs) != 2 {
+	// Batch 58 (WR-M39): "yesterday" now reads as a time too (8 PM), first, then the two presets.
+	if cs := PastWhenChoices("yesterday", now, loc); len(cs) != 3 || cs[0][1] != "2026-12-16 20:00" {
 		t.Fatal(cs)
 	}
 	for _, sub := range matchCommand.Options {

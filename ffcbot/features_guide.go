@@ -28,7 +28,8 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 	{"scores", "Players reported different scores",
 		"On the **Mod dashboard** post in #mod, select **Decide score** and pick the right score."},
 	{"fix", "A score or tier is wrong",
-		"`/mod match fix-score`. Type a player's name to find the match.\nWrong tier: keep the score and pick the right tier."},
+		// Batch 58 (U12, M20, M24): the who-won card, from the post itself.
+		"Battle post → **Apps → " + FixMatchMenu + "**, or `/mod match fix-score`.\nWrong tier: pick the tier, then the same winner."},
 	{"missing", "A match is missing",
 		"Both players linked and it lasted 2+ minutes? Add it with `/mod match enter`.\nNot linked? It can't be posted. A post pings a player only in their home server."},
 	{"cancel", "A match shouldn't count",
