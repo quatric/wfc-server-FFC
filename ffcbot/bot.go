@@ -176,7 +176,8 @@ var modCommand = &discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings unlink)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
-				{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which game (default: all of theirs)"},
+				// Batch 55 (U26, wording audit M65): pick one of their games from the list (or "All their games"); no silent "all".
+				{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which game: pick from the list", Required: true, Autocomplete: true},
 			}},
 	},
 }
@@ -295,6 +296,9 @@ func (b *Bot) editReply(i *discordgo.InteractionCreate, text string) {
 
 // editReplyComps is editReply with buttons (a deferred confirm prompt).
 func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	if comps == nil {
+		comps = []discordgo.MessageComponent{} // none: removed (never "components": null)
+	}
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps,
 		AllowedMentions: noMentions()}); err != nil {
 		log.Printf("edit reply: %v", err)
@@ -591,6 +595,11 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and matches stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
 }
 
+// unlinkAll: the friend_code value of "All their games" in the /mod unlink-player list (batch 55, U26).
+const unlinkAll = "all"
+
+// cmdUnlinkPlayer: /mod unlink-player user friend_code asks first (batch 55, U5): "Unlink Toto (123456 789012) from
+// @Nate?" with Yes, unlink and Don't unlink; unlinkPlayerDo runs it.
 func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -599,6 +608,11 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	u := optUser(b.s, opts, "user")
 	if u == nil {
 		b.replyEphemeral(i, "Pick a player.")
+		return
+	}
+	fc := optString(opts, "friend_code")
+	if fc == "" {
+		b.replyEphemeral(i, "Pick the game from the list (or **All their games**).")
 		return
 	}
 	// Batch 52 (bot audit B17): deferred before the head-mod check (REST lookups in the other servers).
@@ -614,20 +628,60 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.editReply(i, "The game server didn't answer.")
 		return
 	}
-	fc := optString(opts, "friend_code")
-	var targets []Profile
-	if fc == "" {
-		targets = ps
-	} else if p, msg := pickProfile(ps, fc); p != nil {
-		targets = []Profile{*p}
-	} else {
-		b.editReply(i, msg)
-		return
-	}
-	if len(targets) == 0 {
+	if len(ps) == 0 {
 		// Nothing linked, nothing changed: no role change and no mod-log line.
 		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, u.ID)
 		b.editReply(i, fmt.Sprintf("%s has no linked game.", mention(u.ID)))
+		return
+	}
+	mod := i.Member.User.ID
+	keep := b17Prefix + "uk:" + mod
+	if strings.EqualFold(fc, unlinkAll) && len(ps) == 1 {
+		fc = ps[0].FriendCode // "all" of one game: that game's prompt
+	}
+	if strings.EqualFold(fc, unlinkAll) {
+		b.editReplyComps(i, fmt.Sprintf("**Unlink all %s of %s?** Their rating and matches stay; they can link again with `/link`.",
+			plural(len(ps), "game", "games"), mention(u.ID)),
+			confirmRow("Unlink "+plural(len(ps), "game", "games"), discordgo.DangerButton, fmt.Sprintf("%sul:%s:0:%s", b17Prefix, u.ID, mod),
+				"Don't unlink", keep))
+		return
+	}
+	p, msg := pickProfile(ps, fc)
+	if p == nil {
+		b.editReply(i, strings.Replace(msg, "You linked", "They linked", 1))
+		return
+	}
+	b.editReplyComps(i, fmt.Sprintf("**Unlink %s (%s) from %s?** Their rating and matches stay; they can link it again with `/link`.",
+		escapeName(p.Name), fmtFC(p.FriendCode), mention(u.ID)),
+		confirmRow("Yes, unlink", discordgo.DangerButton, fmt.Sprintf("%sul:%s:%d:%s", b17Prefix, u.ID, p.ProfileID, mod), "Don't unlink", keep))
+}
+
+// unlinkPlayerDo: the unlink after Yes on the prompt: player's game pid (0 = every game they have now).
+func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, player string, pid uint32) {
+	if player != i.Member.User.ID && !b.headModDeferred(i, g) {
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, player)
+	if err != nil {
+		log.Printf("mod unlink-player %s: profiles: %v", player, err)
+		b.editReply(i, "The game server didn't answer. Nothing was unlinked; try again in a minute.")
+		return
+	}
+	var targets []Profile
+	for _, p := range ps {
+		if pid == 0 || p.ProfileID == pid {
+			targets = append(targets, p)
+		}
+	}
+	if len(targets) == 0 {
+		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, player)
+		if pid == 0 {
+			b.editReply(i, fmt.Sprintf("%s has no linked game.", mention(player)))
+		} else {
+			b.editReply(i, "That game isn't linked to "+mention(player)+" any more.")
+		}
 		return
 	}
 	// Batch 31: every failed unlink is logged and named in the reply (it was dropped, so a failure read as
@@ -643,24 +697,24 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		if err == nil {
 			err = errors.New("not unlinked (no such link any more)")
 		}
-		log.Printf("mod %s unlink-player %s: profile %d: %v", i.Member.User.ID, u.ID, p.ProfileID, err)
+		log.Printf("mod %s unlink-player %s: profile %d: %v", i.Member.User.ID, player, p.ProfileID, err)
 		failed = append(failed, fmt.Sprintf("**%s** (%s)", escapeName(p.Name), fmtFC(p.FriendCode)))
 	}
 	n := len(gone)
 	all := n == len(ps) // nothing linked any more
 	if all {
-		b.dropLinkedRole(ctx, u.ID) // batch 17a
+		b.dropLinkedRole(ctx, player) // batch 17a
 	}
 	if n > 0 {
-		b.lfbUnlinked(ctx, u.ID, gone, all) // batch 17: integration17.go
+		b.lfbUnlinked(ctx, player, gone, all) // batch 17: integration17.go
 	}
-	log.Printf("mod %s unlinked %d profile(s) of %s, %d failed", i.Member.User.ID, n, u.ID, len(failed))
-	line := fmt.Sprintf("%s unlinked %s of %s (in %s).", mention(i.Member.User.ID), plural(n, "game", "games"), mention(u.ID), b.serverLabel(g.GuildID))
+	log.Printf("mod %s unlinked %d profile(s) of %s, %d failed", i.Member.User.ID, n, player, len(failed))
+	line := fmt.Sprintf("%s unlinked %s of %s (in %s).", mention(i.Member.User.ID), plural(n, "game", "games"), mention(player), b.serverLabel(g.GuildID))
 	if len(failed) > 0 {
 		line += fmt.Sprintf(" %d failed.", len(failed))
 	}
 	b.modLogAll(ctx, line)
-	text := fmt.Sprintf("Unlinked %s from %s.", plural(n, "game", "games"), mention(u.ID))
+	text := fmt.Sprintf("Unlinked %s from %s.", plural(n, "game", "games"), mention(player))
 	if len(failed) > 0 {
 		text += "\nCouldn't unlink: " + strings.Join(failed, ", ") + ". Try again in a minute."
 	}
@@ -1211,12 +1265,16 @@ func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
 func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	_, id, answer, ok := parseCustomID(customID)
 	switch answer {
-	case "score", "dnf", "dispute", "agreea", "agreeb", "fix", "mods":
+	case "score", "dnf", "dispute", "disputeok", "disputekeep", "agreea", "agreeb", "fix", "mods":
 	default:
 		ok = false
 	}
 	if !ok {
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
+		return
+	}
+	if answer == "disputekeep" { // batch 55 (U5): "Never mind" on the Score is wrong prompt
+		b.updateComponentMessage(i, "Nothing was sent. The score stays.", nil)
 		return
 	}
 	// Batch 52 (bot audit B9): the read must fit in Discord's 3 s (a modal can't be deferred), and a DB error is
@@ -1233,9 +1291,19 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		b.replyEphemeral(i, NotYourMatchText(m))
 		return
 	}
-	if answer == "dispute" {
-		b.ackUpdate(i)
-		b.disputeModded(i, id)
+	switch answer {
+	case "dispute": // batch 55 (U5): asks first
+		if cp := m.Report; !cp.DisputeAuto(i.Member.User.ID, b.now()) {
+			b.replyEphemeral(i, DisputeTooLateText)
+			return
+		}
+		ids := strconv.FormatInt(id, 10)
+		b.replyEphemeralComps(i, DisputePromptText(m), confirmRow("Send to mods", discordgo.DangerButton, "rep:"+ids+":disputeok",
+			"Never mind", "rep:"+ids+":disputekeep"))
+		return
+	case "disputeok":
+		b.updateComponentMessage(i, "Sending it to the mods…", nil) // the buttons go at once
+		b.editComponentMessage(i, b.disputeModded(i, id), nil)
 		return
 	}
 	if !m.Report.Open() {
@@ -1471,9 +1539,17 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	}
 }
 
-// disputeModded: a player disputes a modded-ROM result within its 24 h window; it goes to the mod queues of the
-// players' home servers.
-func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) {
+// DisputeTooLateText: Score is wrong after the 24 hours (batch 53, wording audit W41).
+const DisputeTooLateText = "The 24 hours to flag this score are over. A mod can still fix it: ask one in the server."
+
+// DisputePromptText: the Score is wrong prompt (batch 55, U5).
+func DisputePromptText(m *Match) string {
+	return fmt.Sprintf("**Send match `#%d` to the mods?** The modded ROM score stays until they decide: keep it, or cancel the match.", m.ID)
+}
+
+// disputeModded: a player disputes a modded-ROM result within its 24 h window (after Send to mods on the prompt); it
+// goes to the mod queues of the players' home servers. Returns the answer for the player.
+func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
@@ -1481,21 +1557,18 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) {
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		log.Printf("dispute %d: %v", id, err)
-		b.followup(i, "Couldn't save that. Try again.") // batch 51 (bot audit B2): was no answer after the ack
-		return
+		return "Couldn't save that. Try again." // batch 51 (bot audit B2): was no answer after the ack
 	}
 	prev := m.Report.State
 	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
-		b.followup(i, "The 24 hours to flag this score are over. A mod can still fix it: ask one in the server.")
-		return
+		return DisputeTooLateText
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
-		b.followup(i, "Couldn't save that. Try again.")
-		return
+		return "Couldn't save that. Try again."
 	}
 	b.event(ctx, EventDisputed, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
-	b.followup(i, "Sent to the mods. They'll keep the modded ROM score or cancel the match; you'll see it on the post.")
+	return "Sent to the mods. They'll keep the modded ROM score or cancel the match; you'll see it on the post."
 }
 
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded (the
@@ -1659,7 +1732,8 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 
 // onModButton: a mod-queue choice. Batch 21: mods of any approved server; the first decision wins in the database
 // (SaveReportIf: only while the match is still disputed), a later one is told who decided where; the queue posts in
-// every server show the decision (render) and the decision goes to every server's mod log.
+// every server show the decision (render) and the decision goes to every server's mod log. Batch 55 (U5): the choice
+// first shows its effect privately; Yes decides (confirm55.go settleDispute).
 func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -1670,45 +1744,7 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
 		return
 	}
-	b.ackUpdate(i)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx()
-	defer cancel()
-	m, err := b.store.Match(ctx, id)
-	if err != nil {
-		b.followup(i, "That match can't be found.")
-		return
-	}
-	if PlayedIn(i.Member.User.ID, m.A, m.B) {
-		b.followup(i, OwnMatchText)
-		return
-	}
-	prev := m.Report.State
-	if !m.Report.ModResolve(pick, i.Member.User.ID, b.now()) {
-		b.followup(i, AlreadyDecidedText(m, b.serverLabel(m.DecidedIn)))
-		return
-	}
-	m.DecidedIn = g.GuildID
-	won, err := b.store.SaveReportIf(ctx, m, StateDisputed)
-	if err != nil {
-		b.followup(i, "Couldn't save that. Try again.")
-		return
-	}
-	if !won {
-		if cur, err := b.store.Match(ctx, id); err == nil {
-			b.followup(i, AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn)))
-		}
-		return
-	}
-	log.Printf("mod %s settled match %d in %s: %s", i.Member.User.ID, id, g.GuildID, pick)
-	b.afterChange(ctx, m, prev)
-	what := "cancelled the match"
-	if pick != StateVoid {
-		what = "kept " + claimText(m, m.Report.Outcome)
-	}
-	b.modLogAll(ctx, fmt.Sprintf("%s decided the score disagreement of match `#%d` (%s vs %s) in %s: %s.", mention(i.Member.User.ID), id,
-		mention(m.A), mention(m.B), b.serverLabel(g.GuildID), what))
+	b.promptSettle(i, g, id, pick)
 }
 
 func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {

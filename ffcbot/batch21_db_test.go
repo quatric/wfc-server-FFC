@@ -209,6 +209,8 @@ func TestBatch21DisputeRoutingAndFirstWinsPostgres(t *testing.T) {
 	}
 	// An offshoot mod settles it.
 	b.onInteraction(b.s, button(testOff, member(testMod, testModRole), "mod:912:a"))
+	g.calls21() // batch 55 (U5): the private prompt first
+	b.onInteraction(b.s, button(testOff, member(testMod, testModRole), "x17:mq:912:a:"+testMod))
 	calls = g.calls21()
 	m, _ := s.Match(ctx, 912)
 	if m.Report.State != StateFinal || m.DecidedIn != testOff || m.Report.FinalBy != "mod:"+testMod {

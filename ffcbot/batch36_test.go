@@ -78,7 +78,7 @@ func TestBatch36ResultCard(t *testing.T) {
 	if content != battleHead(m) || !strings.Contains(content, "**<@111> vs <@222>**") || strings.Contains(content, "won") || card == nil {
 		t.Fatal(content, card)
 	}
-	if card.Title != "Rated" || card.Description != "<@111> won **3–2** vs <@222>\nNate 1512 ↑12 · Tyra 1488 ↓12" || card.Thumbnail != nil {
+	if card.Title != "Rated" || card.Description != "Nate won **3–2** vs Tyra\nNate 1512 ↑12 · Tyra 1488 ↓12" || card.Thumbnail != nil {
 		t.Fatalf("%q %q %v", card.Title, card.Description, card.Thumbnail)
 	}
 	setBanners(t, map[string]string{"card_win": "501", "card_draw": "502"})
@@ -90,14 +90,14 @@ func TestBatch36ResultCard(t *testing.T) {
 	}
 	// B won: B's side first.
 	m.Report.Outcome, m.AfterA, m.AfterB, m.DeltaA, m.DeltaB = sc(1, 3, 1), 1490, 1510, -10, 10
-	if _, card = BattlePost(m, "Nate", "**Ty**"); !strings.HasPrefix(card.Description, "<@222> won **3–1** vs <@111> (1 draw)\n\\*\\*Ty\\*\\* 1510 ") ||
+	if _, card = BattlePost(m, "Nate", "**Ty**"); !strings.HasPrefix(card.Description, "\\*\\*Ty\\*\\* won **3–1** vs Nate (1 draw)\n\\*\\*Ty\\*\\* 1510 ") ||
 		card.Thumbnail.URL != "https://cdn.discordapp.com/emojis/501.png" {
 		t.Fatal(card.Description)
 	}
 	// A draw: the Draw banner.
 	m.Report.Outcome, m.DeltaA, m.DeltaB = sc(2, 2, 0), 0, 0
 	if _, card = BattlePost(m, "Nate", "Tyra"); card.Thumbnail == nil || card.Thumbnail.URL != "https://cdn.discordapp.com/emojis/502.png" ||
-		!strings.HasPrefix(card.Description, "<@111> drew **2–2** vs <@222>\n") || !strings.Contains(card.Description, "±0") {
+		!strings.HasPrefix(card.Description, "Nate drew **2–2** vs Tyra\n") || !strings.Contains(card.Description, "±0") {
 		t.Fatal(card.Thumbnail, card.Description)
 	}
 	setBanners(t, map[string]string{"card_win": "501"}) // no Draw banner uploaded: no thumbnail
@@ -110,6 +110,14 @@ func TestBatch36ResultCard(t *testing.T) {
 	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "Tournament" || !strings.Contains(card.Description, "Tournament set: no rating change.") ||
 		!strings.Contains(card.Description, "Select **Score is wrong** by") {
 		t.Fatal(card.Title, card.Description)
+	}
+	// Batch 55 (U20): no mentions inside the card (a name that isn't known falls back to the mention).
+	m.Rated, m.TID, m.Report = true, 0, Report{State: StateFinal, Outcome: sc(3, 2, 0)}
+	if _, card = BattlePost(m, "Nate", "Tyra"); strings.Contains(card.Description, "<@") {
+		t.Fatal(card.Description)
+	}
+	if _, card = BattlePost(m, "", "Tyra"); !strings.HasPrefix(card.Description, "<@111> won **3–2** vs Tyra") {
+		t.Fatal(card.Description)
 	}
 	// Text states: no card.
 	for _, r := range []Report{{State: StatePending}, {State: StateDisputed}, {State: StateVoid}, {State: StateExpired}, {State: StateFinal, Outcome: ClaimDNF}} {

@@ -652,19 +652,15 @@ func (b *Bot) dashDispute(i *discordgo.InteractionCreate, g *GuildConfig, id int
 	b.replyEphemeralComps(i, ModQueueText(m), comps)
 }
 
-// dashSettle: a mod-queue choice pressed on the dashboard's private answer ("ds:<match>:<pick>"): the mod queue's
-// own handler decides (same checks, same log); then this answer shows the outcome.
+// dashSettle: a mod-queue choice pressed on the dashboard's private answer ("ds:<match>:<pick>"): batch 55 (U5) the
+// same prompt as the mod queue's (the effect, then Yes), in place of this answer.
 func (b *Bot) dashSettle(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
-	b.onModButton(i, g, "mod:"+strings.TrimPrefix(rest, "ds:"))
-	_, id, _, ok := parseCustomID("mod:" + strings.TrimPrefix(rest, "ds:"))
-	if !ok {
+	_, id, pick, ok := parseCustomID("mod:" + strings.TrimPrefix(rest, "ds:"))
+	if !ok || (pick != ClaimA && pick != ClaimB && pick != StateVoid) {
+		b.replyEphemeral(i, StaleButtonText)
 		return
 	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if m, err := b.store.Match(ctx, id); err == nil && m.Report.State != StateDisputed {
-		b.replaceComponentMessage(i, ModQueueText(m))
-	}
+	b.promptSettle(i, g, id, pick)
 }
 
 // dashTSet: tournament tid (of this server, running) and its set key.

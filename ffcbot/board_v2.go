@@ -12,7 +12,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// /leaderboard with buttons (batch 17a, owner): ◀ ▶ turn the page, "Jump to me" goes to the viewer's page, a select
+// /leaderboard with buttons (batch 17a, owner): ◀ ▶ (batch 55: Prev / Next) turn the page, "Jump to me" goes to the viewer's page, a select
 // sorts by Rating (default), Level (this season, from the last level sync) or Most active (final matches in the
 // last 30 days). The board is the same list as before (BoardWindow: 5+ rated matches, one in the inactivity window;
 // banned, hidden and deleted players left out); only its order changes. 20 players a page. Batch 43 (owner): no NEW
@@ -148,7 +148,7 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	return truncRunes(b.String(), 1990)
 }
 
-// BoardComponents: ◀ ▶ Jump to me, and the sort select.
+// BoardComponents: Prev / Next (batch 55, U24: were ◀ ▶), Jump to me, and the sort select.
 func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 	page := clampPage(q.Page, n)
 	tier := ""
@@ -163,8 +163,9 @@ func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 	}
 	return []discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "◀", Style: discordgo.SecondaryButton, CustomID: id("prev"), Disabled: page <= 1},
-			discordgo.Button{Label: "▶", Style: discordgo.SecondaryButton, CustomID: id("next"), Disabled: page >= pages(n)},
+			// Batch 55 (U24): words, not ◀ ▶ (iPhones can draw those as emoji).
+			discordgo.Button{Label: "Prev", Style: discordgo.SecondaryButton, CustomID: id("prev"), Disabled: page <= 1},
+			discordgo.Button{Label: "Next", Style: discordgo.SecondaryButton, CustomID: id("next"), Disabled: page >= pages(n)},
 			discordgo.Button{Label: "Jump to me", Style: discordgo.PrimaryButton, CustomID: id("me")},
 		}},
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{

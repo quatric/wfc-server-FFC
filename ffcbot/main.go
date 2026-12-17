@@ -54,6 +54,7 @@ func main() {
 	s.StateEnabled = true
 	b := &Bot{cfgPath: *cfgPath, s: s, api: NewServerAPI(cfg.APIBase, key), store: store, now: time.Now, names: map[string]nameEntry{}}
 	b.cfgp.Store(cfg)
+	helpDayCfg.Store(cfg) // batch 55: the help's reset time
 	rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
 	b.reloadGuilds(rctx)
 	b.backfillHomes(rctx)   // batch 21: idempotent (equal21.go)

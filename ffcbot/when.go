@@ -254,3 +254,44 @@ func WhenChoices(typed string, now time.Time, loc *time.Location) [][2]string {
 
 // WhenConfirm: how a stored tournament time is shown back to the mod: "<t:..:F> (<t:..:R>)".
 func WhenConfirm(t time.Time) string { return ts(t, "F") + " (" + ts(t, "R") + ")" }
+
+// PastWhenPresets: the suggestions for a time that has passed (batch 55, U26: /mod match enter): 30 minutes and 1, 2
+// and 3 hours ago (rounded down to 5 minutes), tonight 8 PM and 9 PM once they are over, yesterday 8 PM and 9 PM.
+func PastWhenPresets(now time.Time, loc *time.Location) []WhenPreset {
+	now = now.In(loc)
+	r := now.Truncate(5 * time.Minute)
+	out := []WhenPreset{{"30 minutes ago", r.Add(-30 * time.Minute)}, {"1 hour ago", r.Add(-time.Hour)},
+		{"2 hours ago", r.Add(-2 * time.Hour)}, {"3 hours ago", r.Add(-3 * time.Hour)}}
+	day := func(offset, h int) time.Time {
+		return time.Date(now.Year(), now.Month(), now.Day()+offset, h, 0, 0, 0, loc)
+	}
+	for _, h := range []int{20, 21} {
+		if t := day(0, h); t.Before(now) {
+			out = append(out, WhenPreset{fmt.Sprintf("Today %d PM ET", h-12), t})
+		}
+	}
+	return append(out, WhenPreset{"Yesterday 8 PM ET", day(-1, 20)}, WhenPreset{"Yesterday 9 PM ET", day(-1, 21)})
+}
+
+// PastWhenChoices: the autocomplete suggestions for a past time: what the typed text means (when it reads as a past
+// time), then the presets that match it (all of them when none does). Values are canonical (whenLayout).
+func PastWhenChoices(typed string, now time.Time, loc *time.Location) [][2]string {
+	var out [][2]string
+	typed = strings.TrimSpace(typed)
+	if t, ok := ParseWhen(typed, now, loc); ok && !t.After(now) {
+		out = append(out, [2]string{truncRunes(fmt.Sprintf("%s → %s", typed, whenShort(t, loc)), 100), whenValue(t, loc)})
+	}
+	low := strings.ToLower(typed)
+	var match, all [][2]string
+	for _, p := range PastWhenPresets(now, loc) {
+		c := [2]string{p.Label + " · " + whenShort(p.At, loc), whenValue(p.At, loc)}
+		all = append(all, c)
+		if low == "" || strings.Contains(strings.ToLower(p.Label), low) {
+			match = append(match, c)
+		}
+	}
+	if len(match) == 0 {
+		match = all
+	}
+	return append(out, match...)
+}

@@ -560,10 +560,15 @@ func TestRender(t *testing.T) {
 	}
 	btns := BattleButtons(mt, "Nate", "Tyra")
 	row := btns[0].(discordgo.ActionsRow)
-	if len(btns) != 1 || len(row.Components) != 2 || row.Components[0].(discordgo.Button).CustomID != "rep:7:score" ||
-		row.Components[1].(discordgo.Button).CustomID != "rep:7:dnf" {
+	// Batch 55 (U8): Report score only (Didn't finish is on the who-won card); a tournament set keeps Didn't finish.
+	if len(btns) != 1 || len(row.Components) != 1 || row.Components[0].(discordgo.Button).CustomID != "rep:7:score" {
 		t.Fatal(btns)
 	}
+	mt.TID = 3
+	if row := BattleButtons(mt, "Nate", "Tyra")[0].(discordgo.ActionsRow); len(row.Components) != 2 || row.Components[1].(discordgo.Button).CustomID != "rep:7:dnf" {
+		t.Fatal(row)
+	}
+	mt.TID = 0
 	mt.Report = Report{State: StateFinal, Outcome: sc(3, 2, 1)}
 	mt.Rated, mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = true, 16, -16, 1032, 984
 	want := "<@111> won 3–2 vs <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"

@@ -35,7 +35,7 @@ func TestBatch38TournamentEventsPostgres(t *testing.T) {
 	tr.State = TStateSignup
 	_ = s.SaveTournament(ctx, tr)
 	rd.take()
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
 	tr, _ = s.Tournament(ctx, tr.ID)
 	if tr.State != TStateRunning {
 		t.Fatal(tr.State, sent17(rd.take()))

@@ -23,11 +23,11 @@ const ChampionRoleName = "FFC Champion"
 // Batch 16 (owner): players use /tournament, mods /tournament-admin (hidden from regular members; the bot's
 // CanRunTournament check is the real gate).
 var tournamentCommand = &discordgo.ApplicationCommand{
-	Name: "tournament", Description: "Tournaments: join, leave, drop out, see the bracket",
+	Name: "tournament", Description: "Tournaments: join, leave, see the bracket",
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "join", Description: "Join this server's open tournament"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave before it starts"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "drop", Description: "Drop out (after the start you forfeit your remaining sets)"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave the tournament (after the start you lose your remaining sets)"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "drop", Description: "Same as /tournament leave"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "bracket", Description: "Show the bracket / standings",
 			Options: []*discordgo.ApplicationCommandOption{tournamentPickOption}}, // batch 17c: pickers.go
 	},
@@ -54,8 +54,8 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "check_in_minutes", Description: "Check-in before the start (0 = none)", MinValue: ptrF(0), MaxValue: 1440},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to select Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "A player forfeits (drops out)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket (asks first)"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "Remove a player: they forfeit their remaining sets (asks first)",
 			Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionString, Name: "player", Description: "The player (pick from the list)", Required: true, Autocomplete: true}}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-result", Description: "Set or correct a set's result",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -64,7 +64,7 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battle wins of the second-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "next-round", Description: "Swiss and round robin: start the next round"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel the tournament"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel the tournament (asks first)"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "The bracket and results as JSON and CSV files (only you see them)",
 			Options: []*discordgo.ApplicationCommandOption{tournamentPickOption}}, // batch 17c: tournament_export.go
 	},
@@ -195,13 +195,14 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if !startsAt.IsZero() {
 		dl += " Starts " + WhenConfirm(startsAt) + "."
 	}
-	join := "Players join with `/tournament join`."
-	if t.BracketMsg != "" && t.BracketChannel != "" { // batch 53 (wording audit M53): a link to the sign-up post
-		join = "Players join with **Sign up** on [the post](<https://discord.com/channels/" + g.GuildID + "/" + t.BracketChannel + "/" + t.BracketMsg +
-			">) or `/tournament join`."
+	join, comps := "Players join with `/tournament join`.", []discordgo.MessageComponent{}
+	if t.BracketMsg != "" && t.BracketChannel != "" {
+		// Batch 53 (wording audit M53) linked the sign-up post; batch 55 (U16): a link button instead.
+		join = "Players join with **Sign up** on the post or `/tournament join`."
+		comps = linkRow("Open sign-up post", "https://discord.com/channels/"+g.GuildID+"/"+t.BracketChannel+"/"+t.BracketMsg)
 	}
-	b.editReply(i, fmt.Sprintf("Created **%s**. %s%s Start it with `/mod tournament start`.%s", escapeName(t.Name), join, dl,
-		b.eventLine(ctx, t)))
+	b.editReplyComps(i, fmt.Sprintf("Created **%s**. %s%s Start it with `/mod tournament start`.%s", escapeName(t.Name), join, dl,
+		b.eventLine(ctx, t)), comps)
 }
 
 func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
@@ -284,14 +285,31 @@ func (b *Bot) leaveDeferred(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.leaveLocked(ctx, i, g)
 }
 
-// leaveLocked is /tournament leave after the defer, under b.mu (batch 52: tDrop uses it too, bot audit T15).
+// leaveLocked is /tournament leave after the defer, under b.mu (batch 52: tDrop uses it too, bot audit T15). Batch 55
+// (U14): leave works any time; once sign-ups are closed (check-in, or the tournament runs) it can't be taken back, so
+// the player confirms first (leaveDo).
 func (b *Bot) leaveLocked(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig) {
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
-		b.editReply(i, "The tournament has started, so use `/tournament drop` to leave (you lose your remaining sets).")
+	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn && t.State != TStateRunning) {
+		b.editReply(i, "There's no tournament here to leave.")
 		return
 	}
-	ok, err := b.store.RemovePlayer(ctx, t.ID, i.Member.User.ID)
+	user := i.Member.User.ID
+	if t.State != TStateSignup {
+		ps, err := b.store.Players(ctx, t.ID)
+		if err != nil {
+			b.editReply(i, "Couldn't read the tournament. Try again.")
+			return
+		}
+		if !playingIn(ps, user) {
+			b.editReply(i, "You're not playing in **"+escapeName(t.Name)+"**.")
+			return
+		}
+		b.editReplyComps(i, LeavePromptText(t), confirmRow("Leave", discordgo.DangerButton, fmt.Sprintf("%slv:%d:%s", b17Prefix, t.ID, user),
+			"Stay", b17Prefix+"ls:"+user))
+		return
+	}
+	ok, err := b.store.RemovePlayer(ctx, t.ID, user)
 	if err != nil { // Batch 52 (bot audit T11): a DB error isn't "You weren't signed up."
 		log.Printf("tournament %d leave: %v", t.ID, err)
 		b.editReply(i, "Couldn't save that. Try again.")
@@ -303,6 +321,16 @@ func (b *Bot) leaveLocked(ctx context.Context, i *discordgo.InteractionCreate, g
 	}
 	b.renderTournament(ctx, t)
 	b.editReply(i, "You've left **"+escapeName(t.Name)+"**.")
+}
+
+// playingIn: user is a player of the tournament who hasn't dropped out.
+func playingIn(ps []TPlayer, user string) bool {
+	for _, p := range ps {
+		if p.ID == user && !p.Dropped {
+			return true
+		}
+	}
+	return false
 }
 
 // SeedPlayers orders players by rating (desc, ties by id) or randomly, and numbers the seeds from 1.
@@ -324,8 +352,34 @@ func SeedPlayers(ps []TPlayer, seeding string, rnd *mrand.Rand) []TPlayer {
 	return out
 }
 
+// tStart: /mod tournament start asks first (batch 55, U5): a private "Start Winter Cup with 12 players?" with Start
+// and Not yet; tStartDo runs it after Start.
 func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
+		b.editReply(i, "There's no tournament in sign-ups here.")
+		return
+	}
+	ps, err := b.store.Players(ctx, t.ID)
+	if err != nil || len(ps) < 2 {
+		b.editReply(i, "A tournament needs at least 2 players.")
+		return
+	}
+	text, yes := StartPrompt(t, ps)
+	if yes == "" {
+		b.editReply(i, text)
+		return
+	}
+	mod := i.Member.User.ID
+	b.editReplyComps(i, text, confirmRow(yes, discordgo.PrimaryButton, fmt.Sprintf("%sts:%d:%s:%s", b17Prefix, t.ID, t.State, mod),
+		"Not yet", b17Prefix+"tk:"+mod))
+}
+
+// tStartDo: the start (or the check-in) after the mod selected Start on the prompt for tournament tid in state.
+func (b *Bot) tStartDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, state string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
@@ -333,6 +387,10 @@ func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
 		b.editReply(i, "There's no tournament in sign-ups here.")
+		return
+	}
+	if t.ID != tid || t.State != state {
+		b.editReply(i, ChangedMeanwhileText)
 		return
 	}
 	ps, err := b.store.Players(ctx, t.ID)
@@ -567,24 +625,44 @@ func (b *Bot) onCheckInButton(i *discordgo.InteractionCreate, customID string) {
 	b.followup(i, "You're checked in. Good luck!")
 }
 
-// tDrop: a player drops out: before the start it is /tournament leave; after it, they forfeit their remaining sets.
+// tDrop: /tournament drop is /tournament leave since batch 55 (U14: one Leave; kept so the old command still works).
 func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
-	// Batch 52 (bot audit T15): deferred first (the tournament read came before any answer).
-	b.defer_(i, true)
+	b.tLeave(i, g)
+}
+
+// leaveDo: the player selected Leave on the prompt (tournament tid): check-in = off the list, running = out, with
+// their remaining sets forfeited (the old /tournament drop).
+func (b *Bot) leaveDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err == nil && t != nil && t.State != TStateRunning {
-		b.leaveLocked(ctx, i, g)
-		return
-	}
-	t, _, ok := b.activeRunning(ctx, i, g)
-	if !ok {
+	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	if err != nil || t == nil || t.ID != tid {
+		b.editReply(i, "That tournament is over.")
 		return
 	}
 	user := i.Member.User.ID
-	ps, _ := b.store.Players(ctx, t.ID)
+	if t.State != TStateRunning {
+		ok, err := b.store.RemovePlayer(ctx, t.ID, user)
+		if err != nil {
+			log.Printf("tournament %d leave: %v", t.ID, err)
+			b.editReply(i, "Couldn't save that. Try again.")
+			return
+		}
+		if !ok {
+			b.editReply(i, "You weren't signed up.")
+			return
+		}
+		b.renderTournament(ctx, t)
+		b.editReply(i, "You've left **"+escapeName(t.Name)+"**.")
+		return
+	}
+	ps, err := b.store.Players(ctx, t.ID)
+	if err != nil {
+		b.editReply(i, "Couldn't read the tournament. Try again.")
+		return
+	}
 	found := false
 	for k := range ps {
 		if ps[k].ID == user && !ps[k].Dropped {
@@ -601,8 +679,8 @@ func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	b.advance(ctx, t)
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s dropped out of **%s** (remaining sets forfeited).", mention(user), escapeName(t.Name)))
-	b.editReply(i, "You dropped out of **"+escapeName(t.Name)+"**. Your remaining sets are forfeited.")
+	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s left **%s** (remaining sets forfeited).", mention(user), escapeName(t.Name)))
+	b.editReply(i, "You left **"+escapeName(t.Name)+"**. Your remaining sets are forfeited.")
 }
 
 // SwissRoundMatches: the next round's matches (keys after the existing ones). Byes are decided at once.
@@ -935,12 +1013,57 @@ func (b *Bot) activeRunning(ctx context.Context, i *discordgo.InteractionCreate,
 	return t, ms, true
 }
 
+// tForfeit: /mod tournament forfeit asks first (batch 55, U5): "Remove Nate from Winter Cup?" with Remove Nate and
+// Keep Nate; tForfeitDo runs it.
 func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	b.defer_(i, true)
-	var u *discordgo.User
-	if id := optPlayerID(opts, "player"); id != "" { // batch 17c: the player picker sends the Discord id
-		u = &discordgo.User{ID: id}
+	player := optPlayerID(opts, "player") // batch 17c: the player picker sends the Discord id
+	ctx, cancel := b.ctx()
+	defer cancel()
+	t, _, ok := b.activeRunning(ctx, i, g)
+	if !ok {
+		return
 	}
+	if player == "" {
+		b.editReply(i, "Pick the player from the list.")
+		return
+	}
+	ps, err := b.store.Players(ctx, t.ID)
+	if err != nil {
+		b.editReply(i, "Couldn't read the tournament. Try again.")
+		return
+	}
+	if msg := forfeitRefusal(ps, i.Member.User.ID, player); msg != "" {
+		b.editReply(i, msg)
+		return
+	}
+	mod, name := i.Member.User.ID, b.quickName(g.GuildID, player)
+	b.editReplyComps(i, fmt.Sprintf("**Remove %s from %s?** Their open sets are lost and they're out of the tournament.",
+		mention(player), escapeName(t.Name)),
+		confirmRow(label("Remove "+name), discordgo.DangerButton, fmt.Sprintf("%stf:%d:%s:%s", b17Prefix, t.ID, player, mod),
+			label("Keep "+name), b17Prefix+"tk:"+mod))
+}
+
+// forfeitRefusal: why mod can't forfeit player out of a tournament with players ps ("" = they can).
+func forfeitRefusal(ps []TPlayer, mod, player string) string {
+	// A mod who still plays in this tournament doesn't forfeit others (that decides their sets); /tournament leave
+	// is for themselves (batch 16, owner).
+	if playingIn(ps, mod) {
+		return "You play in this tournament, so another mod has to remove players. (Use `/tournament leave` to leave it yourself.)"
+	}
+	for _, p := range ps {
+		if p.ID == player {
+			if p.Dropped {
+				return mention(player) + " is already out of this tournament."
+			}
+			return ""
+		}
+	}
+	return mention(player) + " isn't in this tournament."
+}
+
+// tForfeitDo: the forfeit after the mod selected Remove on the prompt.
+func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, player string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
@@ -949,38 +1072,33 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if !ok {
 		return
 	}
-	if u == nil {
-		b.editReply(i, "Pick the player from the list.")
+	if t.ID != tid {
+		b.editReply(i, ChangedMeanwhileText)
 		return
 	}
-	ps, _ := b.store.Players(ctx, t.ID)
-	// A mod who still plays in this tournament doesn't forfeit others (that decides their sets); /tournament drop
-	// is for themselves (batch 16, owner).
-	for _, p := range ps {
-		if p.ID == i.Member.User.ID && !p.Dropped {
-			b.editReply(i, "You play in this tournament, so another mod has to forfeit players. (Use `/tournament drop` to leave it yourself.)")
-			return
-		}
+	ps, err := b.store.Players(ctx, t.ID)
+	if err != nil {
+		b.editReply(i, "Couldn't read the tournament. Try again.")
+		return
 	}
-	found := false
+	if msg := forfeitRefusal(ps, i.Member.User.ID, player); msg != "" {
+		b.editReply(i, msg)
+		return
+	}
 	for k := range ps {
-		if ps[k].ID == u.ID {
-			ps[k].Dropped, found = true, true
+		if ps[k].ID == player {
+			ps[k].Dropped = true
 		}
-	}
-	if !found {
-		b.editReply(i, mention(u.ID)+" isn't in this tournament.")
-		return
 	}
 	if err := b.store.SavePlayers(ctx, t.ID, ps); err != nil { // Batch 52 (bot audit T11): was `_ =`
 		log.Printf("tournament %d forfeit: %v", t.ID, err)
 		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
-	log.Printf("tournament %d: mod %s forfeited %s", t.ID, i.Member.User.ID, u.ID)
+	log.Printf("tournament %d: mod %s forfeited %s", t.ID, i.Member.User.ID, player)
 	b.advance(ctx, t)
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s forfeited %s out of **%s**.", mention(i.Member.User.ID), mention(u.ID), escapeName(t.Name)))
-	b.editReply(i, mention(u.ID)+" forfeits and is out of **"+escapeName(t.Name)+"**.")
+	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s removed %s from **%s** (remaining sets forfeited).", mention(i.Member.User.ID), mention(player), escapeName(t.Name)))
+	b.editReply(i, mention(player)+" is out of **"+escapeName(t.Name)+"**; their remaining sets are forfeited.")
 }
 
 func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1107,14 +1225,31 @@ func (b *Bot) tNextRound(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.editReply(i, "Done: next round posted (or the tournament finished).")
 }
 
+// tCancel: /mod tournament cancel asks first (batch 55, U5; audit M47): "Cancel Winter Cup? … This can't be undone."
+// with Yes, cancel tournament and Keep it; tCancelDo runs it.
 func (b *Bot) tCancel(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	if err != nil || t == nil {
+		b.editReply(i, "There's no tournament to cancel.")
+		return
+	}
+	ps, _ := b.store.Players(ctx, t.ID)
+	mod := i.Member.User.ID
+	b.editReplyComps(i, CancelPromptText(t, len(ps)), confirmRow("Yes, cancel tournament", discordgo.DangerButton,
+		fmt.Sprintf("%stc:%d:%s", b17Prefix, t.ID, mod), "Keep it", b17Prefix+"tk:"+mod))
+}
+
+// tCancelDo: the cancel after the mod selected Yes on the prompt (tournament tid).
+func (b *Bot) tCancelDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	if err != nil || t == nil {
+	if err != nil || t == nil || t.ID != tid {
 		b.editReply(i, "There's no tournament to cancel.")
 		return
 	}

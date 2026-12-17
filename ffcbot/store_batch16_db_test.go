@@ -353,7 +353,7 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 		t.Fatal("changed:", got.Report.State)
 	}
 	// Another mod can.
-	b.onInteraction(b.s, button(testMain, member("777", testModRole), "mod:9:a"))
+	b55Do(t, b, fd.take, button(testMain, member("777", testModRole), "mod:9:a")) // batch 55: Yes on the prompt
 	if got, _ := s.Match(ctx, 9); got.Report.State != StateFinal {
 		t.Fatal(got.Report.State)
 	}
@@ -375,7 +375,7 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("forfeit", userOpt("player", "222"))))
-	if out := sentText(fd.take()); !strings.Contains(out, "another mod has to forfeit") {
+	if out := sentText(fd.take()); !strings.Contains(out, "another mod has to remove players") {
 		t.Fatal(out)
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMPlayable {

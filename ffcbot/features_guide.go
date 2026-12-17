@@ -19,7 +19,7 @@ func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
 			"• `/leaderboard`: the rating leaderboard (everyone or this server).\n" +
 			"• **Tiers:** pick the tier when you report. Each tier has its own leaderboard: `/leaderboard tier:A`.\n" +
 			"• **Looking for a battle:** the board where players share their friend codes. Get on it, or opt in to battle pings.\n" +
-			"• `/tournament`: join, leave or drop out, and see the bracket.\n" +
+			"• `/tournament`: join, leave, and see the bracket.\n" +
 			"• `/vivo`: stats, skills and tier of any vivosaur. `/tierlist`: the mods' tier list.\n" +
 			"• `/code`: your friend code. `/help`: how it works, connecting, and error codes (`/help error`).\n" +
 			"• `/settings`: hide from the leaderboard, unlink a game, or delete your data.\n" +

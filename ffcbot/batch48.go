@@ -138,7 +138,8 @@ const (
 func SamePersonReply(a, b string, mark, changed bool) string {
 	switch {
 	case mark && changed:
-		return fmt.Sprintf("%s and %s are marked as one player: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them: `/mod rating cancel-pair`.", mention(a), mention(b))
+		// Batch 55 (U16, wording audit M43): a button instead of the typed cancel-pair (SamePersonButtons).
+		return fmt.Sprintf("%s and %s are marked as one player: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them, select **Cancel their recent matches**.", mention(a), mention(b))
 	case mark:
 		return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
 	case changed:
@@ -182,7 +183,19 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 		b.modLogAll(ctx, fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPairAll(ctx, pa, pb)
 	}
-	b.editReply(i, SamePersonReply(pa, pb, mark, changed))
+	var comps []discordgo.MessageComponent
+	if mark && changed {
+		comps = SamePersonButtons(pa, pb, mod)
+	}
+	b.editReplyComps(i, SamePersonReply(pa, pb, mark, changed), comps)
+}
+
+// SamePersonButtons: "Cancel their recent matches" after a same-person mark (batch 55, U16): it opens the cancel-pair
+// preview (its own Yes / Keep them), for the mod who marked them.
+func SamePersonButtons(a, b, mod string) []discordgo.MessageComponent {
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: "Cancel their recent matches", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%scp:%s:%s:%s", b17Prefix, a, b, mod)},
+	}}}
 }
 
 // rerenderPairAll edits every open post of the pair (their note follows the lists).
@@ -255,16 +268,17 @@ func voidPairButtons(mod, a, b string, now time.Time) []discordgo.MessageCompone
 // cmdVoidPair: /mod rating void-pair a b (head mods: it reaches final matches). Deferred by cmdRatingPair (batch
 // 51, bot audit M2).
 func (b *Bot) cmdVoidPair(i *discordgo.InteractionCreate, g *GuildConfig, pa, pb string) {
+	none := []discordgo.MessageComponent{} // batch 55: also opened by a button (SamePersonButtons), whose button goes
 	if !b.isHeadMod(g, i.Member) {
-		b.editReply(i, HeadModOnlyText)
+		b.editReplyComps(i, HeadModOnlyText, none)
 		return
 	}
 	if PlayedIn(i.Member.User.ID, pa, pb) {
-		b.editReply(i, OwnMatchText)
+		b.editReplyComps(i, OwnMatchText, none)
 		return
 	}
 	if b.store == nil {
-		b.editReply(i, "Couldn't read the matches. Try again.")
+		b.editReplyComps(i, "Couldn't read the matches. Try again.", none)
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -272,12 +286,12 @@ func (b *Bot) cmdVoidPair(i *discordgo.InteractionCreate, g *GuildConfig, pa, pb
 	ms, err := b.pairVoidable(ctx, pa, pb)
 	if err != nil {
 		log.Printf("void pair: %v", err)
-		b.editReply(i, "Couldn't read the matches. Try again.")
+		b.editReplyComps(i, "Couldn't read the matches. Try again.", none)
 		return
 	}
 	text := VoidPairPreview(pa, pb, ms)
 	if len(ms) == 0 {
-		b.editReply(i, text)
+		b.editReplyComps(i, text, none)
 		return
 	}
 	b.editReplyComps(i, text, voidPairButtons(i.Member.User.ID, pa, pb, b.now()))

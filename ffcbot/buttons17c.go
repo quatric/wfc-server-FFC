@@ -16,6 +16,8 @@ func (b *Bot) onB17Button(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.onCorrectionButton(i, g, customID)
 	case strings.HasPrefix(rest, "sj:"), strings.HasPrefix(rest, "sl:"):
 		b.onSignupButton(i, g, rest)
+	case isConfirm55(rest): // batch 55: confirm55.go
+		b.onConfirm55(i, g, rest)
 	case isDashboardID(rest):
 		b.onDashboardButton(i, g, rest)
 	}

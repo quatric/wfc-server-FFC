@@ -116,7 +116,7 @@ func TestRTTournReadyAfterCancelPostgres(t *testing.T) {
 	tr := b17Start(t, b, rd, s, FormatDoubleElim)
 	ms, _ := s.TMatches(ctx, tr.ID)
 	th, a := ms[0].MsgChannel, ms[0].A
-	b.onInteraction(b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("cancel")))
+	b55Do(t, b, rd.take, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
 	if got, ok, _ := s.TournamentThread(ctx, th); !ok || !got.Archived {
 		t.Fatal("setup: thread not archived on cancel")
 	}

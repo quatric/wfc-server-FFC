@@ -400,7 +400,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	m := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Report: Report{State: StatePending, EndedAt: t0}}
 	m.Report.Answer(ClaimA, sc(3, 2, 1), t0)
 	row := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow)
-	if len(row.Components) != 3 || row.Components[0].(discordgo.Button).CustomID != "rep:7:agreea" ||
+	if len(row.Components) != 2 || row.Components[0].(discordgo.Button).CustomID != "rep:7:agreea" || // batch 55 (U8): no Didn't finish
 		row.Components[0].(discordgo.Button).Label != "✓ Agree: Nate 3–2 Tyra (1 draw)" {
 		t.Fatal(row.Components)
 	}
@@ -410,7 +410,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 		t.Fatal(s)
 	}
 	row = BattleButtons(m, "Nate", strings.Repeat("T", 50))[0].(discordgo.ActionsRow)
-	if len(row.Components) != 4 || row.Components[1].(discordgo.Button).CustomID != "rep:7:agreeb" ||
+	if len(row.Components) != 3 || row.Components[1].(discordgo.Button).CustomID != "rep:7:agreeb" ||
 		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✓ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
 		t.Fatal(row.Components)
 	}

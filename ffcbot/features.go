@@ -431,8 +431,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• One rating per Discord account, from **1000**. Same number of wins = a draw.",
 			fmt.Sprintf("• Vs the same player: **%d** rated a day, **%d** a week. Then only a draw, or a win by whoever won fewer of your matches, is rated.",
 				PairDailyRated, DefaultPairWeeklyRated), // batch 47
-			fmt.Sprintf("• In total: **%d** rated a day (resets 6 AM Eastern).", PlayerDailyRated),
-			"• Same console or home Wi-Fi (siblings): not rated until a mod allows the pair.", // batch 42
+			fmt.Sprintf("• Total: **%d** a day (%s).", PlayerDailyRated, DailyResetText(time.Now())), // batch 55 (U22): a Discord time
+			"• Same console or home Wi-Fi (siblings): not rated until a mod allows the pair.",        // batch 42
 			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
 			fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every 30 days keeps you on.",
 				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents),
@@ -448,7 +448,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Select **I want to battle** on the looking-for-battle board. Your friend code shows for 30 minutes, or until you select **Stop looking** or play.",
 			"• Then pick a tier (or **Other…** to type one). Select **I want to battle** again to change it.",
 			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• After a match, select **Rematch?** on its post.",
+			"• After a match, select **Ask for a rematch** on its post.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
@@ -459,7 +459,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
-			"• Leave: **Leave** on the post or `/tournament leave`. After the start: `/tournament drop` (you lose your remaining sets).",
+			"• Leave: **Leave** on the post or `/tournament leave`, any time. After the start you lose your remaining sets.",
 			"• Your set gets a private thread with your opponent. Select **Ready** there.",
 			"• Battle and report as usual. First to the wins needed (best of 1, 3 or 5) takes the set.",
 			"• Select **Ready** in time: if your opponent is ready and you aren't, you lose the set.",
@@ -823,6 +823,7 @@ func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
 				"• Past matches show \"(deleted player)\"; your opponents keep their results.",
 			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 				discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
+				discordgo.Button{Label: "Keep my data", Style: discordgo.SecondaryButton, CustomID: "forget:" + user + ":no"}, // batch 55 (WR-W82)
 			}}}},
 	})
 	if err != nil {
@@ -833,8 +834,12 @@ func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
 func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	parts := strings.Split(customID, ":")
 	user := i.Member.User.ID
-	if len(parts) != 3 || parts[1] != user || parts[2] != "yes" {
+	if len(parts) != 3 || parts[1] != user || (parts[2] != "yes" && parts[2] != "no") {
 		b.replyEphemeral(i, "That button isn't yours.")
+		return
+	}
+	if parts[2] == "no" { // batch 55 (WR-W82): "Keep my data"
+		b.updateComponentMessage(i, "Nothing was deleted.", nil)
 		return
 	}
 	b.updateComponentMessage(i, "Deleting your data…", nil) // batch 31: the button goes at once
@@ -1323,7 +1328,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles A won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: YYYY-MM-DD HH:MM Eastern (default: now)"},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: pick from the list, or type e.g. 2026-12-08 21:30 (default: now)", Autocomplete: true}, // batch 55 (U26)
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: no tier)",
 					Choices: tierChoices("No tier")}, // batch 44
 			}},
@@ -1379,9 +1384,9 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	tier, _ := parseTierCode(optString(opts, "tier")) // batch 44: omitted or "none" = no tier
 	at := b.now()
 	if raw := optString(opts, "time"); raw != "" {
-		t, err := time.ParseInLocation("2006-01-02 15:04", raw, b.zone())
-		if err != nil || t.After(b.now()) {
-			b.replyEphemeral(i, "Time must be a past time like `2026-12-08 21:30` (Eastern).")
+		t, ok := ParseWhen(raw, b.now(), b.zone()) // batch 55 (U26): a picked preset, or typed (when.go)
+		if !ok || t.After(b.now()) {
+			b.replyEphemeral(i, "Time must be a past time: pick one from the list, or type e.g. `2026-12-08 21:30` (Eastern).")
 			return
 		}
 		at = t

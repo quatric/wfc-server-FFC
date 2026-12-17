@@ -54,7 +54,7 @@ func TestBatch20OneHome(t *testing.T) {
 		"Nobody reports within": HelpDeadlines,
 		"**Score is wrong**":    HelpDeadlines,
 		"**2+ minute**":         HelpBattles,
-		"6 AM Eastern":          HelpRating,
+		"new day at <t:":        HelpRating, // batch 55 (U22): a Discord time
 		"36 XP":                 HelpLevels,
 		"never** change":        HelpTournaments,
 		"I want to battle":      HelpFinding,

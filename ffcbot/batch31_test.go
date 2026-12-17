@@ -125,14 +125,39 @@ func b31Reply(t *testing.T, calls []discordCall) string {
 	return ""
 }
 
+// b31Unlink: /mod unlink-player by mod for target with fc ("" = "all", batch 55: a game must be picked), then Yes on
+// the prompt (batch 55, U5): nothing is unlinked before it. Returns the calls of the press.
+func b31Unlink(t *testing.T, b *Bot, fd *fakeDiscord, api *b31API, mod, target, fc string) []discordCall {
+	t.Helper()
+	if fc == "" {
+		fc = unlinkAll
+	}
+	b.onInteraction(b.s, b31Slash(t, mod, target, fc))
+	calls := fd.take()
+	if len(api.got()) != 0 {
+		t.Fatal("unlinked before Yes:", sentText(calls))
+	}
+	var yes string
+	for _, id := range customIDs(calls) {
+		if strings.HasPrefix(id, "x17:ul:") {
+			yes = id
+		}
+	}
+	if yes == "" {
+		return calls // no prompt (a refusal): its calls
+	}
+	b.onInteraction(b.s, button(testMain, member(mod, testModRole), yes))
+	return fd.take()
+}
+
 func TestBatch31ModUnlinkPlayerSelf(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
 	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, b31Slash(t, b31Owner, b31Owner, ""))
+	calls := b31Unlink(t, b, fd, api, b31Owner, b31Owner, "")
 	if u := api.got(); len(u) != 1 || u[0]["profile_id"] != float64(1000000004) || u[0]["mod"] != true || u[0]["discord_id"] != b31Owner {
 		t.Fatalf("%+v", u)
 	}
-	if r := b31Reply(t, fd.take()); r != "Unlinked 1 game from <@"+b31Owner+">." {
+	if r := b31Reply(t, calls); r != "Unlinked 1 game from <@"+b31Owner+">." {
 		t.Fatal(r)
 	}
 }
@@ -147,11 +172,10 @@ func TestBatch31ModUnlinkPlayerFailuresNamed(t *testing.T) {
 			b31Profile("1000000007", "Second", "210987654321") + `]}`,
 			fail: map[uint32]func(http.ResponseWriter){1000000004: fail}}
 		b, fd := b31Bot(t, api)
-		b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
+		calls := b31Unlink(t, b, fd, api, testMod, b31Owner, "")
 		if u := api.got(); len(u) != 2 {
 			t.Fatalf("%+v", u)
 		}
-		calls := fd.take()
 		r := b31Reply(t, calls)
 		if !strings.HasPrefix(r, "Unlinked 1 game from <@"+b31Owner+">.") || !strings.Contains(r, "Couldn't unlink: **Toto** (123456 789012)") ||
 			strings.Contains(r, "Second") {
@@ -165,8 +189,7 @@ func TestBatch31ModUnlinkPlayerFailuresNamed(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
 		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
 	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, b31Slash(t, b31Owner, b31Owner, ""))
-	if r := b31Reply(t, fd.take()); !strings.Contains(r, "Couldn't unlink: **Toto**") {
+	if r := b31Reply(t, b31Unlink(t, b, fd, api, b31Owner, b31Owner, "")); !strings.Contains(r, "Couldn't unlink: **Toto**") {
 		t.Fatal(r)
 	}
 }
@@ -174,16 +197,14 @@ func TestBatch31ModUnlinkPlayerFailuresNamed(t *testing.T) {
 func TestBatch31ModUnlinkPlayerNothingLinkedAndFriendCode(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[]}`}
 	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
-	if r, u := b31Reply(t, fd.take()), api.got(); r != "<@"+b31Owner+"> has no linked game." || len(u) != 0 {
+	if r, u := b31Reply(t, b31Unlink(t, b, fd, api, testMod, b31Owner, "")), api.got(); r != "<@"+b31Owner+"> has no linked game." || len(u) != 0 {
 		t.Fatal(r, u)
 	}
 	// friend_code picks one profile of two.
 	api = &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `,` +
 		b31Profile("1000000007", "Second", "210987654321") + `]}`}
 	b, fd = b31Bot(t, api)
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, "2109 8765 4321"))
-	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 ||
+	if r, u := b31Reply(t, b31Unlink(t, b, fd, api, testMod, b31Owner, "2109 8765 4321")), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 ||
 		u[0]["profile_id"] != float64(1000000007) {
 		t.Fatal(r, u)
 	}
@@ -210,8 +231,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
 	b, fd := b31Bot(t, api)
 	kv := &memKV{m: map[string]string{metaLinkedRole + testMain: "r1"}}
 	b.ux.meta = kv
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
-	calls := fd.take()
+	calls := b31Unlink(t, b, fd, api, testMod, b31Owner, "")
 	if r := b31Reply(t, calls); r != "<@"+b31Owner+"> has no linked game." || len(api.got()) != 0 {
 		t.Fatal(r)
 	}
@@ -224,8 +244,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
 	api = &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
 	b, fd = b31Bot(t, api)
 	b.ux.meta = kv
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
-	if out := sentText(fd.take()); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/"+b31Owner+"/roles/r1") ||
+	if out := sentText(b31Unlink(t, b, fd, api, testMod, b31Owner, "")); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/"+b31Owner+"/roles/r1") ||
 		!strings.Contains(out, "unlinked 1 game") {
 		t.Fatal(out)
 	}

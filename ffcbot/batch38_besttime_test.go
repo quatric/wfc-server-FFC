@@ -132,11 +132,13 @@ func TestBatch38BestTimePostgres(t *testing.T) {
 	b2.now = b.now
 	raw, _ := json.Marshal(buckets38(now, 7, 1, 5))
 	_ = s.SetMeta(ctx, onlineMetaKey, string(raw))
-	if line := b2.bestTimeLine(); line != "**Busiest time:** 9–11 PM ET (last 7 days)" {
+	// Batch 55 (U22): Discord times (each reader's own zone), the next 9–11 PM New York time.
+	want := "**Busiest time:** " + BestTimeLocal(21, now) + " (last 7 days)"
+	if line := b2.bestTimeLine(); line != want || !strings.Contains(line, "<t:") || strings.Contains(line, "ET") {
 		t.Fatal(line)
 	}
 	es, _ := b2.weeklyEmbeds17b(ctx, b2.cfg().Guilds[0])
-	if len(es) != 1 || !strings.Contains(es[0].Description, "**Busiest time:** 9–11 PM ET") {
+	if len(es) != 1 || !strings.Contains(es[0].Description, want) {
 		t.Fatal(es)
 	}
 }

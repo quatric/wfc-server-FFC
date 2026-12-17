@@ -148,10 +148,19 @@ func HourProfile(m map[string]HourBucket, now time.Time) (avg [24]float64, days 
 // isn't enough data (an hour sampled on fewer than bestTimeMinDays of the last bestTimeDays days) or nobody is
 // usually on (under one player on average).
 func BestTime(m map[string]HourBucket, now time.Time) (string, bool) {
+	best, ok := BestHour(m, now)
+	if !ok {
+		return "", false
+	}
+	return HourRange(best, (best+2)%24) + " ET", true
+}
+
+// BestHour: the New York hour that starts BestTime's two hours.
+func BestHour(m map[string]HourBucket, now time.Time) (int, bool) {
 	avg, days := HourProfile(m, now)
 	for _, d := range days {
 		if d < bestTimeMinDays {
-			return "", false
+			return 0, false
 		}
 	}
 	best, bestScore := 0, -1.0
@@ -161,9 +170,20 @@ func BestTime(m map[string]HourBucket, now time.Time) (string, bool) {
 		}
 	}
 	if bestScore/2 < 1 {
-		return "", false
+		return 0, false
 	}
-	return HourRange(best, (best+2)%24) + " ET", true
+	return best, true
+}
+
+// BestTimeLocal: BestTime's two hours as Discord times ("<t:…:t>–<t:…:t>"), the next time they come round after now,
+// so each player reads them in their own time zone (batch 55, U22: was "9–11 PM ET").
+func BestTimeLocal(hour int, now time.Time) string {
+	l := now.In(bestTimeLoc)
+	from := time.Date(l.Year(), l.Month(), l.Day(), hour, 0, 0, 0, bestTimeLoc)
+	if from.Before(l) {
+		from = time.Date(l.Year(), l.Month(), l.Day()+1, hour, 0, 0, 0, bestTimeLoc)
+	}
+	return ts(from, "t") + "–" + ts(from.Add(2*time.Hour), "t")
 }
 
 // HourRange: "9–11 PM", "11 PM–1 AM", "12–2 PM".
@@ -198,8 +218,8 @@ func (b *Bot) bestTimeLine() string {
 	if !b.loadOnline(ctx) {
 		return ""
 	}
-	if s, ok := BestTime(st.buckets, b.now()); ok {
-		return "**Busiest time:** " + s + " (last 7 days)"
+	if h, ok := BestHour(st.buckets, b.now()); ok {
+		return "**Busiest time:** " + BestTimeLocal(h, b.now()) + " (last 7 days)"
 	}
 	return ""
 }

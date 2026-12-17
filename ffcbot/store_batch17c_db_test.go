@@ -288,7 +288,7 @@ func b17Start(t *testing.T, b *Bot, rd *routeDiscord17c, s *Store, format string
 		_, _ = s.AddPlayer(ctx, tr.ID, id, 1100-float64(k))
 	}
 	rd.take()
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
 	tr, _ = s.Tournament(ctx, tr.ID)
 	if tr.State != TStateRunning {
 		t.Fatal(tr.State, sent17(rd.take()))
@@ -370,7 +370,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 		t.Fatal("not archived again")
 	}
 	// A forfeit takes the role from that player only.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("forfeit", strOpt("player", "1004"))))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("forfeit", strOpt("player", "1004")))) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if countCalls(calls, "DELETE", "/members/1004/roles/role17") != 1 || countCalls(calls, "DELETE", "/roles/role17") != 1 {
 		t.Fatal(sent17(calls))
@@ -380,7 +380,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 		t.Fatal(held)
 	}
 	// Cancel: everyone loses the role, every thread is archived.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if countCalls(calls, "DELETE", "/roles/role17") != 3 {
 		t.Fatal(sent17(calls))
@@ -479,13 +479,13 @@ func TestTournamentEventPostgres(t *testing.T) {
 	if n := countCalls(rd.take(), "PATCH", "/scheduled-events/"); n != 0 {
 		t.Fatal(n)
 	}
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if countCalls(calls, "PATCH", "/guilds/off/scheduled-events/1") != 1 || !strings.Contains(sent17(calls), `"status":2`) ||
 		!strings.Contains(sent17(calls), "Stage: Sign-ups → Round 1 of 2 → Final standings") {
 		t.Fatal(sent17(calls))
 	}
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if !strings.Contains(sent17(calls), `"status":3`) { // live: ended, not cancelled
 		t.Fatal(sent17(calls))
@@ -497,7 +497,7 @@ func TestTournamentEventPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Spring Cup"), strOpt("format", FormatSwiss),
 		intOpt("best_of", 1), strOpt("signup_deadline", "in 2 hours"))))
 	rd.take()
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
 	if out := sent17(rd.take()); !strings.Contains(out, `"status":4`) {
 		t.Fatal(out)
 	}
@@ -507,7 +507,7 @@ func TestTournamentEventPostgres(t *testing.T) {
 	if countCalls(calls, "POST", "/scheduled-events") != 0 || !strings.Contains(sent17(calls), "give `starts_at`") {
 		t.Fatal(sent17(calls))
 	}
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
 	rd.take()
 	// No permission: no event; the reply says so (batch 43: no mod-log line, the journal has it).
 	rd.fail["POST /api/v9/guilds/off/scheduled-events"] = true
@@ -558,7 +558,7 @@ func TestSignupButtonsPostgres(t *testing.T) {
 		b.onInteraction(b.s, button(testOff, member(id), join))
 	}
 	rd.take()
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
 	if out := sent17(rd.take()); !strings.Contains(out, `"components":[]`) {
 		t.Fatal("buttons kept after the start", out)
 	}
@@ -651,7 +651,16 @@ func TestModDashboardPostgres(t *testing.T) {
 	if len(ids) != 3 || ids[0] != "x17:ds:31:a" || !strings.Contains(sent17(calls), `"flags":64`) {
 		t.Fatal(sent17(calls))
 	}
+	// Batch 55 (U5): the choice first asks (in place of the private copy); nothing is decided before Yes.
 	b.onInteraction(b.s, button(testMain, mod, ids[1]))
+	calls = rd.take()
+	if yes := b55YesID(calls); yes != "x17:mq:31:b:"+testMod || !strings.Contains(sent17(calls), "Is <@1002>'s score right") {
+		t.Fatal(sent17(calls))
+	}
+	if m, _ := s.Match(ctx, 31); m.Report.State != StateDisputed {
+		t.Fatal("decided before Yes", m.Report.State)
+	}
+	b.onInteraction(b.s, button(testMain, mod, "x17:mq:31:b:"+testMod))
 	calls = rd.take()
 	if out := sent17(calls); !strings.Contains(out, "Decided by <@"+testMod+">") || !strings.Contains(out, "decided the score disagreement of match `#31`") {
 		t.Fatal(out)

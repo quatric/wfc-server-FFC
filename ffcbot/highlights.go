@@ -121,8 +121,14 @@ func WeeklyStats(ms []*Match, newPlayers []string, badges []Achievement, keep fu
 	return w
 }
 
-// HighlightsEmbed: the weekly post's highlights embed; nil when the week had nothing to show.
-func HighlightsEmbed(w WeekStats) *discordgo.MessageEmbed {
+// HighlightsEmbed: the weekly post's highlights embed with mentions; nil when the week had nothing to show.
+func HighlightsEmbed(w WeekStats) *discordgo.MessageEmbed { return HighlightsEmbedNames(w, mention) }
+
+// HighlightsEmbedNames is HighlightsEmbed with each player shown by who (batch 55, U20: display names, since an
+// embed mention of a member the phone app hasn't loaded shows as "@unknown-user").
+func HighlightsEmbedNames(w WeekStats, who func(id string) string) *discordgo.MessageEmbed {
+	mention := who
+	mentionList := func(ids []string) string { return nameList(ids, who) }
 	var lines []string
 	if w.ActiveN > 0 {
 		lines = append(lines, fmt.Sprintf("**Most active:** %s · %s", mention(w.Active), plural(w.ActiveN, "match", "matches")))
@@ -160,13 +166,16 @@ func HighlightsEmbed(w WeekStats) *discordgo.MessageEmbed {
 }
 
 // mentionList: "<@1>, <@2> …and N more".
-func mentionList(ids []string) string {
+func mentionList(ids []string) string { return nameList(ids, mention) }
+
+// nameList: "Nate, Tyra …and N more", each id shown by who.
+func nameList(ids []string, who func(id string) string) string {
 	var parts []string
 	for k, id := range ids {
 		if k == highlightsMaxNames {
 			return strings.Join(parts, ", ") + fmt.Sprintf(" …and %d more", len(ids)-k)
 		}
-		parts = append(parts, mention(id))
+		parts = append(parts, who(id))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -199,7 +208,13 @@ func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) ([]*discordgo.
 		keep = func(id string) bool { return shown(id) && b.isMember(g.GuildID, id) }
 	}
 	// batch 38: + "Busiest: 9–11 PM ET" when the bot has enough online samples (batch38_besttime.go)
-	if e := WithBestTime(HighlightsEmbed(WeeklyStats(ms, newPlayers, badges, keep)), b.bestTimeLine()); e != nil {
+	who := func(id string) string { // batch 55 (U20): names in the card
+		if n := b.displayName(g.GuildID, id); n != "" && n != "(left the server)" && !IsTombstone(id) {
+			return escapeName(n)
+		}
+		return mention(id)
+	}
+	if e := WithBestTime(HighlightsEmbedNames(WeeklyStats(ms, newPlayers, badges, keep), who), b.bestTimeLine()); e != nil {
 		return []*discordgo.MessageEmbed{e}, nil
 	}
 	return nil, nil

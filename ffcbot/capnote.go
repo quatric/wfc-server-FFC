@@ -123,7 +123,7 @@ func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time
 			// Batch 53 (wording audit W50): a Discord timestamp, so each player reads it in their own time zone.
 			return t + " (resets " + ts(reset, "t") + ", " + ts(reset, "R") + ")"
 		}
-		return t + " (resets 6 AM Eastern)"
+		return t + " (" + DailyResetText(time.Now()) + ")" // batch 55 (U22): a Discord time
 	}
 	var full []string
 	seen := map[string]bool{}

@@ -80,27 +80,28 @@ func TestRedteamPartnerModTransfersVictimToSelfPostgres(t *testing.T) {
 func TestRedteamPartnerModUnlinksAnyonePostgres(t *testing.T) {
 	b, fd, fs, _ := rtBot(t)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"`+rtVictim+`","name":"Nate","friend_code":"123456789012"}]}`)
-	b.onInteraction(b.s, slash(testOff, member(rtAlt), "mod", subOpt("unlink-player", rtUser("user", rtVictim))))
+	b.onInteraction(b.s, slash(testOff, member(rtAlt), "mod", subOpt("unlink-player", rtUser("user", rtVictim), strOpt("friend_code", "all"))))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) > 0 {
 		t.Errorf("FINDING: a player unlinked someone: %v", got)
 	}
 	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
 		t.Error(out)
 	}
-	b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("unlink-player", rtUser("user", rtVictim))))
+	// Batch 55 (U5, U26): a game is picked ("all" here) and Yes selected on the prompt.
+	b55Do(t, b, fd.take, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("unlink-player", rtUser("user", rtVictim), strOpt("friend_code", "all"))))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) != 1 {
 		t.Errorf("batch 54: a partner-server mod unlinks: %v", got)
 	}
 	fd.take()
 	// Themselves: allowed.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":6,"discord_id":"`+rtRogueMod+`","name":"Rog","friend_code":"123456789013"}]}`)
-	b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("unlink-player", rtUser("user", rtRogueMod))))
+	b55Do(t, b, fd.take, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("unlink-player", rtUser("user", rtRogueMod), strOpt("friend_code", "all"))))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) != 1 {
 		t.Errorf("a mod unlinking themselves: %v", got)
 	}
 	// A head mod: allowed.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"`+rtVictim+`","name":"Nate","friend_code":"123456789012"}]}`)
-	b.onInteraction(b.s, slash(testMain, member("4243", testModRole, "head"), "mod", subOpt("unlink-player", rtUser("user", rtVictim))))
+	b55Do(t, b, fd.take, slash(testMain, member("4243", testModRole, "head"), "mod", subOpt("unlink-player", rtUser("user", rtVictim), strOpt("friend_code", "123456789012"))))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) != 1 {
 		t.Errorf("a head mod: %v", got)
 	}

@@ -183,7 +183,9 @@ func finalNotes(m *Match) string {
 // battleHead: the post's head line, "**@A vs @B** · <time> · 12 min · `#7`" (both players mentioned: the post's
 // pings, batch 21: each in their home server only).
 func battleHead(m *Match) string {
-	return iconPrefix("ui_vs") + fmt.Sprintf("**%s vs %s** · %s · %s · `#%d`", mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), m.ID)
+	// Batch 55 (U22): the short time ("8:15 PM", in each reader's own zone; the post itself carries the date), so
+	// the head line fits on a phone.
+	return iconPrefix("ui_vs") + fmt.Sprintf("**%s vs %s** · %s · %s · `#%d`", mention(m.A), mention(m.B), ts(m.StartedAt, "t"), minutes(m.DurationS), m.ID)
 }
 
 // FinalLine: "@W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more
@@ -257,9 +259,12 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
 		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
 	}
-	row = append(row,
-		discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"},
-		discordgo.Button{Label: "Didn't finish", Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dnf"})
+	// Batch 55 (U8): "Didn't finish" is on the who-won card (Report score), so the post keeps only Agree and Report
+	// score. A tournament set has no card (Report score opens the battle form), so its post keeps the button.
+	row = append(row, discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"})
+	if m.TID != 0 {
+		row = append(row, discordgo.Button{Label: "Didn't finish", Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dnf"})
+	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 

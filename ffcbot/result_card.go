@@ -12,7 +12,7 @@ import (
 //
 //	content: **@Nate vs @Tyra** · <time> · 12 min · `#7`     (the head line: the same mentions, so the same pings)
 //	title:   #7 · rated
-//	text:    @Nate won **3–2** vs @Tyra
+//	text:    Nate won **3–2** vs Tyra                         (batch 55: names, not mentions)
 //	         Nate 1512 ↑12 · Tyra 1488 ↓12                   (ui_up/ui_down icons when uploaded)
 //	thumb:   the Win banner (a draw: the Draw banner); none when the banner isn't uploaded
 //
@@ -52,15 +52,17 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 		return escapeName(truncRunes(name, 32))
 	}
 	nA, nB := plain(m.A, nameA), plain(m.B, nameB)
-	w, l, nw, nl, ww, lw, dw, dl, rw, rl := m.A, m.B, nA, nB, sc.A, sc.B, m.DeltaA, m.DeltaB, m.AfterA, m.AfterB
+	nw, nl, ww, lw, dw, dl, rw, rl := nA, nB, sc.A, sc.B, m.DeltaA, m.DeltaB, m.AfterA, m.AfterB
 	if sc.B > sc.A {
-		w, l, nw, nl, ww, lw, dw, dl, rw, rl = m.B, m.A, nB, nA, sc.B, sc.A, m.DeltaB, m.DeltaA, m.AfterB, m.AfterA
+		nw, nl, ww, lw, dw, dl, rw, rl = nB, nA, sc.B, sc.A, m.DeltaB, m.DeltaA, m.AfterB, m.AfterA
 	}
+	// Batch 55 (U20): names, not mentions, inside the card (on phones an embed mention of a member the app hasn't
+	// loaded shows as "@unknown-user"); the head line above the card keeps the mentions (and the pings).
 	var line, banner string
 	if ww == lw {
-		line, banner = fmt.Sprintf("%s drew **%d–%d** vs %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws), "card_draw"
+		line, banner = fmt.Sprintf("%s drew **%d–%d** vs %s%s", nA, sc.A, sc.B, nB, draws), "card_draw"
 	} else {
-		line, banner = fmt.Sprintf("%s won **%d–%d** vs %s%s", mention(w), ww, lw, mention(l), draws), "card_win"
+		line, banner = fmt.Sprintf("%s won **%d–%d** vs %s%s", nw, ww, lw, nl, draws), "card_win"
 	}
 	// Batch 53 (wording audit W29): the match number is in the head line above the card, not twice.
 	title := "Result"

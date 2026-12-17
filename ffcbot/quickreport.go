@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
@@ -30,7 +31,8 @@ const (
 	pickEven   = "even"
 	pickDNF    = "dnf"
 	pickCounts = "counts"
-	pickCard   = "card" // /reports: open the card as a new private message (the list stays)
+	pickCard   = "card"  // /reports: open the card as a new private message (the list stays)
+	pickAgree  = "agree" // batch 55 (U10): "That's right" = the other player's answer, as it is
 )
 
 // winner: 1 = A won more, -1 = B won more, 0 = even; ok=false for no score (none, didn't finish).
@@ -117,6 +119,50 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 	}
 }
 
+// ResultPickerFor: the who-won card for side, with tier; when the other player (otherName) already answered something
+// else, their answer comes first with **That's right** (batch 55, U10), so agreeing from the card is one tap.
+func ResultPickerFor(m *Match, side, tier, otherName string) (string, []discordgo.MessageComponent) {
+	text, comps := ResultPickerTier(m, tier)
+	mine, other := m.Report.ClaimA, m.Report.ClaimB
+	if side == ClaimB {
+		mine, other = other, mine
+	}
+	if other == ClaimNone || other == mine || m.TID != 0 {
+		return text, comps
+	}
+	head := "**" + otherName + " says: " + saysText(side, other) + ".**\nRight? Select **That's right**. If not, pick who won."
+	agree := discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "That's right", Style: discordgo.SuccessButton,
+		CustomID: uxPrefix + "q:" + strconv.FormatInt(m.ID, 10) + ":" + pickAgree + ":" + tierCode(tier)}}}
+	return head + "\n" + strings.TrimPrefix(text, "**Who won?**\n"), append([]discordgo.MessageComponent{agree}, comps...)
+}
+
+// saysText: another player's claim as side reads it: "you won 3–1", "you lost 1–3", "a draw 2–2" (with draws and
+// the tier: "you won 3–1, 1 draw · A tier"), or "it didn't finish".
+func saysText(side, claim string) string {
+	sc, ok := ParseClaim(claim)
+	if !ok {
+		return "it didn't finish"
+	}
+	my, their := sc.A, sc.B
+	if side == ClaimB {
+		my, their = sc.B, sc.A
+	}
+	t := fmt.Sprintf("a draw %d–%d", my, their)
+	switch {
+	case my > their:
+		t = fmt.Sprintf("you won %d–%d", my, their)
+	case my < their:
+		t = fmt.Sprintf("you lost %d–%d", my, their)
+	}
+	if sc.D > 0 {
+		t += ", " + plural(sc.D, "draw", "draws")
+	}
+	if tr := ClaimTier(claim); tr != "" {
+		t += " · " + TierName(tr)
+	}
+	return t
+}
+
 // countsButton: "Add battle counts" for match id (opens the score form), no tier.
 func countsButton(id int64) discordgo.MessageComponent { return countsButtonTier(id, "") }
 
@@ -147,7 +193,8 @@ func ReportTier(m *Match, side string) string {
 
 // openResultPicker: the who-won card, privately (it replaces the private message it was opened from, e.g. Fix mine).
 func (b *Bot) openResultPicker(i *discordgo.InteractionCreate, m *Match) {
-	text, comps := ResultPickerTier(m, ReportTier(m, SideOf(m, i.Member.User.ID)))
+	side := SideOf(m, i.Member.User.ID)
+	text, comps := ResultPickerFor(m, side, ReportTier(m, side), escapeName(b.quickName(i.GuildID, OtherPlayer(m, side))))
 	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps}); err != nil {
 		log.Printf("who-won card %d: %v", m.ID, err)
 	}
@@ -173,7 +220,8 @@ func (b *Bot) onQuickTier(i *discordgo.InteractionCreate, rest string) {
 		b.replyEphemeral(i, "That match can't be found.")
 		return
 	}
-	if SideOf(m, i.Member.User.ID) == "" {
+	side := SideOf(m, i.Member.User.ID)
+	if side == "" {
 		b.replyEphemeral(i, NotYourMatchText(m))
 		return
 	}
@@ -181,7 +229,7 @@ func (b *Bot) onQuickTier(i *discordgo.InteractionCreate, rest string) {
 		b.replyEphemeral(i, "This match is already final.")
 		return
 	}
-	text, comps := ResultPickerTier(m, tier)
+	text, comps := ResultPickerFor(m, side, tier, escapeName(b.quickName(i.GuildID, OtherPlayer(m, side))))
 	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps}); err != nil {
 		log.Printf("who-won card tier %d: %v", m.ID, err)
 	}
@@ -207,7 +255,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		tier = t
 	}
 	switch pick {
-	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard:
+	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard, pickAgree:
 	default:
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
@@ -239,7 +287,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		tier = "" // tournament sets have no tier
 	}
 	if pick == pickCard && m.TID == 0 {
-		text, comps := ResultPickerTier(m, tier)
+		text, comps := ResultPickerFor(m, side, tier, escapeName(b.quickName(i.GuildID, OtherPlayer(m, side))))
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
 			Data: &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
 		}); err != nil {
@@ -268,6 +316,13 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	// Batch 52 (bot audit M15): the other player's claim is read under b.mu, with the save (was: from the read
 	// above, which may be stale by then).
 	if !b.applyClaimWith(i, id, side, func(fresh *Match) string {
+		if pick == pickAgree { // batch 55 (U10): their answer as it is now (none any more: nothing changes)
+			claim, adopted = fresh.Report.ClaimB, true
+			if side == ClaimB {
+				claim = fresh.Report.ClaimA
+			}
+			return claim
+		}
 		if pick != pickDNF {
 			other := fresh.Report.ClaimB
 			if side == ClaimB {

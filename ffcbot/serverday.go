@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata" // zone data inside the binary: the systemd sandbox may not expose /usr/share/zoneinfo
 )
@@ -76,3 +77,19 @@ var defaultServerDay = func() DayFunc {
 	}
 	return f
 }()
+
+// helpDayCfg: the config whose rating_day the help text names (batch 55, U22); set where the bot stores its config.
+var helpDayCfg atomic.Pointer[Config]
+
+// DailyResetText: "new day at <t:…:t>" (the configured server-day reset as a Discord time, so each player reads it
+// in their own time zone; batch 55, U22: was "resets 6 AM Eastern").
+func DailyResetText(now time.Time) string {
+	r := NextReset(now, DefaultDayZone, DefaultDayResetHour)
+	if c := helpDayCfg.Load(); c != nil {
+		r = c.NextDayReset(now)
+	}
+	if r.IsZero() {
+		return "new day every day"
+	}
+	return "new day at " + ts(r, "t")
+}

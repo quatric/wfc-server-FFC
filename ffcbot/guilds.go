@@ -363,6 +363,7 @@ func (b *Bot) reloadConfig() {
 		listed[g.GuildID] = true
 	}
 	b.cfgp.Store(&merged)
+	helpDayCfg.Store(&merged) // batch 55: the help's reset time
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.reloadGuilds(ctx)

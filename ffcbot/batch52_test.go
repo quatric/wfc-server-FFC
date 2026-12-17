@@ -221,7 +221,7 @@ func TestBatch52NextReset(t *testing.T) {
 	if s := CapsLeftTextReset(DayCount{Total: PlayerDailyRated}, nil, reset); !strings.Contains(s, fmt.Sprintf("resets <t:%d:t>, <t:%d:R>", reset.Unix(), reset.Unix())) {
 		t.Fatal(s)
 	}
-	if s := CapsLeftText(DayCount{Total: PlayerDailyRated}, nil); !strings.Contains(s, "6 AM Eastern") {
+	if s := CapsLeftText(DayCount{Total: PlayerDailyRated}, nil); !strings.Contains(s, "(new day at <t:") || strings.Contains(s, "Eastern") { // batch 55 (U22)
 		t.Fatal(s)
 	}
 }
