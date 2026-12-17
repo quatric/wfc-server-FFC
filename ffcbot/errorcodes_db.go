@@ -219,7 +219,7 @@ func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 	}
 	b.forgetErrorCache()
 	log.Printf("mod %s edited error %s", i.Member.User.ID, rangeText(from, to))
-	b.modLogAll(ctx, fmt.Sprintf("%s edited the /help error text of %s: %s", mention(i.Member.User.ID), rangeText(from, to), escapeName(title))) // batch 54: a mod action
+	b.modAct(ctx, true, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActErrorEdit, Target: rangeText(from, to)}, fmt.Sprintf("%s edited the /help error text of %s: %s", mention(i.Member.User.ID), rangeText(from, to), escapeName(title))) // batch 54: a mod action
 	cfg := b.cfg()
 	b.replyEphemeral(i, truncRunes("Saved. /help error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
 }

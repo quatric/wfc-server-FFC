@@ -191,7 +191,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if !t.SignupDeadline.IsZero() {
 		dl = " Sign-ups close " + WhenConfirm(t.SignupDeadline) + "."
 	}
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s created the tournament **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s created the tournament **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
 	if !startsAt.IsZero() {
 		dl += " Starts " + WhenConfirm(startsAt) + "."
 	}
@@ -414,7 +414,7 @@ func (b *Bot) tStartDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64
 		b.editReply(i, msg)
 		return
 	}
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s started **%s** with %d players.", mention(i.Member.User.ID), escapeName(t.Name), len(ps)))
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s started **%s** with %d players.", mention(i.Member.User.ID), escapeName(t.Name), len(ps)))
 	b.editReply(i, fmt.Sprintf("**%s** has started with %d players.", escapeName(t.Name), len(ps)))
 }
 
@@ -1097,7 +1097,7 @@ func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	}
 	log.Printf("tournament %d: mod %s forfeited %s", t.ID, i.Member.User.ID, player)
 	b.advance(ctx, t)
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s removed %s from **%s** (remaining sets forfeited).", mention(i.Member.User.ID), mention(player), escapeName(t.Name)))
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s removed %s from **%s** (remaining sets forfeited).", mention(i.Member.User.ID), mention(player), escapeName(t.Name)))
 	b.editReply(i, mention(player)+" is out of **"+escapeName(t.Name)+"**; their remaining sets are forfeited.")
 }
 
@@ -1143,7 +1143,7 @@ func (b *Bot) applySetResult(ctx context.Context, g *GuildConfig, mod string, t 
 	_ = b.store.SaveTMatches(ctx, t.ID, ms)
 	log.Printf("tournament %d: mod %s set match %d to %d-%d", t.ID, mod, n, aw, bw)
 	b.advance(ctx, t)
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s set **%s** set %d to %s %d–%d %s.", mention(mod), escapeName(t.Name), n, mention(m.A), aw, bw, mention(m.B)))
+	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s set **%s** set %d to %s %d–%d %s.", mention(mod), escapeName(t.Name), n, mention(m.A), aw, bw, mention(m.B)))
 	return fmt.Sprintf("Set #%d is now %s %d–%d %s.", n, mention(m.A), aw, bw, mention(m.B))
 }
 
@@ -1261,7 +1261,7 @@ func (b *Bot) tCancelDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 	}
 	b.closeCancelled(ctx, t) // batch 52 (bot audit T13)
 	log.Printf("tournament %d cancelled by %s", t.ID, i.Member.User.ID)
-	b.modLog(ctx, g.GuildID, fmt.Sprintf("%s cancelled **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s cancelled **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
 	b.renderTournament(ctx, t)
 	b.editReply(i, "**"+escapeName(t.Name)+"** cancelled.")
 }

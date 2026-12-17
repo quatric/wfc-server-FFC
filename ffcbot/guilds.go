@@ -253,7 +253,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
-	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" changed this server's FFC BOT settings.") // batch 54: a mod action
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, mention(i.Member.User.ID)+" changed this server's FFC BOT settings.") // batch 54: a mod action
 	b.editReply(i, text)
 }
 

@@ -302,7 +302,7 @@ func (b *Bot) dismissRestore(ctx context.Context, g *GuildConfig, mod string, re
 		return restoreErrorText(err, ref, 0)
 	}
 	log.Printf("mod %s dismissed restore review %s", mod, refText(ref))
-	b.modLogAll(ctx, fmt.Sprintf("%s dismissed restore review `%s` in %s (nothing restored).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, fmt.Sprintf("%s dismissed restore review `%s` in %s (nothing restored).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 	return fmt.Sprintf("Closed %s: nothing was given back. If the player still needs their old code, they can ask again.", refText(ref))
 }
 
@@ -390,7 +390,7 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s resolved restore review %s onto profile %d (request %d)", mod, refText(ref), pid, res.RequestID)
-		b.modLogAll(ctx, iconPrefix("ui_restore")+fmt.Sprintf("%s resolved restore review `%s` in %s: the old friend code was restored (undo: `/mod restore undo ref:%s`).",
+		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, iconPrefix("ui_restore")+fmt.Sprintf("%s resolved restore review `%s` in %s: the old friend code was restored (undo: `/mod restore undo ref:%s`).",
 			mention(mod), refText(ref), b.serverLabel(g.GuildID), refText(ref)))
 		text = fmt.Sprintf("Done: the save has the friend code %s again. The player just connects again.\nTake it back: `/mod restore undo ref:%s`.",
 			fmtFC(res.FriendCode), refText(ref))
@@ -405,7 +405,7 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s undid the restore of review %s", mod, refText(ref))
-		b.modLogAll(ctx, iconPrefix("ui_restore")+fmt.Sprintf("%s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
+		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, iconPrefix("ui_restore")+fmt.Sprintf("%s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 		text = fmt.Sprintf("Undone: the restore of %s is reversed; that profile has its temporary friend code again.", refText(ref))
 	}
 	b.replaceComponentMessage(i, text)

@@ -253,6 +253,7 @@ func (b *Bot) settleDispute(g *GuildConfig, mod string, id int64, pick string) (
 		return nil, OwnMatchText
 	}
 	prev := m.Report.State
+	before := snapOf(m) // batch 57 (M29): what Undo puts back
 	if !m.Report.ModResolve(pick, mod, b.now()) {
 		return nil, AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
 	}
@@ -268,13 +269,16 @@ func (b *Bot) settleDispute(g *GuildConfig, mod string, id int64, pick string) (
 		return nil, ChangedMeanwhileText
 	}
 	log.Printf("mod %s settled match %d in %s: %s", mod, id, g.GuildID, pick)
+	after := snapOf(m)
 	b.afterChange(ctx, m, prev)
 	what := "cancelled the match"
 	if pick != StateVoid {
 		what = "kept " + claimText(m, m.Report.Outcome)
 	}
-	b.modLogAll(ctx, fmt.Sprintf("%s decided the score disagreement of match `#%d` (%s vs %s) in %s: %s.", mention(mod), id,
-		mention(m.A), mention(m.B), b.serverLabel(g.GuildID), what))
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActDecide, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
+		Before: before, After: after}, // batch 57 (M29, M25)
+		fmt.Sprintf("%s decided the score disagreement of match `#%d` (%s vs %s) in %s: %s.", mention(mod), id,
+			mention(m.A), mention(m.B), b.serverLabel(g.GuildID), what))
 	return m, ""
 }
 

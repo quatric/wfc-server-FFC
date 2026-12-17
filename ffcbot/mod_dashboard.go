@@ -40,7 +40,7 @@ import (
 const (
 	dashDebounce = 10 * time.Second
 	dashEvery    = 5 * time.Minute
-	dashButtons  = 25 // Discord: 5 rows of 5
+	dashButtons  = 20 // Discord: 5 rows of 5; batch 57: 4 rows, the 5th is the Mod tools menu
 	dashShown    = 10 // lines per section
 	// dashCheckEvery (batch 52, bot audit UX-7): how often an unchanged dashboard is checked to still exist
 	dashCheckEvery = 30 * time.Minute
@@ -408,7 +408,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	}
 	msgID, _ := b.store.Meta(ctx, "dashboard_msg:"+g.GuildID)
 	d := b.dashData(ctx, g)
-	text, comps := DashboardText(d), DashboardButtons(d)
+	text, comps := DashboardText(d), DashboardComponents(d) // batch 57: + the Mod tools menu (tools57.go)
 	h := sha1.Sum([]byte(text + fmt.Sprint(customIDsOf(comps))))
 	hash := hex.EncodeToString(h[:8])
 	b.dash.mu.Lock()
@@ -474,6 +474,9 @@ func customIDsOf(comps []discordgo.MessageComponent) []string {
 			for _, x := range row.Components {
 				if bt, ok := x.(discordgo.Button); ok {
 					out = append(out, bt.CustomID+"="+bt.Label)
+				}
+				if sm, ok := x.(discordgo.SelectMenu); ok { // batch 57: the Mod tools menu
+					out = append(out, sm.CustomID+"="+fmt.Sprint(len(sm.Options)))
 				}
 			}
 		}

@@ -50,18 +50,30 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\nError code: `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."},
 	{"link", "Player can't link",
 		"They select **Link my game** (or `/link`) and type their own friend code. Then, within 15 minutes, they add the code the bot gives them in the game and go online.\n\"Linked to another account\"? See **Game linked to the wrong account**."},
-	// Batch 54: mods move games (/mod bot transfer), so these no longer say "ask @totomam".
+	// Batch 54: mods move games (/mod bot transfer), so these no longer say "ask @totomam". Batch 57 (U18): from the
+	// player lookup.
 	{"wrong", "Game linked to the wrong account",
-		"It's linked to another Discord account of theirs? Move it with `/mod bot transfer`. See **Move a game to a new account**."},
+		"Look up the account it's on (the member's **Apps → " + LookupMenuName + "**) and select **Move games to another account**, or `/mod bot transfer`."},
 	{"move", "Move a game to a new account",
-		"Lost their Discord account or made a new one? `/mod bot transfer old:@old new:@new` moves their games, matches and rating.\n" +
-			"Check first that both accounts are the same person. Then select **Move it**. It shows how to undo it."},
+		"New Discord account? Look up the old one and select **Move games to another account**, or `/mod bot transfer old:@old new:@new`.\n" +
+			"Check first that both are the same person. It shows what moves; then select **Move it**."},
 	{"unlink", "Player wants to unlink",
 		"They can do it themselves: `/settings unlink`.\nLeft the server or lost the account? `/mod unlink-player`."},
+	// Batch 57 (M69, U25): a topic for each new tool; "Post this help for a player" (M68) is under connect, link,
+	// restore and unlink.
+	{"undo", "A mod made a mistake",
+		"Select **Undo** under its mod log line (24 hours). It shows what changes back first.\n" +
+			"Or **Mod tools → Mod log** on the **Mod dashboard** post in #mod."},
+	{"lookup", "Who is this player?",
+		"Hold or right-click the member → **Apps → " + LookupMenuName + "**, or `/mod player lookup` (also by name or friend code)."},
+	{"board", "Someone shouldn't be on the board",
+		"**Mod tools → Looking for a battle board** on the **Mod dashboard** post in #mod, or `/mod player board`. Select **Remove**."},
+	{"pairs", "Which pairs are allowed or one player?",
+		"`/mod player pairs` or **Mod tools → Pairs**, then select **Remove**."},
 }
 
 // HowToModIntro: the guide's text above the menu.
-const HowToModIntro = "**How to mod**\nPick what happened. Most things also show on the **Mod dashboard** post in #mod, with a button.\n" +
+const HowToModIntro = "**How to mod**\nPick what happened. Most things also show on the **Mod dashboard** post in #mod, with a button and the **Mod tools** menu.\n" +
 	"Bot tools: `/mod bot`. This server's channels: `/mod setup`. Problems with the game server: ask @totomam."
 
 // HowToModAnswer: the answer for a menu value (ok=false for an unknown one). dns: the configured DNS ("" = default).
@@ -92,5 +104,8 @@ func HowToModPage(value, dns string) *discordgo.InteractionResponseData {
 		text = "**" + title + "**\n" + ans
 	}
 	comps := HowToModMenu(value)
+	if row := HelpPostRow(value); row != nil { // batch 57 (M68): tools57.go
+		comps = append(comps, row)
+	}
 	return &discordgo.InteractionResponseData{Content: text, Components: comps, Embeds: []*discordgo.MessageEmbed{}}
 }

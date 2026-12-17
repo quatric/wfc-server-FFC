@@ -55,7 +55,9 @@ func TestBatch43AdminCommand(t *testing.T) {
 	}
 	// The match subcommands say what they do.
 	for _, s := range m["match"].Options {
-		if want := map[string]string{"fix-score": "Fix a match's score", "cancel": "Cancel a match", "enter": "Add a match the server missed"}[s.Name]; !strings.HasPrefix(s.Description, want) {
+		// Batch 57 (U25): the situation first, then what it does.
+		if want := map[string]string{"fix-score": "Score or tier is wrong: fix a match's score", "cancel": "Match shouldn't count: cancel it",
+			"enter": "Match missing: add a match the server missed"}[s.Name]; !strings.HasPrefix(s.Description, want) {
 			t.Errorf("/mod match %s: %q", s.Name, s.Description)
 		}
 	}

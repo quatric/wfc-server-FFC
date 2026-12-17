@@ -176,11 +176,12 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 		return
 	}
 	if changed {
-		verb := "marked %s and %s as one player (their matches won't be rated)"
+		verb, kind := "marked %s and %s as one player (their matches won't be rated)", ActSamePerson
 		if !mark {
-			verb = "took %s and %s off the one-player list"
+			verb, kind = "took %s and %s off the one-player list", ActNotSame
 		}
-		b.modLogAll(ctx, fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
+		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: kind, A: pa, B: pb, Before: onSnap(!mark), After: onSnap(mark)}, // batch 57
+			fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPairAll(ctx, pa, pb)
 	}
 	var comps []discordgo.MessageComponent
@@ -318,8 +319,10 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	}
 	var done, skipped []string
 	var ids []int64
+	before, after := &ActSnap{}, &ActSnap{} // batch 57 (M29): what Undo puts back
 	for _, m := range ms {
 		prev := m.Report.State
+		was := snapOf(m).Matches[0]
 		if !m.Report.Void(mod, b.now()) {
 			skipped = append(skipped, "`#"+strconv.FormatInt(m.ID, 10)+"`") // Batch 52 (bot audit M5 follow-up): named in the answer
 			continue
@@ -340,6 +343,8 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 		}
 		done = append(done, "`#"+strconv.FormatInt(m.ID, 10)+"`")
 		ids = append(ids, m.ID)
+		before.Matches = append(before.Matches, was)
+		after.Matches = append(after.Matches, snapOf(m).Matches[0])
 	}
 	if len(done) > 0 {
 		ids = append(ids, b.replay(ctx)...)
@@ -349,8 +354,14 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 		return "Someone changed those matches just now, so nothing happened. Run the command again."
 	}
 	b.rerenderLater("void-pair", ids)
-	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
-		mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
+	var target []string
+	for _, s := range after.Matches {
+		target = append(target, strconv.FormatInt(s.ID, 10))
+	}
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancelPair, Target: strings.Join(target, ","), A: pa, B: pb,
+		Before: before, After: after}, // batch 57 (M29, M25)
+		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
+			mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
 	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped)
 }
 

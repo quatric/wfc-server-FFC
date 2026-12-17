@@ -181,8 +181,10 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		case !ok:
 			b.replyEphemeral(i, "**"+escapeName(name)+"** isn't on the tier list.")
 		default:
-			b.modLogAll(ctx, fmt.Sprintf("%s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
-				escapeName(v.Tier), b.serverLabel(g.GuildID)))
+			was := v
+			b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierRemove, Target: v.Name, Before: tierSnap(&was), After: tierSnap(nil)}, // batch 57
+				fmt.Sprintf("%s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
+					escapeName(v.Tier), b.serverLabel(g.GuildID)))
 			b.replyEphemeral(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.")
 		}
 		return
@@ -194,7 +196,12 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		return
 	}
 	note := SanitizeVivoNote(optString(opts, "note"))
-	created, err := b.store.SetVivoTier(ctx, VivoTier{Name: name, Tier: tier, Note: note, UpdatedBy: mod, UpdatedAt: b.now()})
+	var was *VivoTier // batch 57 (M29, M55): what Undo puts back
+	if v, ok, err := b.store.VivoTierByName(ctx, name); err == nil && ok {
+		was = &v
+	}
+	now := VivoTier{Name: name, Tier: tier, Note: note, UpdatedBy: mod, UpdatedAt: b.now()}
+	created, err := b.store.SetVivoTier(ctx, now)
 	if err != nil {
 		log.Printf("tier set: %v", err)
 		b.replyEphemeral(i, "Couldn't save that. Try again.")
@@ -212,7 +219,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 	if note != "" {
 		line += " Note: " + escapeName(note)
 	}
-	b.modLogAll(ctx, line)
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierSet, Target: name, Before: tierSnap(was), After: tierSnap(&now)}, line) // batch 57
 	reply := fmt.Sprintf("Saved: %s is tier **%s**. See `/tierlist`.", VivoHead(name, roster), escapeName(tier))
 	if !known { // batch 23: saved anyway, so a typo never blocks a mod
 		reply = fmt.Sprintf("Saved: **%s** is tier **%s**. It's %s: check the spelling (`/mod tier-remove` takes it off).",

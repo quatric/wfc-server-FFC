@@ -116,11 +116,12 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		return
 	}
 	if changed {
-		verb := "allowed %s and %s to play rated from one console or home Wi-Fi"
+		verb, kind := "allowed %s and %s to play rated from one console or home Wi-Fi", ActAllowPair
 		if !allow {
-			verb = "removed %s and %s from the same console / connection allow-list"
+			verb, kind = "removed %s and %s from the same console / connection allow-list", ActRemovePair
 		}
-		b.modLogAll(ctx, fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
+		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: kind, A: pa, B: pb, Before: onSnap(!allow), After: onSnap(allow)}, // batch 57
+			fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPair(ctx, pa, pb) // the open posts' note follows the list
 	}
 	b.editReply(i, RatingPairReply(pa, pb, allow, changed))

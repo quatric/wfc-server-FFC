@@ -179,7 +179,7 @@ func TestBatch52DashboardButtonsShared(t *testing.T) {
 			}
 		}
 	}
-	if n != dashButtons || dd != 8 || dt != 8 || dr != 8 {
+	if n != dashButtons || dd != 7 || dt != 6 || dr != 6 { // batch 57: 20 places (the 5th row is the Mod tools menu)
 		t.Fatalf("%d buttons: %d disputes, %d sets, %d reviews", n, dd, dt, dr)
 	}
 }

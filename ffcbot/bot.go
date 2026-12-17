@@ -203,6 +203,8 @@ func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo
 		b.cmdTierImage(i, g, d, opts)
 	case ratingGroup: // batch 42: mod_rating42.go
 		b.cmdRatingPair(i, g, opts)
+	case playerGroup: // batch 57: tools57.go
+		b.cmdPlayer57(i, g, opts)
 	}
 }
 
@@ -461,6 +463,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onCreateChannelsButton(i, g, id)
 		case strings.HasPrefix(id, b17Prefix):
 			b.onB17Button(i, g, id) // batch 17c: buttons17c.go
+		case strings.HasPrefix(id, b57Prefix):
+			b.onB57Component(i, g, id) // batch 57: mod57.go, tools57.go
 		case id == dnsSelectID: // batch 27: dns.go
 			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
@@ -474,6 +478,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onScoreSubmit(i, d)
 		} else if strings.HasPrefix(d.CustomID, uxPrefix) { // batch 17a: ux.go
 			b.onUXModal(i, g, d)
+		} else if strings.HasPrefix(d.CustomID, b57Prefix) { // batch 57: tools57.go forms
+			b.onB57Component(i, g, d.CustomID)
 		}
 	}
 }
@@ -625,26 +631,8 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.editReply(i, fmt.Sprintf("%s has no linked game.", mention(u.ID)))
 		return
 	}
-	mod := i.Member.User.ID
-	keep := b17Prefix + "uk:" + mod
-	if strings.EqualFold(fc, unlinkAll) && len(ps) == 1 {
-		fc = ps[0].FriendCode // "all" of one game: that game's prompt
-	}
-	if strings.EqualFold(fc, unlinkAll) {
-		b.editReplyComps(i, fmt.Sprintf("**Unlink all %s of %s?** Their rating and matches stay; they can link again with `/link`.",
-			plural(len(ps), "game", "games"), mention(u.ID)),
-			confirmRow("Unlink "+plural(len(ps), "game", "games"), discordgo.DangerButton, fmt.Sprintf("%sul:%s:0:%s", b17Prefix, u.ID, mod),
-				"Don't unlink", keep))
-		return
-	}
-	p, msg := pickProfile(ps, fc)
-	if p == nil {
-		b.editReply(i, strings.Replace(msg, "You linked", "They linked", 1))
-		return
-	}
-	b.editReplyComps(i, fmt.Sprintf("**Unlink %s (%s) from %s?** Their rating and matches stay; they can link it again with `/link`.",
-		escapeName(p.Name), fmtFC(p.FriendCode), mention(u.ID)),
-		confirmRow("Yes, unlink", discordgo.DangerButton, fmt.Sprintf("%sul:%s:%d:%s", b17Prefix, u.ID, p.ProfileID, mod), "Don't unlink", keep))
+	text, comps := UnlinkPrompt(ps, u.ID, fc, i.Member.User.ID) // batch 57: shared with the player lookup (tools57.go)
+	b.editReplyComps(i, text, comps)
 }
 
 // unlinkPlayerDo: the unlink after Yes on the prompt: player's game pid (0 = every game they have now).
@@ -704,7 +692,7 @@ func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, pla
 	if len(failed) > 0 {
 		line += fmt.Sprintf(" %d failed.", len(failed))
 	}
-	b.modLogAll(ctx, line)
+	b.modAct(ctx, true, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActUnlink, A: player}, line)
 	text := fmt.Sprintf("Unlinked %s from %s.", plural(n, "game", "games"), mention(player))
 	if len(failed) > 0 {
 		text += "\nCouldn't unlink: " + strings.Join(failed, ", ") + ". Try again in a minute."
@@ -1770,6 +1758,7 @@ func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
 	if !head && b.otherServersSet(ctx, m, guildID) { // batch 36 (red team)
 		return HeadModActionText
 	}
+	before := snapOf(m) // batch 57 (M29): what Undo puts back
 	if !m.Report.Void(mod, b.now()) {
 		return VoidRefusedText
 	}
@@ -1786,8 +1775,10 @@ func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
 	}
 	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
 	b.afterChangeLater(ctx, m, prev, false, fmt.Sprintf("void of #%d", id)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
-	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated.", id)
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancel, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
+		Before: before, After: snapOf(m)}, // batch 57 (M29, M25: Undo un-cancels)
+		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
+	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated. "+UndoHint, id)
 }
 
 // VoidRefusedText: why /match void can't void a match.

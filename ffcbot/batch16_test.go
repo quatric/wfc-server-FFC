@@ -217,7 +217,12 @@ func TestCommandList(t *testing.T) {
 	if c := byName["admin"]; c == nil || c.DefaultMemberPermissions == nil || *c.DefaultMemberPermissions != discordgo.PermissionAdministrator {
 		t.Fatal("/admin missing or not Administrator-only")
 	}
-	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b) { // batch 17b: + the two context menus; batch 43: + /admin
+	// Batch 57 (U17): + the members' Apps menu item for mods, hidden like /mod.
+	if c := byName[LookupMenuName]; c == nil || c.Type != discordgo.UserApplicationCommand || c.DefaultMemberPermissions == nil ||
+		*c.DefaultMemberPermissions != discordgo.PermissionManageMessages {
+		t.Fatal("the mods' member menu is missing or not hidden")
+	}
+	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b)+1 { // batch 17b: + the two context menus; batch 43: + /admin; batch 57: + the mods' menu
 		t.Fatalf("unexpected commands: %d", len(byName))
 	}
 	subs := func(os []*discordgo.ApplicationCommandOption) string {
@@ -241,8 +246,8 @@ func TestCommandList(t *testing.T) {
 		return nil
 	}
 	for n, want := range map[string]string{
-		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot", // batch 54: + setup, bot
-		"admin":      "export,mod-role",                                                                         // batch 54: only the owner's
+		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
+		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
 		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
 		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rank_role"} {
 		if got := subs(byName[n].Options); got != want {

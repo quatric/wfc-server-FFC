@@ -216,7 +216,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		return
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
-	b.modLogAll(ctx, fmt.Sprintf("%s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
+	b.modAct(ctx, true, ModAction{Mod: mod, Kind: ActRestore, Target: refText(ref), A: playerID}, fmt.Sprintf("%s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
 	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/mod restore list` shows the result.\n"+
 		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID

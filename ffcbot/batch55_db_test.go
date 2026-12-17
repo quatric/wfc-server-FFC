@@ -226,8 +226,16 @@ func TestBatch55SamePersonButtonPostgres(t *testing.T) {
 	mod := member(testMod, testModRole)
 	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("rating", subOpt("same-person", userOpt("a", "111"), userOpt("b", "222")))))
 	calls := fd.take()
-	ids := customIDs(calls)
-	if len(ids) != 1 || ids[0] != "x17:cp:111:222:"+testMod {
+	var ids []string
+	undo := 0
+	for _, id := range customIDs(calls) {
+		if strings.HasPrefix(id, "x57:u:") { // batch 57: the mod-log lines' Undo
+			undo++
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if undo != 2 || len(ids) != 1 || ids[0] != "x17:cp:111:222:"+testMod {
 		t.Fatal(sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[0]))
