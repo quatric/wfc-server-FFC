@@ -231,7 +231,7 @@ func TestFFCPatchJPPageNoEnglish(t *testing.T) {
 				t.Fatalf("on request %v: has %q", onRequest, bad)
 			}
 		}
-		for _, want := range []string{"<title>スーパーカセキホリダー", "バイト）", "SHA-256:", "パッチをダウンロード",
+		for _, want := range []string{"<title>スーパーカセキホリダー", "バイト）", "SHA-256：", "パッチをダウンロード",
 			`href="/ffc/privacy"`, ">プライバシー</a>（英語）", "ソースコード (AGPL-3.0)", "バージョン "} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("on request %v: missing %q", onRequest, want)
@@ -251,8 +251,8 @@ func TestFFCPatchJPPageContent(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "ffc_xplay_jp.xdelta"), []byte("VCD\xd6 jp"), 0o644)
 	body := slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
 	for _, want := range []string{"スーパーカセキホリダー", "「ともだちと Wi-Fi たいせん」と「だれとでも Wi-Fi たいせん」", "海外版",
-		"日本のプレイヤーとは、これまでどおり", "Rev 1", "VDEJ", "Rom Patcher JS", "xdelta UI", "Delta Patcher", "DS モード",
-		"DSi モードにしないで", "フラッシュカート", "短く省略", "接続先（DNS）はこのページの「リリース情報」またはサーバーの案内をご覧ください。",
+		"日本版のプレイヤーとも、これまでどおり", "北米版", "プライマリーDNS", "Rev 1", "VDEJ", "Rom Patcher JS", "xdelta UI", "Delta Patcher", "DS モード",
+		"DSi モードを選ばないで", "フラッシュカート", "短縮して表示", "アドレスは上のリリース情報に記載しています。",
 		`href="/ffc/errors"`, "パッチをダウンロード"} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
@@ -263,7 +263,7 @@ func TestFFCPatchJPPageContent(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("元ROM SHA-1: 0123abcd"), 0o644)
 	body = slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
-	for _, want := range []string{`<div class="mut">リリース情報</div>`, "元ROM SHA-1: 0123abcd", "SHA-1 は上のリリース情報"} {
+	for _, want := range []string{`<div class="mut">リリース情報</div>`, "元ROM SHA-1: 0123abcd", "SHA-1 は、上のリリース情報"} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
@@ -282,5 +282,13 @@ func TestFFCPatchJPFunnel(t *testing.T) {
 	slotFile(ffcPatchJP, "GET", "jp.xdelta")
 	if strings.Join(got, "|") != "patch page_jp|patch jp.xdelta" {
 		t.Fatalf("counted %q", got)
+	}
+}
+
+func TestFFCCommaInt(t *testing.T) {
+	for n, w := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 352470: "352,470", 16777216: "16,777,216"} {
+		if g := ffcCommaInt(n); g != w {
+			t.Errorf("%d: %s", n, g)
+		}
 	}
 }
