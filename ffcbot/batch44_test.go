@@ -564,13 +564,13 @@ func TestBatch44TextAndExport(t *testing.T) {
 	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
 		t.Fatal(h)
 	}
-	if d := HowToModEmbed().Description; !strings.Contains(d, "wrong tier → `/mod match fix-score` with the same score and the right tier") {
+	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: keep the score and pick the right tier.") { // batch 50
 		t.Fatal(d)
 	}
 	if d := PlayerFeaturesEmbed().Description; !strings.Contains(d, "`/leaderboard tier:A`") {
 		t.Fatal(d)
 	}
-	for _, s := range []string{HelpTopic(g, HelpRating), HowToModEmbed().Description, PlayerFeaturesEmbed().Description} {
+	for _, s := range []string{HelpTopic(g, HelpRating), howToModAll(""), PlayerFeaturesEmbed().Description} {
 		if strings.Contains(s, "<@") {
 			t.Fatal("mention")
 		}

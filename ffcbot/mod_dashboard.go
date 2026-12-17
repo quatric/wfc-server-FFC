@@ -563,8 +563,16 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.replaceComponentMessage(i, b.dismissRestore(ctx, g, i.Member.User.ID, ref))
 	case "di":
 		b.dashIntegrity(i)
-	case "df": // batch 40: the guide, privately (mods only: checked above); batch 43: "How to mod"
-		if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{HowToModEmbed(b.cfg().DNSIP)}}); err != nil {
+	case "df": // batch 40: the guide, privately (mods only: checked above); batch 43: "How to mod"; batch 50: the menu
+		if err := b.respondPrivate(i, HowToModPage("", b.cfg().DNSIP)); err != nil {
+			log.Printf("dashboard how to mod: %v", err)
+		}
+	case "dh": // batch 50: a situation picked in the How to mod menu
+		value := ""
+		if vs := i.MessageComponentData().Values; len(vs) == 1 {
+			value = vs[0]
+		}
+		if err := b.respondPrivate(i, HowToModPage(value, b.cfg().DNSIP)); err != nil {
 			log.Printf("dashboard how to mod: %v", err)
 		}
 	}

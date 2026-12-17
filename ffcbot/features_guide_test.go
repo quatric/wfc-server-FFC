@@ -31,7 +31,7 @@ func TestFeatureGuides(t *testing.T) {
 	walk("", modCommand.Options) // batch 43: the guide names /mod only (never /admin)
 	cmd := regexp.MustCompile("`/([a-z]+)((?: [a-z_-]+)*)`")
 	sub := regexp.MustCompile("`([a-z_-]+)`")
-	for _, e := range []*discordgo.MessageEmbed{PlayerFeaturesEmbed(), HowToModEmbed()} {
+	for _, e := range []*discordgo.MessageEmbed{PlayerFeaturesEmbed(), {Title: "How to mod", Description: howToModAll("")}} {
 		if n := len(e.Title) + len(e.Description); n > 3500 {
 			t.Fatalf("%s: %d chars", e.Title, n)
 		}
@@ -71,11 +71,12 @@ func TestFeatureGuides(t *testing.T) {
 // Batch 43: the How to mod guide is organised by situation, names every /mod part a mod needs (the tier list in all
 // its parts), only existing commands, no owner tools, and "@totomam" as plain text (never a mention).
 func TestHowToModGuide(t *testing.T) {
-	d := HowToModEmbed().Description
-	for _, want := range []string{"**When something needs you**", "**Helping players**", "**Ask @totomam**",
-		"select **Decide**", "select **Review**", "`/mod match fix-score`", "`/mod match enter`", "`/mod restore check`", "`/mod rating allow-pair`",
-		"`/mod tier-set`", "`/mod tier-remove`", "`/mod tier-image`", "`/mod unlink-player`", "DNS 066.042.113.101", "`/help error:<code>`",
-		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Only add a code `/link` gave them", "The server is down, bans"} {
+	d := howToModAll("") // batch 50: the intro and every answer of the menu
+	for _, want := range []string{"**How to mod**", "Pick what happened", "ask @totomam", "**Mod dashboard** post in #mod",
+		"select **Decide score**", "select **Review**", "`/mod match fix-score`", "`/mod match enter`", "`/mod restore check`", "`/mod rating allow-pair`",
+		"`/mod rating same-person`", "`/mod rating void-pair`", "`/mod match cancel`",
+		"`/mod tier-set`", "`/mod tier-remove`", "`/mod tier-image`", "`/mod unlink-player`", "DNS (066.042.113.101)", "`/help error:<code>`",
+		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Problems with the server or the bot"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -85,7 +86,7 @@ func TestHowToModGuide(t *testing.T) {
 			t.Errorf("owner or jargon %q in the guide", bad)
 		}
 	}
-	if d2 := HowToModEmbed("10.0.0.1").Description; !strings.Contains(d2, "DNS 010.000.000.001") {
+	if _, d2, _ := HowToModAnswer("connect", "10.0.0.1"); !strings.Contains(d2, "DNS (010.000.000.001)") {
 		t.Error("configured DNS not used")
 	}
 	// /help mods: short, the new structure, no owner tools.
@@ -122,4 +123,52 @@ func hasModSub(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// howToModAll: the How to mod intro and every answer (batch 50), for the text checks.
+func howToModAll(dns string) string {
+	parts := []string{HowToModIntro}
+	for _, t := range howToModTopics {
+		_, a, _ := HowToModAnswer(t.Value, dns)
+		parts = append(parts, "**"+t.Label+"**", a)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// Batch 50 (owner: "giant wall of text"): the guide is a menu; each answer is short; the menu keeps the pick.
+func TestHowToModMenu(t *testing.T) {
+	if len(howToModTopics) > 25 {
+		t.Fatal("too many options for one menu")
+	}
+	seen := map[string]bool{}
+	for _, tp := range howToModTopics {
+		if seen[tp.Value] || len(tp.Label) > 100 || len(tp.Value) > 100 {
+			t.Fatal(tp.Value)
+		}
+		seen[tp.Value] = true
+		_, a, ok := HowToModAnswer(tp.Value, "")
+		if !ok || strings.Count(a, "\n") > 1 || len(a) > 260 {
+			t.Errorf("%s: answer too long (%d chars, %d lines)", tp.Value, len(a), strings.Count(a, "\n")+1)
+		}
+	}
+	if strings.Count(HowToModIntro, "\n") > 2 {
+		t.Fatal("intro too long")
+	}
+	start := HowToModPage("", "")
+	if start.Content != HowToModIntro || len(start.Components) != 1 {
+		t.Fatal(start.Content)
+	}
+	p := HowToModPage("restore", "")
+	menu := p.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	if !strings.HasPrefix(p.Content, "**Someone lost their friend code**\n") || menu.CustomID != howToModPick || menu.Placeholder != "What happened?" {
+		t.Fatal(p.Content)
+	}
+	for _, o := range menu.Options {
+		if o.Default != (o.Value == "restore") {
+			t.Fatal("picked option not shown", o.Value)
+		}
+	}
+	if HowToModPage("nope", "").Content != HowToModIntro {
+		t.Fatal("unknown value")
+	}
 }
