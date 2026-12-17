@@ -363,6 +363,11 @@ func TestReportButtons(t *testing.T) {
 	if ReportButtons(nil) != nil {
 		t.Fatal("buttons without matches")
 	}
+	// Batch 53 (wording audit W54): the opponent's name on the button.
+	vs := ReportButtonsVs([]*Match{{ID: 12, A: "me", B: "ty"}}, "me", func(id string) string { return map[string]string{"ty": "Tyra"}[id] })
+	if btn := vs[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); btn.Label != "Report #12 vs Tyra" {
+		t.Fatal(btn)
+	}
 }
 
 // Item 4: the /profile headline: level with a progress bar, rating with its place, provisional while new, the
@@ -391,12 +396,12 @@ func TestProfileCard(t *testing.T) {
 		t.Fatal(h)
 	}
 	c.Rated, c.Place, c.MatchesWon, c.BattlesWon, c.Opponents = 3, 0, 1, 1, 3 // batch 42: the established line
-	if h := c.Headline(); !strings.Contains(h, "New: on the leaderboard after rated games vs 5 different players (3/5)") || !strings.Contains(h, "not on the leaderboard yet") ||
+	if h := c.Headline(); !strings.Contains(h, "New player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") || !strings.Contains(h, "not on the leaderboard yet") ||
 		!strings.Contains(h, "1 match won · 1 battle won") {
 		t.Fatal(h)
 	}
 	c.Rated, c.PlaytimeOK, c.Opponents = 0, false, 0
-	if h := c.Headline(); !strings.Contains(h, "no rated match yet") || !strings.Contains(h, "(0/5)") || !strings.Contains(h, "Playtime unavailable") {
+	if h := c.Headline(); !strings.Contains(h, "no rated match yet") || !strings.Contains(h, "(0 of 5 so far)") || !strings.Contains(h, "Playtime unavailable") {
 		t.Fatal(h)
 	}
 }
@@ -434,14 +439,14 @@ func TestCapWarnings(t *testing.T) {
 		t.Fatal(c)
 	}
 	name := func(id string) string { return map[string]string{"y": "Tyra", "z": "Max"}[id] }
-	if s := CapsLeftText(c, name); s != "Rated matches left today: 16 (limit reached vs Tyra: only a draw or a win by whoever is behind counts)" {
+	if s := CapsLeftText(c, name); s != "Rated matches left today: 16\n-# Limit reached vs Tyra for today." {
 		t.Fatal(s)
 	}
 	if s := CapsLeftText(DayCount{Total: 25}, name); !strings.Contains(s, "left today: 0") {
 		t.Fatal(s)
 	}
 	cy := RatedOnDay(finals, "y", day(t0), day, 0)
-	if s := CapNote(c, cy, "y", name); !strings.HasPrefix(s, "Note: you two reached today's limit: this counts for rating only if **Tyra** wins or it's a draw") || !strings.Contains(s, HelpRef(HelpRating)) {
+	if s := CapNote(c, cy, "y", name); !strings.HasPrefix(s, "**Rating limit for you two today:** only a win by **Tyra** or a draw still changes ratings") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
 	if s := CapNote(c, RatedOnDay(finals, "z", day(t0), day, 0), "z", name); s != "" {

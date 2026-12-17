@@ -34,7 +34,7 @@ func TestBatch36NewMark(t *testing.T) {
 		t.Fatal(s)
 	}
 	c := ProfileCard{Name: "Nate", Level: 1, PlaytimeOK: true, Rating: 1500, Rated: 3, Opponents: 3, MinN: 5} // batch 42: was Provisional
-	if h := c.Headline(); !strings.Contains(h, "\nNew: on the leaderboard after rated games vs 5 different players (3/5)") {
+	if h := c.Headline(); !strings.Contains(h, "\nNew player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") {
 		t.Fatal(h)
 	}
 	setUIIcons(t, map[string]string{"ui_new": "<:ffc_ui_new:55>"})
@@ -42,7 +42,7 @@ func TestBatch36NewMark(t *testing.T) {
 	if !strings.Contains(s, "1. Nate · 1500 · 0–0–0\n") || strings.Contains(s, "ffc_ui_new") || strings.Contains(s, "(new)") {
 		t.Fatal(s)
 	}
-	if h := c.Headline(); !strings.Contains(h, "\n<:ffc_ui_new:55> New: on the leaderboard after rated games vs 5 different players (3/5)") {
+	if h := c.Headline(); !strings.Contains(h, "\n<:ffc_ui_new:55> New player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") {
 		t.Fatal(h)
 	}
 }
@@ -78,7 +78,7 @@ func TestBatch36ResultCard(t *testing.T) {
 	if content != battleHead(m) || !strings.Contains(content, "**<@111> vs <@222>**") || strings.Contains(content, "won") || card == nil {
 		t.Fatal(content, card)
 	}
-	if card.Title != "#7 · rated" || card.Description != "<@111> won **3–2** vs <@222>\nNate 1512 ↑12 · Tyra 1488 ↓12" || card.Thumbnail != nil {
+	if card.Title != "Rated" || card.Description != "<@111> won **3–2** vs <@222>\nNate 1512 ↑12 · Tyra 1488 ↓12" || card.Thumbnail != nil {
 		t.Fatalf("%q %q %v", card.Title, card.Description, card.Thumbnail)
 	}
 	setBanners(t, map[string]string{"card_win": "501", "card_draw": "502"})
@@ -107,8 +107,8 @@ func TestBatch36ResultCard(t *testing.T) {
 	// Not rated: why, in words; the modded ROM's Dispute line stays on the card.
 	m.Rated, m.TID, m.TRated = false, 3, false
 	m.Report.Outcome, m.Report.FinalBy, m.Report.FinalAt = sc(2, 0, 0), FinalByModded, t0
-	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "#7 · tournament" || !strings.Contains(card.Description, "Tournament match: ratings don't change.") ||
-		!strings.Contains(card.Description, "Select **Dispute** by") {
+	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "Tournament" || !strings.Contains(card.Description, "Tournament set: no rating change.") ||
+		!strings.Contains(card.Description, "Select **Score is wrong** by") {
 		t.Fatal(card.Title, card.Description)
 	}
 	// Text states: no card.
@@ -168,8 +168,9 @@ func TestBatch36LinkStepsScamWarning(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
 	for _, announce := range []bool{true, false} {
 		s := LinkStepsText(main, "Nate", "999100000123", announce)
-		if !strings.Contains(s, "\n• Only add a code that `/link` gave you. Never add a code someone else sends you.\n") ||
-			strings.Count(s, "\n")+1 != 7 || len([]rune(s)) > 600 || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "Too late? Run `/link` again.") {
+		// Batch 53 (wording audit W4): 5 lines; the warning stays.
+		if !strings.Contains(s, "\n-# Only add a code `/link` gave you, never one someone sends you.") ||
+			strings.Count(s, "\n")+1 != 5 || len([]rune(s)) > 600 || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "Too late? Run `/link` again.") {
 			t.Fatalf("%d lines, %d chars:\n%s", strings.Count(s, "\n")+1, len([]rune(s)), s)
 		}
 	}

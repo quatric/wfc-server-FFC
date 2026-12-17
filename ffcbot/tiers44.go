@@ -199,12 +199,12 @@ func TiersLine(p *PlayerRating, need int) string {
 		}
 		part := fmt.Sprintf("%s %d", t, Shown(tp.Rating))
 		if !(RatingRules{EstOpponents: need}).Established(tp.Opponents) {
-			part += fmt.Sprintf(" (new %d/%d)", tp.Opponents, need)
+			part += fmt.Sprintf(" (%d of %d opponents)", tp.Opponents, need)
 		}
 		parts = append(parts, part)
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	return "Tiers: " + strings.Join(parts, " · ")
+	return "Tier ratings: " + strings.Join(parts, " · ")
 }

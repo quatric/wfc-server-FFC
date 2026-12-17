@@ -192,7 +192,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	for _, want := range []string{"#start-here: Get-started panel with the live status", "#mod: mod queue (disputes), mod dashboard",
+	for _, want := range []string{"#start-here: Get-started panel with the live status", "#mod: mod queue (score disagreements), mod dashboard",
 		"link announcements: uses the existing <#battles>", "tournaments and set threads: uses the existing <#battles>", "a new category", "<@&mods>",
 		"battle reports <#battles>", "mod log <#modlog>", "<#oldlfb>"} {
 		if !strings.Contains(out, want) {
@@ -391,7 +391,7 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 		t.Fatal(names)
 	}
 	final := sentText(callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original"))
-	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (mod queue (disputes), mod dashboard)"} {
+	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (mod queue (score disagreements), mod dashboard)"} {
 		if !strings.Contains(final, want) {
 			t.Fatalf("%q missing: %s", want, final)
 		}

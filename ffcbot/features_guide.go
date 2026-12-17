@@ -14,16 +14,16 @@ import (
 func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{
 		Title: "What else FFC BOT does",
-		Description: "• **Battle reports:** battles between linked players post by themselves. Select ✓ **Agree** to confirm the score; it counts for your rating and level.\n" +
+		Description: "• **Battle reports:** battles between linked players post by themselves. Select ✓ **Agree** to confirm the score; then it changes your rating and level.\n" +
 			"• `/profile`: your rating, record, level and last matches. Add a player for head-to-head.\n" +
 			"• `/leaderboard`: the rating leaderboard (everyone or this server).\n" +
 			"• **Tiers:** pick the tier when you report. Each tier has its own leaderboard: `/leaderboard tier:A`.\n" +
-			"• **Looking for a battle:** the board in the battle channel. Get on it, or opt in to battle pings.\n" +
+			"• **Looking for a battle:** the board where players share their friend codes. Get on it, or opt in to battle pings.\n" +
 			"• `/tournament`: join, leave or drop out, and see the bracket.\n" +
 			"• `/vivo`: stats, skills and tier of any vivosaur. `/tierlist`: the mods' tier list.\n" +
 			"• `/code`: your friend code. `/help`: how it works, connecting, and error codes (`/help error`).\n" +
 			"• `/settings`: hide from the leaderboard, unlink a game, or delete your data.\n" +
-			"• Right-click a member: **Apps → " + ViewProfileMenu + "**. Right-click a message with an error code: **Apps → " + ExplainErrorMenu + "**.",
+			"• Hold (phone) or right-click a member: **Apps → " + ViewProfileMenu + "**. The same on a message with an error code: **Apps → " + ExplainErrorMenu + "**.",
 	}
 }
 
@@ -43,23 +43,30 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 	{"fix", "A score or tier is wrong",
 		"`/mod match fix-score`. Type a player's name to find the match.\nWrong tier: keep the score and pick the right tier."},
 	{"missing", "A match is missing",
-		"`/mod match enter` (head mods).\nMatches only post on their own when both players are linked."},
+		"Both players linked and it lasted 2+ minutes? Add it with `/mod match enter`.\nNot linked? It can't be posted. A post pings a player only in their home server."},
 	{"cancel", "A match shouldn't count",
-		"`/mod match cancel`."},
+		"`/mod match cancel` and pick it (type a player's name). Results up to 7 days old."},
 	{"tournament", "Tournament no-show or time ran out",
-		"It shows on the **Mod dashboard** post in #mod. Select **Decide tournament**."},
+		"It shows on the **Mod dashboard** post in #mod. Select **Decide set**."},
 	{"restore", "Someone lost their friend code",
-		"Send them `/help error:60000` for the restore page, then select **Review** on the **Mod dashboard** post.\nNot sure the save is theirs? `/mod restore check`."},
+		"Send them `/help error:60000` (the restore page). When they've filled it in, select **Review** on the **Mod dashboard** post in #mod.\nNot sure the save is theirs? `/mod restore check`."},
 	{"pair", "Two accounts, one console or Wi-Fi",
-		"Siblings or housemates: `/mod rating allow-pair` so their matches count.\nOne person with two accounts: `/mod rating same-person`, then `/mod rating void-pair` (head mods) to remove their recent matches."},
+		"Siblings or housemates: `/mod rating allow-pair` so their matches are rated.\nOne person with two accounts: `/mod rating same-person`, then `/mod rating cancel-pair` to cancel their recent matches."},
+	// Batch 53 (wording audit M9): the missing situations.
+	{"cheat", "Cheating or alt accounts",
+		"On the **Mod dashboard** post in #mod, select **Suspicious matches: details** for the unusual matches.\nOne person with two accounts: `/mod rating same-person`."},
+	{"tset", "Tournament: a player leaves or a set is wrong",
+		"Player leaves: `/mod tournament forfeit`.\nWrong set result: `/mod tournament set-result`."},
 	{"tiers", "Tier list changes",
 		"One vivosaur: `/mod tier-set` or `/mod tier-remove`.\nNew picture: `/mod tier-image`."},
 	{"connect", "Player can't connect or has an error code",
-		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\nError code: `/help error:<code>`, or right-click the message → **Apps → " + ExplainErrorMenu + "**."},
+		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\nError code: `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."},
 	{"link", "Player can't link",
-		"They select **Link my game** (or `/link`), add the friend code the bot shows to their game's friend roster, then go online within 15 minutes.\nOnly a code the bot gave them works."},
+		"They select **Link my game** (or `/link`) and type their own friend code. Then, within 15 minutes, they add the code the bot gives them in the game and go online.\n\"Linked to another account\"? See **Game linked to the wrong account**."},
+	{"wrong", "Game linked to the wrong account",
+		"Mods can't move a game to another Discord account. Ask @totomam: they can."},
 	{"unlink", "Player wants to unlink",
-		"`/mod unlink-player`."},
+		"They can do it themselves: `/settings unlink`.\nLeft the server or lost the account? `/mod unlink-player`."},
 }
 
 // HowToModIntro: the guide's text above the menu.

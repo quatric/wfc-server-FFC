@@ -248,7 +248,7 @@ const integrityMaxRows = 5
 // IntegrityText: the mod-log post (mentions render as names and never ping there).
 func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "**Weekly integrity summary** · sessions started %s – %s (%d) · counts only, nothing was changed\n",
+	fmt.Fprintf(&sb, "**Unusual matches this week** · matches started %s – %s (%d) · counts only, nothing was changed\n",
 		ts(from, "d"), ts(to, "d"), r.Sessions)
 	section := func(title string, rows []IntegrityRow, line func(IntegrityRow) string) {
 		if len(rows) == 0 {
@@ -263,26 +263,26 @@ func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time
 			sb.WriteString("• " + line(row) + "\n")
 		}
 	}
-	section(fmt.Sprintf("**Many sessions together** (%d+):", th.PairSessions), r.Pairs, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s & %s: %d sessions", mention(x.A), mention(x.B), x.N)
+	section(fmt.Sprintf("**Played each other unusually often** (%d+ matches):", th.PairSessions), r.Pairs, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s & %s: %d matches", mention(x.A), mention(x.B), x.N)
 	})
-	section(fmt.Sprintf("**One-sided pairs** (%d+ decided sessions, one side %d%%+):", th.OneSidedMin, th.OneSidedPct), r.OneSided, func(x IntegrityRow) string {
+	section(fmt.Sprintf("**One player always wins** (%d+ decided matches, one side %d%%+):", th.OneSidedMin, th.OneSidedPct), r.OneSided, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s won %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
 	})
-	section(fmt.Sprintf("**Mostly one opponent** (%d+ sessions, %d%%+ vs one player):", th.FocusMin, th.FocusPct), r.Focus, func(x IntegrityRow) string {
+	section(fmt.Sprintf("**Plays almost only one opponent** (%d+ matches, %d%%+ vs one player):", th.FocusMin, th.FocusPct), r.Focus, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s: %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
 	})
-	section(fmt.Sprintf("**Report bursts** (%d+ sessions first reported within %d min):", th.BurstCount, int(th.Burst/time.Minute)), r.Bursts, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d sessions (of %d this week)", mention(x.A), x.N, x.Of)
+	section(fmt.Sprintf("**Reported many matches within minutes** (%d+ first reported within %d min):", th.BurstCount, int(th.Burst/time.Minute)), r.Bursts, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d matches (of %d this week)", mention(x.A), x.N, x.Of)
 	})
-	section(fmt.Sprintf("**Most disputes** (%d+):", th.DisputeMin), r.Disputes, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d disputes (of %d sessions)", mention(x.A), x.N, x.Of)
+	section(fmt.Sprintf("**In many score disagreements** (%d+):", th.DisputeMin), r.Disputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d disagreements (of %d matches)", mention(x.A), x.N, x.Of)
 	})
-	section(fmt.Sprintf("**Lost most disputes** (%d+ where a mod used the other report):", th.DisputeMin), r.LostDisputes, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: lost %d of %d disputes", mention(x.A), x.N, x.Of)
+	section(fmt.Sprintf("**Often reports the wrong score** (%d+ disagreements where a mod used the other report):", th.DisputeMin), r.LostDisputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: lost %d of %d disagreements", mention(x.A), x.N, x.Of)
 	})
 	if r.SameOrigin > 0 { // batch 42: a count only (rules42.go)
-		fmt.Fprintf(&sb, "**Same console or home connection:** %s (unrated unless the pair is allowed)\n", plural(r.SameOrigin, "session", "sessions"))
+		fmt.Fprintf(&sb, "**Same console or home Wi-Fi:** %s (not rated unless the pair is allowed)\n", plural(r.SameOrigin, "match", "matches"))
 	}
 	if len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes)+r.SameOrigin == 0 {
 		sb.WriteString("Nothing over the thresholds this week.")

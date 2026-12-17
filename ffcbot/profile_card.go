@@ -233,10 +233,11 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	b.editReplyCard(i, content, c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
 	if viewer == target { // batch 29 (was /reports): the matches waiting for your score, privately, with Report buttons
 		if mine, links := b.waitingMatches(ctx, g.GuildID, target); len(mine) > 0 {
-			b.followupComps(i, "(Only you can see this.) "+WaitingText(mine, links), ReportButtons(mine))
+			// Batch 53 (wording audit W52): Discord already labels these "Only you can see this".
+			b.followupComps(i, WaitingText(mine, links), ReportButtonsVs(mine, target, func(id string) string { return b.displayName(g.GuildID, id) }))
 		}
 	} else if line := b.h2hLine(ctx, g, viewer, target); line != "" { // batch 29 (was /h2h): your record against them
-		b.followupComps(i, "(Only you can see this.) "+line, nil)
+		b.followupComps(i, line, nil)
 	}
 	if viewer != target && CanModerate(g, i.Member) {
 		hist, more := b.historyBlock(ctx, target)
@@ -244,7 +245,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		if more {
 			comps = historyButton(target, 1)
 		}
-		b.followupComps(i, "(Only you can see this.) "+hist, comps)
+		b.followupComps(i, hist, comps)
 	}
 }
 

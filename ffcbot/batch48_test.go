@@ -36,8 +36,8 @@ func TestBatch48SamePerson(t *testing.T) {
 	if r.allowed("x", "y") || !r.allowed("x", "z") {
 		t.Fatal("same person must beat the allow-list")
 	}
-	if !strings.Contains(CapText(CapSamePerson), "mods set matches between you two not to count") ||
-		!strings.Contains(SamePersonNote(), "won't count for rating") {
+	if !strings.Contains(CapText(CapSamePerson), "mods marked these two accounts as one player") ||
+		!strings.Contains(SamePersonNote(), "Won't be rated") {
 		t.Fatal(CapText(CapSamePerson))
 	}
 }
@@ -110,7 +110,7 @@ func TestBatch48VoidPairParts(t *testing.T) {
 	if s := VoidPairPreview(a, b, nil); !strings.Contains(s, "No match") {
 		t.Fatal(s)
 	}
-	if s := VoidPairPreview(a, b, []*Match{{ID: 7}, {ID: 9}}); !strings.Contains(s, "Void 2 match(es)") || !strings.Contains(s, "`#7` `#9`") {
+	if s := VoidPairPreview(a, b, []*Match{{ID: 7}, {ID: 9}}); !strings.Contains(s, "Cancel 2 matches") || !strings.Contains(s, "`#7` `#9`") {
 		t.Fatal(s)
 	}
 }

@@ -123,7 +123,7 @@ func (b *Bot) metaTime(ctx context.Context, key string) (time.Time, error) {
 
 // SamePersonNote: the battle post's first line for a pair on the "same person" list.
 func SamePersonNote() string {
-	return iconPrefix("ui_warn") + "Note: **won't count for rating**: mods set matches between you two not to count."
+	return iconPrefix("ui_warn") + "**Won't be rated:** mods marked these two accounts as one player." // batch 53 (wording audit W26)
 }
 
 // ---------------------------------------------------------------- mod commands
@@ -131,14 +131,14 @@ func SamePersonNote() string {
 const (
 	ratingSameSub    = "same-person"
 	ratingNotSameSub = "not-same-person"
-	ratingVoidSub    = "void-pair"
+	ratingVoidSub    = "cancel-pair" // batch 53 (wording audit M41): was void-pair
 )
 
 // SamePersonReply: the mod's reply. mark: same-person; changed: the list changed.
 func SamePersonReply(a, b string, mark, changed bool) string {
 	switch {
 	case mark && changed:
-		return fmt.Sprintf("%s and %s are marked as one player: their matches won't count for rating.\nMatches that already counted stay: `/mod rating void-pair` removes the recent ones.", mention(a), mention(b))
+		return fmt.Sprintf("%s and %s are marked as one player: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them: `/mod rating cancel-pair`.", mention(a), mention(b))
 	case mark:
 		return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
 	case changed:
@@ -175,7 +175,7 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 		return
 	}
 	if changed {
-		verb := "marked %s and %s as one player (their matches won't count for rating)"
+		verb := "marked %s and %s as one player (their matches won't be rated)"
 		if !mark {
 			verb = "took %s and %s off the one-player list"
 		}
@@ -229,7 +229,7 @@ func (b *Bot) pairVoidable(ctx context.Context, pa, pb string) ([]*Match, error)
 // VoidPairPreview: the preview of a void-pair (ids shown as `#n`, at most 20).
 func VoidPairPreview(a, b string, ms []*Match) string {
 	if len(ms) == 0 {
-		return fmt.Sprintf("No match of %s and %s can be voided (only open ones, and results from the last 7 days).", mention(a), mention(b))
+		return fmt.Sprintf("No match of %s and %s can be cancelled (only open ones, and results from the last 7 days).", mention(a), mention(b))
 	}
 	var ids []string
 	for k, m := range ms {
@@ -239,8 +239,8 @@ func VoidPairPreview(a, b string, ms []*Match) string {
 		}
 		ids = append(ids, "`#"+strconv.FormatInt(m.ID, 10)+"`")
 	}
-	return fmt.Sprintf("Void %d match(es) of %s and %s (open ones and results from the last 7 days)?\n%s\nRatings are recalculated.",
-		len(ms), mention(a), mention(b), strings.Join(ids, " "))
+	return fmt.Sprintf("**Cancel %s of %s and %s?** (open ones and results from the last 7 days)\n%s\nThey won't count and ratings are recalculated.",
+		plural(len(ms), "match", "matches"), mention(a), mention(b), strings.Join(ids, " "))
 }
 
 // voidPairButtons: Confirm / Cancel, through the correction buttons (kind CorrVoidPair; claim = "a-b").
@@ -332,12 +332,12 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	}
 	b.mu.Unlock()
 	if len(done) == 0 {
-		return "Nothing was voided (the matches changed meanwhile). Run the command again."
+		return "Someone changed those matches just now, so nothing happened. Run the command again."
 	}
 	b.rerenderLater("void-pair", ids)
-	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s voided %d match(es) of %s and %s in %s: %s.", mention(mod), len(done),
+	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
 		mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
-	return fmt.Sprintf("Voided %d match(es); ratings recalculated.", len(done)) + skippedLine(skipped)
+	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped)
 }
 
 // skippedLine (batch 52, batch 51's open item): the matches void-pair left alone (changed meanwhile, or the save
@@ -346,7 +346,7 @@ func skippedLine(skipped []string) string {
 	if len(skipped) == 0 {
 		return ""
 	}
-	return "\nNot voided (changed meanwhile or couldn't be saved): " + strings.Join(skipped, " ") + "."
+	return "\nNot cancelled (changed just now or couldn't be saved): " + strings.Join(skipped, " ") + "."
 }
 
 // parseVoidPairClaim: "a-b" from the Confirm button.

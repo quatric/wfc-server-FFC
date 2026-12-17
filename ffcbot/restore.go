@@ -30,10 +30,10 @@ import (
 
 // restoreCommand: /restore list|resolve|dismiss|undo|check (batch 16: was /restore-reviews and /restore-review).
 var restoreCommand = &discordgo.ApplicationCommand{
-	Name: "restore", Description: "Mods: friend-code restore reviews (R-codes)", DefaultMemberPermissions: &permModOnly,
+	Name: "restore", Description: "Lost friend codes: list, give back, close, undo, check", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "Restore requests waiting for a mod"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Head mods: give the old friend code to the new save (asks first)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Give the old friend code to the new save (asks first)",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Not theirs: close a request without restoring",
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
@@ -107,7 +107,7 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	// the usage lines).
 	const limit = 1900
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Pending restore reviews** (%d, newest first; only you can see this)\n", len(rs))
+	fmt.Fprintf(&b, "**Pending restore reviews** (%d, newest first)\n", len(rs))
 	b.WriteString("• Resolve: `/mod restore resolve ref:R-n profile:<id>`\n• Dismiss: `/mod restore dismiss ref:R-n`\n• Check: `/mod restore check ref:R-n profile:<id> player:@user`")
 	for k, r := range rs {
 		var rb strings.Builder
@@ -162,7 +162,7 @@ func RestoreCandidateLine(c RestoreCandidate) string {
 		parts = append(parts, "no playtime recorded")
 	}
 	if c.BattleSessions > 0 {
-		parts = append(parts, fmt.Sprintf("%d battle session(s)", c.BattleSessions))
+		parts = append(parts, plural(int(c.BattleSessions), "battle", "battles"))
 	}
 	if c.HasPlayed {
 		parts = append(parts, "**has played matches: can't be picked**")
@@ -177,7 +177,7 @@ func restoreErrorText(err error, ref int64, pid uint32) string {
 		return "The game server didn't answer. Nothing changed; try again in a minute."
 	}
 	if ae.Status == 404 && ae.Code == "" {
-		return "The game server doesn't offer restore reviews yet (it needs its batch 13 update). Nothing changed."
+		return "The game server can't do this yet. Nothing changed. Tell @totomam."
 	}
 	r := refText(ref)
 	switch ae.Code {
@@ -200,9 +200,9 @@ func restoreErrorText(err error, ref int64, pid uint32) string {
 	case "friend_code_in_reserved_range":
 		return "That friend code is in this server's own range and can't be restored. Dismiss " + r + "."
 	case "friend_code_in_use":
-		return "That friend code is in use by another profile on this server. Nothing changed; ask an admin."
+		return "That friend code is in use by another profile on this server. Nothing changed. Tell @totomam."
 	case "friend_code_has_leftover_data":
-		return "That friend code still has data on this server from an earlier profile. Nothing changed; ask an admin."
+		return "That friend code still has data on this server from an earlier profile. Nothing changed. Tell @totomam."
 	case "restore_conflict":
 		return "Something changed that profile at the same moment. Nothing changed; try again."
 	case "review_not_resolved":
@@ -210,9 +210,9 @@ func restoreErrorText(err error, ref int64, pid uint32) string {
 	case "already_undone":
 		return "The restore of " + r + " was already undone."
 	case "restore_has_activity":
-		return "The player has played or saved data under the restored friend code since. The bot doesn't undo that; ask an admin (undo with force)."
+		return "The player has played or saved data under the restored friend code since. The bot doesn't undo that. Tell @totomam."
 	case "restore_request_not_found":
-		return "The game server can't find the restore of " + r + ". Ask an admin."
+		return "The game server can't find the restore of " + r + ". Tell @totomam."
 	}
 	return "The game server refused that (" + ae.Code + "). Nothing changed."
 }
@@ -278,7 +278,7 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 			"Yes, give it", restoreConfirmID("resolve", ref, uint32(pid), mod, b.now()))
 	case "undo":
 		b.confirmRestore(i, fmt.Sprintf("**Undo the restore of %s?** The friend code goes back off that profile, which gets its "+
-			"throwaway code again. The game server refuses if the player has played or saved data since (then ask an admin).", refText(ref)),
+			"temporary friend code again. The game server refuses if the player has played or saved data since (then tell @totomam).", refText(ref)),
 			"Undo", restoreConfirmID("undo", ref, 0, mod, b.now()))
 	case "dismiss":
 		b.defer_(i, true)
@@ -407,7 +407,7 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 		}
 		log.Printf("mod %s undid the restore of review %s", mod, refText(ref))
 		b.modLogAll(ctx, iconPrefix("ui_restore")+fmt.Sprintf("%s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
-		text = fmt.Sprintf("Undone: the restore of %s is reversed; that profile has its throwaway friend code again.", refText(ref))
+		text = fmt.Sprintf("Undone: the restore of %s is reversed; that profile has its temporary friend code again.", refText(ref))
 	}
 	b.replaceComponentMessage(i, text)
 }

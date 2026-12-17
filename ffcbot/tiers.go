@@ -33,8 +33,8 @@ func TierFor(tiers []Tier, p *PlayerRating, r RatingRules) int {
 	return best
 }
 
-var tierSettingOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rating_tier",
-	Description: "A role for your rating tier (Bronze, Silver, ...) in servers that use them",
+var tierSettingOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rank_role",
+	Description: "A rank role for your rating (Bronze, Silver, Gold…) in servers that use them",
 	Choices:     []*discordgo.ApplicationCommandOptionChoice{{Name: "on", Value: "on"}, {Name: "off", Value: "off"}}}
 
 // settingsTier17b: the /settings hook. Saves rating_tier when given and returns the reply line for it.
@@ -42,10 +42,10 @@ func (b *Bot) settingsTier17b(ctx context.Context, user string, opts []*discordg
 	if b.store == nil {
 		return ""
 	}
-	if v := optString(opts, "rating_tier"); v == "on" || v == "off" {
+	if v := optString(opts, "rank_role"); v == "on" || v == "off" {
 		if err := b.store.SetTierOptIn(ctx, user, v == "on"); err != nil {
 			log.Printf("tier opt-in: %v", err)
-			return "\n· rating tier role: couldn't save that. Try again."
+			return "\n· rank role: couldn't save that. Try again."
 		}
 		b.goTiers() // the role follows within seconds (and at every check)
 	}
@@ -59,11 +59,11 @@ func (b *Bot) settingsTier17b(ctx context.Context, user string, opts []*discordg
 	}
 	switch {
 	case !on:
-		return "\n· rating tier role: off (`/settings rating_tier:on` for a Bronze/Silver/Gold/… role)"
+		return "\n· rank role: off (`/settings rank_role:on` for a Bronze/Silver/Gold… role)"
 	case !anyServer:
-		return "\n· rating tier role: on (no server uses tier roles yet)"
+		return "\n· rank role: on (no server uses rank roles yet)"
 	}
-	return "\n· rating tier role: on (where a server uses them, after 5 rated matches)"
+	return "\n· rank role: on (where a server uses them, after 5 rated matches)"
 }
 
 // tierTick: start a tier check every tierSyncEvery (in the background: role changes are paced).

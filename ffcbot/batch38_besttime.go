@@ -199,7 +199,7 @@ func (b *Bot) bestTimeLine() string {
 		return ""
 	}
 	if s, ok := BestTime(st.buckets, b.now()); ok {
-		return "**Busiest:** " + s + " (last 7 days)"
+		return "**Busiest time:** " + s + " (last 7 days)"
 	}
 	return ""
 }

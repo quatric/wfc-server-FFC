@@ -139,7 +139,7 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 		t.Fatal(s)
 	}
 	for _, code := range []string{"50010", "51110", "52300", "53000", "59999"} {
-		if s := ErrorTextFor(cfg, ErrorTable, code); !strings.Contains(s, "Wi-Fi/router problem.") || strings.Contains(s, "Delta") || strings.Contains(s, "hotspot") {
+		if s := ErrorTextFor(cfg, ErrorTable, code); !strings.Contains(s, "Use an open or WEP network (not WPA)") || strings.Contains(s, "Delta") || strings.Contains(s, "hotspot") {
 			t.Fatal(code, s)
 		}
 	}
@@ -219,7 +219,7 @@ func TestBatch27Commands(t *testing.T) {
 		prof.Options[0].Type != discordgo.ApplicationCommandOptionUser || prof.Options[1].Type != discordgo.ApplicationCommandOptionUser {
 		t.Fatal(prof.Options)
 	}
-	if s := HelpTopic(nil, HelpData); !strings.Contains(s, "`/profile player:@x`: their profile and your record vs them · add `versus:@y` for x vs y") {
+	if s := HelpTopic(nil, HelpData); !strings.Contains(s, "`/profile player:@x versus:@y`: x vs y") {
 		t.Fatal(s)
 	}
 }

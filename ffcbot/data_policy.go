@@ -14,13 +14,13 @@ import "strings"
 func DataPolicyText() string {
 	return strings.Join([]string{
 		"**What the bot keeps**",
-		"• **Links** (profile, friend code, name): until you unlink or forget_me. Link codes: 15 minutes.",
+		"• **Links** (game, friend code, name): until unlink or forget_me. Link codes: 15 minutes.",
 		"• **Matches and tournaments**: kept (for ratings). After `/settings forget_me`: \"(deleted player)\".",
 		"• **Rating, levels, season results, badges, settings, home server**: until `/settings forget_me`.",
-		"• **Looking for battle**: 30 min at most. **Playtime** (game server): kept after forget_me.",
+		"• **Looking for a battle**: 30 min at most. **Playtime** (game server): kept after forget_me.",
 		"• **Restore requests and ownership checks**: kept; IPs cleared after 1 year.",
-		"• **Counts** (commands, board/tournament steps, online per hour; never who), **mod log**: kept.",
-		"• **Game server**: IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept. Network, scrambled (no address): 30 days.", // batch 48
+		"• **Usage stats** (commands, board/tournament steps, online/hour; never by whom), **mod log**: kept.",                                                       // batch 53 (wording audit W83)
+		"• **Game server**: IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept. Scrambled network ID (no address): 30 days.", // batch 48
 		"**Never**: your chat (the bot can't read it), DMs (it never sends any), IP addresses or locations in the bot.",
 	}, "\n")
 }

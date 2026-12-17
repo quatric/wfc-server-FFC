@@ -115,16 +115,16 @@ var (
 )
 
 var commands = []*discordgo.ApplicationCommand{
-	{Name: "link", Description: "Link your Fossil Fighters: Champions profile to this Discord account", Options: []*discordgo.ApplicationCommandOption{
+	{Name: "link", Description: "Link your game to Discord (asks for your friend code)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
 	}},
 	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "ign", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
 	// Batch 29: /profile absorbs /h2h (player, versus) and /reports (your waiting matches with Report buttons).
-	{Name: "profile", Description: "Rating, record, level and your last matches; head-to-head with player", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their profile and your record against them"},
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "versus", Description: "Optional second player: player vs this player instead of you"},
+	{Name: "profile", Description: "Your card, or a player's (with your record vs them)", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their card and your record against them"},
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "versus", Description: "Compare the first player with this one instead of you"},
 	}},
 	{Name: "leaderboard", Description: "The rating leaderboard", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
@@ -135,7 +135,7 @@ var commands = []*discordgo.ApplicationCommand{
 	}},
 	helpCommand,
 	{Name: "settings", Description: "Your FFC BOT settings; unlink a game or delete your data", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Leave you off leaderboards (your rating is kept)"},
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Hide you from the leaderboards (your rating is kept)"},
 		// Batch 29: /unlink and /forget-me folded in (their confirm steps unchanged).
 		{Type: discordgo.ApplicationCommandOptionString, Name: "unlink", Description: "Unlink one of your games (pick its friend code)", Autocomplete: true},
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "forget_me", Description: "Delete your FFC BOT data and unlink your games (asks first)"},
@@ -154,7 +154,7 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where the public link messages go", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Mod queue: score disagreements for mods to decide", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
@@ -173,7 +173,7 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 var modCommand = &discordgo.ApplicationCommand{
 	Name: "mod", Description: "Mods: fix matches, restores, tournaments, tier list", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (when they ask for it)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings unlink)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which game (default: all of theirs)"},
@@ -426,7 +426,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
-			b.autocompleteCode(i, optString(d.Options, "ign"))
+			b.autocompleteCode(i, optString(d.Options, "name"))
 		} else {
 			b.autocompletePickers(i, g, d) // batch 17c: pickers.go
 		}
@@ -497,11 +497,11 @@ func (b *Bot) answerAfterPanic(i *discordgo.InteractionCreate) {
 
 var linkErrors = map[string]string{
 	"bad_friend_code":         "That isn't a valid friend code. Type your own 12 digits from the game, like 123456 789012.",
-	"unknown_profile":         "No game with that friend code has been online here yet. Go online once, then try again.",
-	"linked_to_other_account": "That game is linked to another Discord account. Is it yours? Ask a mod.",
-	"too_many_requests":       "You have 3 link codes open. Finish one, or wait 15 minutes.",
-	"no_free_challenge":       "The server ran out of link codes. Please tell a mod.",
-	"bad_discord_id":          "Something went wrong with your account. Please tell a mod.",
+	"unknown_profile":         "This server hasn't seen that friend code online yet. Connect once (`/help` → **Connection help**), then try again.",
+	"linked_to_other_account": "That game is already linked to another Discord account. If it's yours, tell @totomam: they can move it.",
+	"too_many_requests":       "You already have 3 codes waiting. Add one of them in the game, or try again in 15 minutes.",
+	"no_free_challenge":       "Linking is down right now. Please tell @totomam.",
+	"bad_discord_id":          "Linking is down right now. Please tell @totomam.",
 }
 
 // LinkStepsText: the private /link answer. Step 3 matches the configuration (batch 16): the link post only exists when
@@ -509,22 +509,19 @@ var linkErrors = map[string]string{
 // named is this server's when it has one (never a broken "<#>"). Batch 21: no main-server line; the server where a
 // player links becomes their home server (where reports ping them).
 func LinkStepsText(g *GuildConfig, name, code string, announce bool) string {
-	step3 := "3. Wait a minute, then check `/profile`: it shows your game once linked."
+	// Batch 53 (wording audit W4, W5): 5 lines; the old step 3 is folded into step 2. Which battles count is in
+	// /help Battles and reports (the battle post's channel there too).
+	done := "check `/profile`: it shows your game."
 	if announce && g.LinksChannel != "" {
-		step3 = "3. Wait for the link message in <#" + g.LinksChannel + "> (within a minute)."
+		done = "watch for the link message in <#" + g.LinksChannel + ">."
 	}
-	where := "in the battle channel"
-	if g.BattleChannel != "" {
-		where = "in <#" + g.BattleChannel + ">"
-	}
-	return fmt.Sprintf("**Link %s: 3 steps, within 15 minutes**\n"+
+	return fmt.Sprintf("**Link %s: do this within 15 minutes**\n"+
 		"1. In the game, add this friend code to your friend roster:\n"+
 		"# %s\n"+
-		"2. Go online from the game's Wi-Fi menu (no need to battle).\n"+
-		"%s\n"+
-		"• Only add a code that `/link` gave you. Never add a code someone else sends you.\n"+ // batch 36 (red team)
-		"• Too late? Run `/link` again. Battles get posted %s (which count: %s). You can delete this friend after.",
-		escapeName(name), fmtFC(code), step3, where, HelpRef(HelpBattles))
+		"2. Go online from the Wi-Fi menu (no need to battle). In about a minute, %s\n"+
+		"-# Only add a code `/link` gave you, never one someone sends you. Too late? Run `/link` again. "+ // batch 36 (red team)
+		"You can delete this friend afterwards. Battles: %s.",
+		escapeName(name), fmtFC(code), done, HelpRef(HelpBattles))
 }
 
 // linkWhere: "/link" with the channel to use it in, when the server has a links channel.
@@ -630,7 +627,7 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	if len(targets) == 0 {
 		// Nothing linked, nothing changed: no role change and no mod-log line.
 		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, u.ID)
-		b.editReply(i, fmt.Sprintf("%s has no linked profile.", mention(u.ID)))
+		b.editReply(i, fmt.Sprintf("%s has no linked game.", mention(u.ID)))
 		return
 	}
 	// Batch 31: every failed unlink is logged and named in the reply (it was dropped, so a failure read as
@@ -658,12 +655,12 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.lfbUnlinked(ctx, u.ID, gone, all) // batch 17: integration17.go
 	}
 	log.Printf("mod %s unlinked %d profile(s) of %s, %d failed", i.Member.User.ID, n, u.ID, len(failed))
-	line := fmt.Sprintf("%s unlinked %d profile(s) of %s (in %s).", mention(i.Member.User.ID), n, mention(u.ID), b.serverLabel(g.GuildID))
+	line := fmt.Sprintf("%s unlinked %s of %s (in %s).", mention(i.Member.User.ID), plural(n, "game", "games"), mention(u.ID), b.serverLabel(g.GuildID))
 	if len(failed) > 0 {
 		line += fmt.Sprintf(" %d failed.", len(failed))
 	}
 	b.modLogAll(ctx, line)
-	text := fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID))
+	text := fmt.Sprintf("Unlinked %s from %s.", plural(n, "game", "games"), mention(u.ID))
 	if len(failed) > 0 {
 		text += "\nCouldn't unlink: " + strings.Join(failed, ", ") + ". Try again in a minute."
 	}
@@ -1233,7 +1230,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 	side := SideOf(m, i.Member.User.ID)
 	if side == "" {
-		b.replyEphemeral(i, "This isn't your match.")
+		b.replyEphemeral(i, NotYourMatchText(m))
 		return
 	}
 	if answer == "dispute" {
@@ -1242,7 +1239,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already decided.")
+		b.replyEphemeral(i, "This match is already final.")
 		return
 	}
 	switch answer {
@@ -1261,7 +1258,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		}
 		b.ackUpdate(i)
 		if b.applyClaim(i, id, side, claim) {
-			b.followup(i, "Thanks! You agreed, so it counts now.")
+			b.followup(i, "Thanks! It's final now.")
 		}
 		return
 	case "mods": // batch 16: "Send to mods" from the private mismatch prompt
@@ -1294,6 +1291,11 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 }
 
+// NotYourMatchText (batch 53, wording audit W44): says who can report it.
+func NotYourMatchText(m *Match) string {
+	return "This isn't your match: only " + mention(m.A) + " and " + mention(m.B) + " can report it."
+}
+
 // StaleButtonText (batch 52, bot audit B13/M14): the answer to a button or form whose id the bot can't read (an old
 // message, or a forged id); it was no answer at all ("This interaction failed").
 const StaleButtonText = "This button is out of date."
@@ -1307,7 +1309,7 @@ const BusyText = "The bot is busy. Try again in a moment."
 // matchReadText: the answer when a session can't be read (batch 52, bot audit B9).
 func matchReadText(err error) string {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "I can't find that match."
+		return "That match can't be found."
 	}
 	log.Printf("read match: %v", err)
 	return BusyText
@@ -1335,9 +1337,9 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 	case r.State == StateDisputed:
 		return "Your scores still differ, so a mod decides. You'll see it on the post.", nil
 	case r.State == StateFinal:
-		return saved + " You agree, so it counts now.", nil
+		return saved + " You both agree: it's final.", nil
 	case !r.Mismatch():
-		return saved + " You can change it until it counts.", nil
+		return saved + " You can change it until it's final.", nil
 	}
 	mine, theirs, other := r.ClaimA, r.ClaimB, m.B
 	if side == ClaimB {
@@ -1353,20 +1355,19 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 
 // MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
 func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
-	// Batch 20: the action first; the deadline last.
+	// Batch 20: the action first; the deadline last. Batch 53 (wording audit W37): "Sure?" and "No change" were
+	// ambiguous; each choice says when to use it.
+	head, act := "**Your answer doesn't match "+otherName+"'s.**", "Yours is wrong? Select **Fix mine**."
 	if SameScore(mine, theirs) { // batch 44: only the tiers differ
-		return fmt.Sprintf("**Same score, different tier.**\n• Yours: %s · %s: %s\n"+
-			"Select "+iconText("ui_check", "**Agree**")+" on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
-			claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), ts(decideAt, "R"))
+		head = "**Your tier doesn't match " + otherName + "'s.**"
+	} else if SameWinner(mine, theirs) { // batch 17a: e.g. "I won" against their 3–1 for you
+		head = "**Same winner, but your exact score differs from " + otherName + "'s.**"
 	}
-	if SameWinner(mine, theirs) { // batch 17a: e.g. "I won" against their 3–1 for you
-		return fmt.Sprintf("**Same winner, different battle counts.**\n• Yours: %s · %s: %s\n"+
-			"Select "+iconText("ui_check", "**Agree**")+" on the post to use theirs, or **Fix mine**. Sure? **Send to mods**.\n-# No change: a mod decides %s.",
-			claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), ts(decideAt, "R"))
+	if SameScore(mine, theirs) || SameWinner(mine, theirs) {
+		act = "Theirs is right? Select " + iconText("ui_check", "**Agree**") + " on the post. Yours is wrong? Select **Fix mine**."
 	}
-	return fmt.Sprintf("**Your answers don't match.**\n• Yours: %s · %s: %s\n"+
-		"Wrong? Select **Fix mine**. Sure? Select **Send to mods**.\n-# No change: a mod decides %s.", claimFromSideVs(side, mine, theirs), otherName,
-		claimFromSideVs(side, theirs, mine), ts(decideAt, "R"))
+	return fmt.Sprintf("%s\n• Yours: %s · %s: %s\n%s\nSure you're right? Select **Send to mods**.\n-# If nothing changes, a mod decides %s.",
+		head, claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), act, ts(decideAt, "R"))
 }
 
 // claimFromSideVs is claimFromSide with the tier (batch 44): "you 3, them 1 (A tier)"; "(no tier)" when only the
@@ -1447,11 +1448,11 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	}
 	side := SideOf(m, i.Member.User.ID)
 	if side == "" {
-		b.replyEphemeral(i, "This isn't your match.")
+		b.replyEphemeral(i, NotYourMatchText(m))
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already decided.")
+		b.replyEphemeral(i, "This match is already final.")
 		return
 	}
 	b.ackUpdate(i) // a modal opened from a message button may update that message
@@ -1485,7 +1486,7 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) {
 	}
 	prev := m.Report.State
 	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
-		b.followup(i, "Too late to dispute (the 24 h are over). Ask a mod.")
+		b.followup(i, "The 24 hours to flag this score are over. A mod can still fix it: ask one in the server.")
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1494,7 +1495,7 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) {
 	}
 	b.event(ctx, EventDisputed, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
-	b.followup(i, "Sent to the mods. They keep the automatic score or cancel the match.")
+	b.followup(i, "Sent to the mods. They'll keep the modded ROM score or cancel the match; you'll see it on the post.")
 }
 
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded (the
@@ -1521,7 +1522,7 @@ func (b *Bot) applyClaimWith(i *discordgo.InteractionCreate, id int64, side stri
 	// Batch 21: 24 h for everyone; Answer keeps the window the session has (48 h only for matches recorded with
 	// long_window before batch 21).
 	if !m.Report.Answer(side, claim, b.now()) {
-		b.followup(i, "This match is already decided.")
+		b.followup(i, "This match is already final.")
 		return false
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1676,7 +1677,7 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.followup(i, "I can't find that match.")
+		b.followup(i, "That match can't be found.")
 		return
 	}
 	if PlayedIn(i.Member.User.ID, m.A, m.B) {
@@ -1702,11 +1703,11 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	}
 	log.Printf("mod %s settled match %d in %s: %s", i.Member.User.ID, id, g.GuildID, pick)
 	b.afterChange(ctx, m, prev)
-	what := "voided it"
+	what := "cancelled the match"
 	if pick != StateVoid {
 		what = "kept " + claimText(m, m.Report.Outcome)
 	}
-	b.modLogAll(ctx, fmt.Sprintf("%s settled the dispute of match `#%d` (%s vs %s) in %s: %s.", mention(i.Member.User.ID), id,
+	b.modLogAll(ctx, fmt.Sprintf("%s decided the score disagreement of match `#%d` (%s vs %s) in %s: %s.", mention(i.Member.User.ID), id,
 		mention(m.A), mention(m.B), b.serverLabel(g.GuildID), what))
 }
 
@@ -1754,16 +1755,16 @@ func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
 		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
 			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
 		}
-		return "That match changed meanwhile: nothing was voided. Run the command again."
+		return "Someone changed that match just now, so nothing happened. Run the command again." // batch 53 (wording audit M37)
 	}
 	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
 	b.afterChangeLater(ctx, m, prev, false, fmt.Sprintf("void of #%d", id)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
-	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s voided match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id)
+	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
+	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated.", id)
 }
 
 // VoidRefusedText: why /match void can't void a match.
-const VoidRefusedText = "That match can't be voided (already void, expired or skipped, or its result is more than 7 days old)."
+const VoidRefusedText = "That match can't be cancelled: it's already cancelled or dropped, or its result is over 7 days old." // batch 53 (wording audit M36)
 
 // tick applies the 24 h / 7 day rules, reminders, the dispute reminder, the end of modded-result dispute windows,
 // retries missing posts and failed replays, runs tournament deadlines and check-ins, then the weekly post and the
@@ -1849,7 +1850,7 @@ func (b *Bot) tickDisputes(now time.Time) {
 		sent := false
 		for _, gid := range b.modQueueGuildsFor(ctx, m) {
 			if g := b.guild(gid); g != nil {
-				if _, err := b.sendTo(g.ModQueueChannel, iconPrefix("ui_timer")+fmt.Sprintf("Match `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
+				if _, err := b.sendTo(g.ModQueueChannel, iconPrefix("ui_timer")+fmt.Sprintf("Match `#%d` (%s vs %s): the score disagreement has waited over 48 hours for a mod.",
 					m.ID, mention(m.A), mention(m.B)), nil, nil); err == nil {
 					sent = true
 				}
@@ -2003,7 +2004,13 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 			continue
 		}
 		found = true
-		text := iconPrefix("ui_check") + fmt.Sprintf("%s linked in-game name **%s**", mention(r.DiscordID), escapeName(p.Name))
+		// Batch 53 (wording audit W11): the next step, the board.
+		text := iconPrefix("ui_check") + fmt.Sprintf("%s linked **%s**.", mention(r.DiscordID), escapeName(p.Name))
+		if b.store != nil {
+			if lfb, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID); lfb != "" {
+				text += " Find a battle on the board in <#" + lfb + ">."
+			}
+		}
 		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
 		}); err != nil {
@@ -2353,7 +2360,7 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
-	text, ok := CodeText(ps, optString(opts, "ign"))
+	text, ok := CodeText(ps, optString(opts, "name"))
 	w := b.waitingLine(ctx, i.GuildID, user) // batch 16: privately, never in the public answer
 	if !ok {
 		if w != "" {

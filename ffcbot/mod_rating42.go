@@ -27,19 +27,19 @@ func init() {
 	}
 	modCommand.Options = append(modCommand.Options, &discordgo.ApplicationCommandOption{
 		Type: discordgo.ApplicationCommandOptionSubCommandGroup, Name: ratingGroup,
-		Description: "Rating rules for a pair: allow one console or connection, same person, void",
+		Description: "Two accounts on one console or Wi-Fi: allow, mark as one person, cancel their matches",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingAllowSub,
-				Description: "Let two players' matches count from one console or home connection", Options: pairOpts()},
+				Description: "Let two players play rated from one console or home Wi-Fi", Options: pairOpts()},
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingRemoveSub,
-				Description: "Take a pair off that list again", Options: pairOpts()},
+				Description: "Stop allowing a pair", Options: pairOpts()},
 			// Batch 48 (batch48.go):
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingSameSub,
-				Description: "Two accounts are one player: their matches never count for rating", Options: pairOpts()},
+				Description: "Two accounts are one player: their matches are never rated", Options: pairOpts()},
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingNotSameSub,
 				Description: "Undo same-person for a pair", Options: pairOpts()},
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingVoidSub,
-				Description: "Head mods: void a pair's open matches and results from the last 7 days", Options: pairOpts()},
+				Description: "Cancel a pair's open matches and results from the last 7 days", Options: pairOpts()},
 		}})
 }
 
@@ -47,11 +47,11 @@ func init() {
 func RatingPairReply(a, b string, allow, changed bool) string {
 	switch {
 	case allow && changed:
-		return fmt.Sprintf("%s and %s can now play rated from one console or home connection.\nThe daily and weekly limits still apply.", mention(a), mention(b))
+		return fmt.Sprintf("%s and %s can now play rated from one console or home Wi-Fi.\nThe daily and weekly limits still apply.", mention(a), mention(b))
 	case allow:
 		return fmt.Sprintf("%s and %s were already allowed.", mention(a), mention(b))
 	case changed:
-		return fmt.Sprintf("Removed: matches of %s and %s from one console or home connection won't count for rating again.", mention(a), mention(b))
+		return fmt.Sprintf("Removed: matches of %s and %s from one console or home Wi-Fi won't be rated again.", mention(a), mention(b))
 	}
 	return fmt.Sprintf("%s and %s weren't on the list.", mention(a), mention(b))
 }
@@ -116,7 +116,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		return
 	}
 	if changed {
-		verb := "allowed %s and %s to play rated from one console or home connection"
+		verb := "allowed %s and %s to play rated from one console or home Wi-Fi"
 		if !allow {
 			verb = "removed %s and %s from the same console / connection allow-list"
 		}

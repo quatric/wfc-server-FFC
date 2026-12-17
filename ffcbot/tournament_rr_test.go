@@ -238,7 +238,7 @@ func TestRoundRobinTextAndCorrections(t *testing.T) {
 	tr := &Tournament{Name: "League", Format: FormatRoundRobin, BestOf: 3, State: TStateRunning, Round: 1}
 	names := map[string]string{"p01": "Ann", "p02": "Bob", "p03": "Cy", "p04": "Di"}
 	txt := TournamentText(tr, ms, RoundRobinStandings(ids, nil, ms), names)
-	if !strings.Contains(txt, "round robin") || !strings.Contains(txt, "Round 1") || strings.Contains(txt, "Round 2") ||
+	if !strings.Contains(txt, "Round robin") || !strings.Contains(txt, "Round 1") || strings.Contains(txt, "Round 2") ||
 		!strings.Contains(txt, "round 1 of 3") {
 		t.Fatal(txt)
 	}
@@ -248,7 +248,7 @@ func TestRoundRobinTextAndCorrections(t *testing.T) {
 	if ok, bl := CanRollback(ms, 0, false, func(int) bool { return true }); !ok || len(bl) != 0 {
 		t.Fatal("round robin corrections are never blocked", bl)
 	}
-	if FormatLabel(FormatRoundRobin) != "round robin" {
+	if FormatLabel(FormatRoundRobin) != "Round robin" {
 		t.Fatal(FormatLabel(FormatRoundRobin))
 	}
 }

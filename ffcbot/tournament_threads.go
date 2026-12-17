@@ -74,7 +74,7 @@ func discordReason(err error) string {
 
 // ThreadName: "Match 3 · Winter Cup" (at most 100 characters).
 func ThreadName(t *Tournament, m *TMatch) string {
-	return truncRunes(fmt.Sprintf("Match %d · %s", m.Key+1, t.Name), 100)
+	return truncRunes(fmt.Sprintf("Set %d · %s", m.Key+1, t.Name), 100)
 }
 
 // sendPairing posts a new pairing post: in a new set thread when possible, else in ch (the old behaviour).
@@ -181,7 +181,7 @@ func (b *Bot) syncThread(ctx context.Context, t *Tournament, m *TMatch) {
 	}
 	switch done := m.State == TMDone; {
 	case done && !th.Archived:
-		if _, err := b.sendTo(th.ThreadID, SetDoneLine(t, m), nil, nil); err != nil {
+		if _, err := b.sendTo(th.ThreadID, SetDoneLineIn(t, m, b.tChannel(t)), nil, nil); err != nil {
 			log.Printf("thread %s: result: %v", th.ThreadID, err)
 		}
 		_ = b.setArchived(ctx, th.ThreadID, true)
@@ -191,8 +191,15 @@ func (b *Bot) syncThread(ctx context.Context, t *Tournament, m *TMatch) {
 }
 
 // SetDoneLine: the closing line of a set thread (no pings).
-func SetDoneLine(t *Tournament, m *TMatch) string {
-	return iconPrefix("ui_lock") + fmt.Sprintf("Match %d is decided (see above). This thread is closed; the bracket is in the tournament channel.", m.Key+1)
+func SetDoneLine(t *Tournament, m *TMatch) string { return SetDoneLineIn(t, m, "") }
+
+// SetDoneLineIn is SetDoneLine linking the bracket's channel (batch 53, wording audit W96; "" = not known).
+func SetDoneLineIn(t *Tournament, m *TMatch, bracketCh string) string {
+	where := "the tournament channel"
+	if bracketCh != "" {
+		where = "<#" + bracketCh + ">"
+	}
+	return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. The bracket: %s.", m.Key+1, where)
 }
 
 // setChannel: where notes about set m go: its thread while it is open, else the tournament channel.

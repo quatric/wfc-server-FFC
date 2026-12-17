@@ -27,7 +27,7 @@ func TestBatch43NewMarkFollowsEstablished(t *testing.T) {
 			t.Fatal("profile line disagrees with Established at", n)
 		}
 	}
-	if l := NewPlayerLine(3, 5); !strings.HasPrefix(l, "New: on the leaderboard after rated games vs 5 different players (3/5)") {
+	if l := NewPlayerLine(3, 5); !strings.HasPrefix(l, "New player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") {
 		t.Fatal(l)
 	}
 }

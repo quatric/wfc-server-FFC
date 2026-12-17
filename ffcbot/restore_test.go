@@ -242,7 +242,7 @@ func TestRestoreReviewsList(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	for _, want := range []string{"R-12", "Nate", "123456 789012", "1000000001", "2026-12-09 to 2026-12-10", "2 battle session",
+	for _, want := range []string{"R-12", "Nate", "123456 789012", "1000000001", "2026-12-09 to 2026-12-10", "2 battles",
 		"1000000002", "gone", "can't be picked"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("list lacks %q: %s", want, out)
@@ -256,7 +256,7 @@ func TestRestoreReviewsList(t *testing.T) {
 	fs.answers["/api/ffc/bot/restore_reviews"] = nil
 	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("list")))
 	fs.take()
-	if out := sentText(fd.take()); !strings.Contains(out, "doesn't offer restore reviews yet") {
+	if out := sentText(fd.take()); !strings.Contains(out, "can't do this yet") || strings.Contains(out, "batch") {
 		t.Fatal(out)
 	}
 }
@@ -370,7 +370,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(409, `{"error":"restore_has_activity"}`)
 	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:undo:12:0:"+testMod)))
 	fs.take()
-	if calls := fd.take(); len(modLogPosts(calls)) != 0 || !strings.Contains(sentText(calls), "ask an admin") {
+	if calls := fd.take(); len(modLogPosts(calls)) != 0 || !strings.Contains(sentText(calls), "Tell @totomam") {
 		t.Fatal(sentText(calls))
 	}
 }

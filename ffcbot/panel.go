@@ -29,9 +29,11 @@ var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.Applicatio
 // panel lives in #start-here and carries the live status line ("N online · M battling", the separate status embed is
 // optional now) and a Leaderboard button; no emoji. statusLine "" = not known yet (left out).
 func PanelMessage(statusLine string) *discordgo.MessageSend {
-	desc := "1. Select **Link my game** and type your friend code\n" +
-		"2. Go online from the game's Wi-Fi menu\n" +
-		"3. Battle a linked friend, then report who won"
+	// Batch 53 (wording audit W1): step 2 names the key step (adding the bot's code); "friend" suggested they must
+	// already be friends.
+	desc := "1. Select **Link my game**\n" +
+		"2. Add the code it gives you in the game, then go online\n" +
+		"3. Battle a linked player and report who won"
 	if statusLine != "" {
 		desc = "**" + statusLine + "**\n" + desc
 	}
@@ -39,7 +41,7 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 		Embeds: []*discordgo.MessageEmbed{{
 			Title:       "New here? Get started",
 			Description: desc,
-			Footer:      &discordgo.MessageEmbedFooter{Text: "Only you see the answers."},
+			Footer:      &discordgo.MessageEmbedFooter{Text: "Only you see the answers to these buttons."},
 		}},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Link my game", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:link"},
@@ -49,7 +51,7 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 			discordgo.Button{Label: "Leaderboard", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:lb"},
 		}}, discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			// batch 40 (owner: "it should be a button like the other ones"): the feature list, privately
-			discordgo.Button{Label: "Features", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:feat"},
+			discordgo.Button{Label: "What else?", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:feat"},
 		}}},
 		AllowedMentions: noMentions(),
 	}

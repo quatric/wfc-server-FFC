@@ -100,16 +100,17 @@ func BattleText(m *Match) string {
 	case StatePending:
 		t := head + "\nSelect **Report score**: who won more battles?"
 		if m.Reminder == ReminderStale {
-			t += "\n" + iconPrefix("ui_timer") + "No score yet. This match stops counting " + ts(r.ExpiresAt(), "R") + "."
+			t += "\n" + iconPrefix("ui_timer") + "No score yet. Report " + ts(r.ExpiresAt(), "R") + ", or this match is dropped."
 		}
 		return t
 	case StateWaiting:
 		if r.Mismatch() {
-			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nThey don't match: select "+iconText("ui_check", "**Agree**")+" or **Report score**. "+
-				"A mod decides %s otherwise.", head, mention(m.A), claimTextVs(m, r.ClaimA, r.ClaimB), mention(m.B), claimTextVs(m, r.ClaimB, r.ClaimA),
+			// Batch 53 (wording audit W16-W18): "final", not "counts"; a mod decides only if they still differ.
+			t := fmt.Sprintf("%s\n%s says %s · %s says %s\nScores differ. Agree with one, or fix yours. "+
+				"A mod decides %s if they still differ.", head, mention(m.A), claimTextVs(m, r.ClaimA, r.ClaimB), mention(m.B), claimTextVs(m, r.ClaimB, r.ClaimA),
 				ts(r.FirstAt.Add(r.Window()), "R"))
 			if m.Reminder == ReminderWindow {
-				t += "\n" + iconPrefix("ui_timer") + "About 6 h left to agree."
+				t += "\n" + iconPrefix("ui_timer") + "About 6 hours left to answer."
 			}
 			return t
 		}
@@ -117,25 +118,25 @@ func BattleText(m *Match) string {
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		t := fmt.Sprintf("%s\n%s reported %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. It counts %s otherwise.", head,
+		t := fmt.Sprintf("%s\n%s reported %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. Otherwise it becomes final %s.", head,
 			mention(who), claimText(m, claim), mention(silent), ts(r.FirstAt.Add(r.Window()), "R"))
 		if m.Reminder == ReminderWindow {
 			name := "the other player"
 			if m.ReminderNamed {
 				name = mention(silent)
 			}
-			t += "\n" + iconPrefix("ui_timer") + "Counts in about 6 h unless " + name + " disagrees."
+			t += "\n" + iconPrefix("ui_timer") + "Final in about 6 hours unless " + name + " answers."
 		}
 		return t
 	case StateDisputed:
 		if r.DisputedBy != "" {
-			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " disputes the automatic score: a mod decides" + ref
+			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " says the modded ROM score is wrong: waiting for a mod" + ref
 		}
-		return iconPrefix("ui_warn") + vs + " · the scores differ: a mod decides" + ref
+		return iconPrefix("ui_warn") + vs + " · scores differ: waiting for a mod" + ref
 	case StateExpired:
-		return iconPrefix("ui_timer") + vs + " · no score in time: doesn't count" + ref
+		return iconPrefix("ui_timer") + vs + " · nobody reported in time: dropped" + ref
 	case StateVoid:
-		return iconPrefix("ui_cross") + vs + " · cancelled by a mod: doesn't count" + ref
+		return iconPrefix("ui_cross") + vs + " · cancelled by a mod" + ref
 	case StateSkipped:
 		if m.SkipReason == "banned" {
 			return vs + " · not posted (a player is banned)" + ref
@@ -167,9 +168,9 @@ func finalNotes(m *Match) string {
 	r := m.Report
 	var notes []string
 	if r.FinalBy == FinalByModded {
-		t := "Score filled in by your games."
+		t := "Score from the modded ROM." // batch 53 (wording audit W23)
 		if !m.AutoWindowDone {
-			t += " Wrong? Select **Dispute** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+			t += " Wrong? Select **Score is wrong** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
 		}
 		notes = append(notes, t)
 	}
@@ -206,7 +207,7 @@ func FinalLine(m *Match, sc Score) string {
 	if !m.Rated {
 		switch {
 		case m.TID != 0 && !m.TRated:
-			return line + " (tournament match: ratings don't change)"
+			return line + " (tournament set: no rating change)"
 		case m.Capped:
 			return line + " " + CapText(m.CapKind)
 		}
@@ -223,24 +224,25 @@ func CapText(kind string) string {
 	// Batch 20: the limits themselves are explained in /help Rating only.
 	switch kind {
 	case CapPair:
-		return "(didn't count for rating: you two reached today's limit)"
+		// Batch 53 (wording audit W26): one short form, "Not rated: …".
+		return "(not rated: daily limit for you two)"
 	case CapPlayer:
-		return "(didn't count for rating: one of you reached today's limit)"
+		return "(not rated: one of you reached today's limit)"
 	case CapPairWeek: // batch 42
-		return "(didn't count for rating: you two reached this week's limit)"
-	case CapOrigin: // batch 42: never says console or connection
-		return "(didn't count for rating: same console or home connection; a mod can allow this pair)"
+		return "(not rated: weekly limit for you two)"
+	case CapOrigin: // batch 42
+		return "(not rated: same console or home Wi-Fi; a mod can allow it)"
 	case CapSamePerson: // batch 48
-		return "(didn't count for rating: mods set matches between you two not to count)"
+		return "(not rated: mods marked these two accounts as one player)"
 	}
-	return "(didn't count for rating: daily limit)"
+	return "(not rated: daily limit)"
 }
 
 func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	id := strconv.FormatInt(m.ID, 10)
 	if m.Report.State == StateFinal && m.Report.FinalBy == FinalByModded && !m.AutoWindowDone {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Dispute", Style: discordgo.DangerButton, CustomID: "rep:" + id + ":dispute"},
+			discordgo.Button{Label: "Score is wrong", Style: discordgo.DangerButton, CustomID: "rep:" + id + ":dispute"},
 		}}}
 	}
 	if !m.Report.Open() {
@@ -339,12 +341,12 @@ func scoreModal(matchID int64, side, prev, tier string, tiered bool) *discordgo.
 			Required: false, MaxLength: 2,
 		}}}
 	}
-	id, title := scoreModalPrefix+strconv.FormatInt(matchID, 10), "Score for the whole match"
+	id, title := scoreModalPrefix+strconv.FormatInt(matchID, 10), "Battles won in this set"
 	if tiered { // the form from "Add battle counts"
-		title = "Battle counts"
+		title = "Exact score"
 		id += ":" + tierCode(tier)
 		if tier != "" {
-			title = "Battle counts (" + TierName(tier) + ")" // owner: short (Discord: at most 45)
+			title = "Exact score (" + TierName(tier) + ")" // owner: short (Discord: at most 45)
 		}
 	}
 	return &discordgo.InteractionResponseData{
@@ -391,7 +393,7 @@ func ModQueueTextIn(m *Match, where string) string {
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimTextVs(m, m.Report.ClaimA, m.Report.ClaimB), mention(m.B),
 		claimTextVs(m, m.Report.ClaimB, m.Report.ClaimA))
 	if m.Report.DisputedBy != "" {
-		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The modded game reported %s\n• %s says that's wrong.",
+		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The modded ROM reported %s\n• %s says it's wrong.",
 			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
 	}
 	in := ""
@@ -401,7 +403,7 @@ func ModQueueTextIn(m *Match, where string) string {
 	switch m.Report.State {
 	case StateDisputed:
 		if m.Report.DisputedBy != "" {
-			return base + "\nIs the modded result right?"
+			return base + "\nIs the modded ROM score right?"
 		}
 		return base + "\nWhich score is right?"
 	case StateFinal:
@@ -447,25 +449,29 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 	cancel := discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
 	if m.Report.DisputedBy != "" {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "The modded result is right", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
+			discordgo.Button{Label: "Modded ROM score is right", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
 			cancel,
 		}}}
 	}
-	// Batch 44: with a tier in either report, the choice names it: "Nate's report (3–1, A tier) is right".
+	// Batch 44: with a tier in either report, the choice names it. Batch 53 (wording audit M25): the score names both
+	// players ("Nate's score is right: Nate 3–1 Tyra · A tier"), so a player B's claim no longer reads as a win.
 	tiered := ClaimTier(m.Report.ClaimA) != "" || ClaimTier(m.Report.ClaimB) != ""
 	right := func(name, claim string) string {
-		if tiered {
-			what := claimShort(claim)
-			if _, ok := ParseClaim(claim); ok {
+		what := claimShort(claim)
+		if sc, ok := ParseClaim(claim); ok {
+			what = fmt.Sprintf("%s %d–%d %s", truncRunes(nameA, 16), sc.A, sc.B, truncRunes(nameB, 16))
+			if sc.D > 0 {
+				what += ", " + plural(sc.D, "draw", "draws")
+			}
+			if tiered {
 				tn := "no tier"
 				if t := ClaimTier(claim); t != "" {
 					tn = TierName(t)
 				}
-				what += ", " + tn
+				what += " · " + tn
 			}
-			return label(fmt.Sprintf("%s's report (%s) is right", truncRunes(name, 34), what))
 		}
-		return label(fmt.Sprintf("%s's score (%s) is right", truncRunes(name, 40), claimShort(claim)))
+		return label(fmt.Sprintf("%s's score is right: %s", truncRunes(name, 16), what))
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: right(nameA, m.Report.ClaimA), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
@@ -542,7 +548,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 		page = pages
 	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** · rating · won–lost–drawn")
+	b.WriteString("**FFC leaderboard** · rating · W–L–D")
 	switch {
 	case pages > 1 && v.Top:
 		fmt.Fprintf(&b, " · top %d of %d", per, len(board))
@@ -624,9 +630,9 @@ func SeasonEndText(season int, rs []SeasonResult, names map[string]string) strin
 // eventLabels: plain-English names for /stats.
 var eventLabels = map[string]string{
 	EventLinkStarted: "Link attempts started", EventLinkDone: "Links completed", EventLinkExpired: "Link codes expired",
-	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Sessions settled",
-	EventDisputed: "Disputes", EventExpired: "Sessions expired (no reports)", EventVoided: "Voided by mods",
-	EventAutoFinal: "Settled by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
+	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Matches made final",
+	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (no reports)", EventVoided: "Cancelled by mods",
+	EventAutoFinal: "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
 }
 
 // StatsText renders /stats: every event kind, zeros included, in a fixed order.

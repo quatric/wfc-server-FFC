@@ -132,7 +132,7 @@ func TestBatch31ModUnlinkPlayerSelf(t *testing.T) {
 	if u := api.got(); len(u) != 1 || u[0]["profile_id"] != float64(1000000004) || u[0]["mod"] != true || u[0]["discord_id"] != b31Owner {
 		t.Fatalf("%+v", u)
 	}
-	if r := b31Reply(t, fd.take()); r != "Unlinked 1 profile(s) from <@"+b31Owner+">." {
+	if r := b31Reply(t, fd.take()); r != "Unlinked 1 game from <@"+b31Owner+">." {
 		t.Fatal(r)
 	}
 }
@@ -153,7 +153,7 @@ func TestBatch31ModUnlinkPlayerFailuresNamed(t *testing.T) {
 		}
 		calls := fd.take()
 		r := b31Reply(t, calls)
-		if !strings.HasPrefix(r, "Unlinked 1 profile(s) from <@"+b31Owner+">.") || !strings.Contains(r, "Couldn't unlink: **Toto** (123456 789012)") ||
+		if !strings.HasPrefix(r, "Unlinked 1 game from <@"+b31Owner+">.") || !strings.Contains(r, "Couldn't unlink: **Toto** (123456 789012)") ||
 			strings.Contains(r, "Second") {
 			t.Fatal(r)
 		}
@@ -175,7 +175,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedAndFriendCode(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[]}`}
 	b, fd := b31Bot(t, api)
 	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
-	if r, u := b31Reply(t, fd.take()), api.got(); r != "<@"+b31Owner+"> has no linked profile." || len(u) != 0 {
+	if r, u := b31Reply(t, fd.take()), api.got(); r != "<@"+b31Owner+"> has no linked game." || len(u) != 0 {
 		t.Fatal(r, u)
 	}
 	// friend_code picks one profile of two.
@@ -183,7 +183,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedAndFriendCode(t *testing.T) {
 		b31Profile("1000000007", "Second", "210987654321") + `]}`}
 	b, fd = b31Bot(t, api)
 	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, "2109 8765 4321"))
-	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 profile(s) from <@"+b31Owner+">." || len(u) != 1 ||
+	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 ||
 		u[0]["profile_id"] != float64(1000000007) {
 		t.Fatal(r, u)
 	}
@@ -212,7 +212,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
 	b.ux.meta = kv
 	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
 	calls := fd.take()
-	if r := b31Reply(t, calls); r != "<@"+b31Owner+"> has no linked profile." || len(api.got()) != 0 {
+	if r := b31Reply(t, calls); r != "<@"+b31Owner+"> has no linked game." || len(api.got()) != 0 {
 		t.Fatal(r)
 	}
 	for _, c := range calls {
@@ -226,7 +226,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
 	b.ux.meta = kv
 	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
 	if out := sentText(fd.take()); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/"+b31Owner+"/roles/r1") ||
-		!strings.Contains(out, "unlinked 1 profile(s)") {
+		!strings.Contains(out, "unlinked 1 game") {
 		t.Fatal(out)
 	}
 }
@@ -363,7 +363,7 @@ func TestBatch31BoardTop(t *testing.T) {
 		board = append(board, &PlayerRating{DiscordID: fmt.Sprint(k), Rating: 1100 - float64(k)})
 	}
 	s := LeaderboardPageOf(board, nil, nil, 1, 20, "", 0, BoardView{Days: 14, Top: true})
-	if !strings.HasPrefix(s, "**FFC leaderboard** · rating · won–lost–drawn · top 20 of 25\n") || strings.Contains(s, "page") ||
+	if !strings.HasPrefix(s, "**FFC leaderboard** · rating · W–L–D · top 20 of 25\n") || strings.Contains(s, "page") ||
 		!strings.HasSuffix(s, "-# Everyone: `/leaderboard`. Not listed? See "+HelpRef(HelpRating)+".") {
 		t.Fatal(s)
 	}
@@ -467,7 +467,7 @@ func TestBatch31AutocompleteSlowServer(t *testing.T) {
 		}
 		return cb[0].Body, took
 	}
-	for _, c := range [][2]string{{"settings", "unlink"}, {"code", "ign"}} {
+	for _, c := range [][2]string{{"settings", "unlink"}, {"code", "name"}} {
 		// Fast: the list, and it is remembered.
 		api.setDelay(0)
 		if body, _ := answerOf(b31Autocomplete(t, c[0], c[1], "")); !strings.Contains(body, "Toto") {

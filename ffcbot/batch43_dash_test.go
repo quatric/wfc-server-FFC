@@ -41,7 +41,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 	want := "**Mod dashboard · 3 things need you**\n\n" +
 		"**Score disagreements**\n• Nate and Tyra reported different scores · " + ts(now.Add(-2*time.Hour), "R") + "\n\n" +
 		"**Friend-code restore requests**\n• A player lost their friend code (new save) · " + ts(now.Add(-time.Hour), "R") + "\n\n" +
-		"**Suspicious matches**\n• 3 matches from one console or connection: check if they're alts"
+		"**Suspicious matches**\n• 3 matches between players on one console or home Wi-Fi: siblings, or one person?"
 	if text != want {
 		t.Fatalf("got\n%s\nwant\n%s", text, want)
 	}
@@ -70,12 +70,12 @@ func TestBatch43DashboardBusy(t *testing.T) {
 	for _, c := range DashboardButtons(both)[0].(discordgo.ActionsRow).Components {
 		bl = append(bl, c.(discordgo.Button).Label)
 	}
-	if strings.Join(bl, "|") != "Decide score: Nate vs Tyra|Decide tournament: Nate vs Tyra|How to mod" {
+	if strings.Join(bl, "|") != "Decide score: Nate vs Tyra|Decide set: Nate vs Tyra|How to mod" {
 		t.Fatal(bl)
 	}
 	long := strings.Repeat("N", 100)
-	l := decideLabel("Decide tournament", long, long)
-	if n := len([]rune(l)); n > 80 || !strings.HasPrefix(l, "Decide tournament: NNN") || !strings.Contains(l, "… vs NNN") {
+	l := decideLabel("Decide set", long, long)
+	if n := len([]rune(l)); n > 80 || !strings.HasPrefix(l, "Decide set: NNN") || !strings.Contains(l, "… vs NNN") {
 		t.Fatal(n, l)
 	}
 	// Tournament sets: both kinds, their own sections.
@@ -84,7 +84,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 		{Key: 1, State: TMPlayable, NoShowFlagged: true, A: "111", B: "222"}})
 	text = DashboardText(d)
 	if !strings.Contains(text, "**Mod dashboard · 2 things need you**") ||
-		!strings.Contains(text, "**Tournament matches needing a decision**\n• Winter Cup: Nate vs Tyra · time ran out") ||
+		!strings.Contains(text, "**Tournament sets to decide**\n• Winter Cup: Nate vs Tyra · time ran out") ||
 		!strings.Contains(text, "**Neither player showed up**\n• Winter Cup: Nate vs Tyra") || strings.Contains(text, "Score disagreements") {
 		t.Fatal(text)
 	}
@@ -105,7 +105,7 @@ func TestBatch43DecisionTexts(t *testing.T) {
 	for _, c := range ModQueueButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components {
 		labels = append(labels, c.(discordgo.Button).Label)
 	}
-	if strings.Join(labels, "|") != "Nate's score (3–1) is right|Tyra's score (2–3) is right|Cancel the match" {
+	if strings.Join(labels, "|") != "Nate's score is right: Nate 3–1 Tyra|Tyra's score is right: Nate 2–3 Tyra|Cancel the match" {
 		t.Fatal(labels)
 	}
 	if s := ModQueueText(m); !strings.HasPrefix(s, "**Score disagreement:**") || !strings.HasSuffix(s, "Which score is right?") ||
@@ -122,13 +122,13 @@ func TestBatch43DecisionTexts(t *testing.T) {
 		t.Fatal(text)
 	}
 	row := comps[0].(discordgo.ActionsRow).Components
-	if len(row) != 2 || row[0].(discordgo.Button).Label != "Give the old friend code to this save" || row[0].(discordgo.Button).CustomID != b17Prefix+"rr:12:1000000001" ||
-		row[1].(discordgo.Button).Label != "Not theirs: close the request" || row[1].(discordgo.Button).CustomID != b17Prefix+"rd:12" {
+	if len(row) != 2 || row[0].(discordgo.Button).Label != "Give code to this save" || row[0].(discordgo.Button).CustomID != b17Prefix+"rr:12:1000000001" ||
+		row[1].(discordgo.Button).Label != "Not theirs: close" || row[1].(discordgo.Button).CustomID != b17Prefix+"rd:12" {
 		t.Fatal(row)
 	}
 	r.Candidates[1] = RestoreCandidate{ThrowawayProfileID: 1000000003, ProfileCreatedAt: &t0}
 	_, comps = RestoreDecide(r, nil)
-	if row := comps[0].(discordgo.ActionsRow).Components; len(row) != 3 || row[1].(discordgo.Button).Label != "Give the old friend code to save 2" {
+	if row := comps[0].(discordgo.ActionsRow).Components; len(row) != 3 || row[1].(discordgo.Button).Label != "Give code to save 2" {
 		t.Fatal(row)
 	}
 }
@@ -145,7 +145,7 @@ func TestBatch43ReviewButtons(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	if !strings.Contains(out, "wants their old friend code back") || strings.Contains(out, "1000000001 ") || !strings.Contains(out, "Not theirs: close the request") {
+	if !strings.Contains(out, "wants their old friend code back") || strings.Contains(out, "1000000001 ") || !strings.Contains(out, "Not theirs: close") {
 		t.Fatal(out)
 	}
 	fs.take()

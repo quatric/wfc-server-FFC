@@ -110,9 +110,9 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool)
 		b.WriteString(".")
 	}
 	if tournament {
-		b.WriteString("\nIt is a tournament match: its set is recomputed too (tournament matches never change ratings).")
+		b.WriteString("\nIt's a tournament battle: its set result is updated too.")
 	}
-	b.WriteString("\nNothing changes until you select **Confirm**.")
+	b.WriteString("\nNothing changes until you select **Yes**.") // batch 53: the button says "Yes, …" since batch 50
 	return truncRunes(b.String(), 1900)
 }
 
@@ -197,7 +197,7 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 			b.editReply(i, VoidRefusedText)
 			return
 		}
-		head = fmt.Sprintf("**Void match `#%d` (%s vs %s)?**", m.ID, mention(m.A), mention(m.B))
+		head = fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
 	} else {
 		if !cp.Report.SetScore(claim, mod, b.now()) {
 			b.editReply(i, SetScoreRefusedText)

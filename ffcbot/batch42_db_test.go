@@ -51,7 +51,7 @@ func TestBatch42SameOriginPostgres(t *testing.T) {
 		t.Fatalf("pings changed: %v vs %v", p1, p2)
 	}
 	out := sentText(flagged)
-	if !strings.Contains(out, "you two played from the same console or home connection (now or in the last 30 days). A mod can allow this pair.") ||
+	if !strings.Contains(out, "same console or home Wi-Fi (now or in the last 30 days). Siblings? Ask a mod to allow you two.") ||
 		strings.Contains(sentText(plain), "same console") {
 		t.Fatal(out)
 	}
@@ -76,7 +76,7 @@ func TestBatch42SameOriginPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "mod", allow))
 	calls := g.calls21()
-	if out := sentText(calls); !strings.Contains(out, "can now play rated from one console or home connection") ||
+	if out := sentText(calls); !strings.Contains(out, "can now play rated from one console or home Wi-Fi") ||
 		len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 {
 		t.Fatal(out)
 	}
@@ -173,7 +173,7 @@ func TestBatch42ScaledColumnsPostgres(t *testing.T) {
 	if m.NewSide != "b" || m.NewOpps != 0 || m.NewNeed != 5 || !m.Rated {
 		t.Fatalf("%+v", m)
 	}
-	if e := ResultCard(m, "Nate", "Tyra"); !strings.Contains(e.Description, "Rating change reduced: Tyra is still new (vs 0/5 different players)") {
+	if e := ResultCard(m, "Nate", "Tyra"); !strings.Contains(e.Description, "Smaller change: Tyra is new (0 of 5 different opponents played)") {
 		t.Fatal(e.Description)
 	}
 	rs, _ := s.Ratings(ctx)

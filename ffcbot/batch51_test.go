@@ -115,7 +115,7 @@ func TestBatch51SetScoreExpiredWindow(t *testing.T) {
 	if noAt.SetScore(sc(1, 0, 0), "mod", t0.Add(30*24*time.Hour)) {
 		t.Fatal("old expired session without FinalAt was set")
 	}
-	if !strings.Contains(SetScoreRefusedText, "expired more than 7 days ago") {
+	if !strings.Contains(SetScoreRefusedText, "dropped over 7 days ago") {
 		t.Fatal(SetScoreRefusedText)
 	}
 }

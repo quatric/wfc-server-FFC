@@ -86,7 +86,7 @@ func fieldValue(lines []string) string {
 func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string, signedUp []string) *discordgo.MessageEmbed {
 	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running",
 		TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
-	desc := fmt.Sprintf("%s · Bo%d · %s", FormatLabel(t.Format), t.BestOf, state)
+	desc := fmt.Sprintf("%s · best of %d · %s", FormatLabel(t.Format), t.BestOf, state)
 	if t.Champion != "" {
 		desc += "\n" + iconPrefix("ui_trophy") + "Champion: **" + bracketName(names, t.Champion) + "**"
 	}
@@ -123,9 +123,9 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 				sl = append(sl, fmt.Sprintf("… %d more", len(standings)-k))
 				break
 			}
-			extra := fmt.Sprintf("Buchholz %d", s.Buchholz)
+			extra := fmt.Sprintf("tiebreak %d", s.Buchholz)
 			if t.Format == FormatRoundRobin {
-				extra = fmt.Sprintf("games %+d", s.GameDiff)
+				extra = fmt.Sprintf("battles %+d", s.GameDiff)
 			}
 			sl = append(sl, fmt.Sprintf("%d. %s · %d pts · %s", k+1, bracketName(names, s.ID), s.Points, extra))
 		}

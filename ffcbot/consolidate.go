@@ -40,7 +40,7 @@ func ConsolidatePreviewText(cur map[string]string) string {
 		"**Move this server to 3 channels?**",
 		"• links, status, leaderboard → **#start-here**: the Get-started panel with the live status line and a **Leaderboard** button",
 		"• battle-reports, looking-for-battle, tournaments → **#battles**: battle reports, link announcements, leaderboard posts, tournaments and set threads, the board at the bottom",
-		"• mod-queue, mod-log, mod-dashboard → **#mod**: disputes, the mod log, the dashboard at the bottom",
+		"• mod-queue, mod-log, mod-dashboard → **#mod**: score disagreements, the mod log, the dashboard at the bottom",
 		"I reuse #start-here, #battles and #mod in **" + CreateCategoryName + "** if they exist, else I create them. Every setting then points there, " +
 			"and the panel, the board and the dashboard are posted again there. The separate status embed and the live leaderboard are turned off.",
 	}

@@ -90,7 +90,7 @@ func TestBatch42AllowedPairRated(t *testing.T) {
 
 func TestBatch42SameOriginTexts(t *testing.T) {
 	n := SameOriginNote()
-	if n != "Note: **won't count for rating**: you two played from the same console or home connection (now or in the last 30 days). A mod can allow this pair." {
+	if n != "**Won't be rated:** same console or home Wi-Fi (now or in the last 30 days). Siblings? Ask a mod to allow you two." {
 		t.Fatal(n)
 	}
 	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true, true), RatingPairReply("1", "2", false, true),
@@ -105,15 +105,15 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	if !strings.Contains(CapText(CapOrigin), "a mod can allow this pair") {
+	if !strings.Contains(CapText(CapOrigin), "a mod can allow it") {
 		t.Fatal(CapText(CapOrigin))
 	}
 	// The integrity summary counts them (a count only).
 	ms := []*Match{{ID: 1, A: "x", B: "y", SameOrigin: true, Report: Report{State: StateFinal}}, {ID: 2, A: "x", B: "z", Report: Report{State: StatePending}},
 		{ID: 3, A: "x", B: "y", SameOrigin: true, Report: Report{State: StateSkipped}}}
 	r := Integrity(ms, IntegritySummary{}.Thresholds())
-	if r.SameOrigin != 1 || !strings.Contains(integrityCounts(r), "1 match from one console or connection") ||
-		!strings.Contains(IntegrityText(r, IntegritySummary{}.Thresholds(), t0, t0), "**Same console or home connection:** 1 session") {
+	if r.SameOrigin != 1 || !strings.Contains(integrityCounts(r), "1 match between players on one console or home Wi-Fi") ||
+		!strings.Contains(IntegrityText(r, IntegritySummary{}.Thresholds(), t0, t0), "**Same console or home Wi-Fi:** 1 match") {
 		t.Fatalf("%+v %s", r, integrityCounts(r))
 	}
 }
@@ -134,7 +134,7 @@ func TestBatch42WeeklyPairCap(t *testing.T) {
 	if !d[5].Rated || d[6].Rated || !d[6].Capped || d[6].CapKind != CapPairWeek {
 		t.Fatalf("%+v %+v", d[5], d[6])
 	}
-	if CapText(CapPairWeek) != "(didn't count for rating: you two reached this week's limit)" {
+	if CapText(CapPairWeek) != "(not rated: weekly limit for you two)" {
 		t.Fatal(CapText(CapPairWeek))
 	}
 	// 7 server days: the session's day and the 6 before. A week after the first day, that day's 2 drop out.
@@ -172,10 +172,10 @@ func TestBatch42WeeklyCapNote(t *testing.T) {
 	if a.DayPairCount("y") != 0 || a.WeekPairCount("y") != 5 {
 		t.Fatalf("%+v", a)
 	}
-	if n := CapNote(a, b, "y", func(string) string { return "" }); !strings.Contains(n, "you two reached this week's limit") {
+	if n := CapNote(a, b, "y", func(string) string { return "" }); !strings.Contains(n, "Rating limit for you two this week") {
 		t.Fatal(n)
 	}
-	if s := CapsLeftText(a, func(id string) string { return map[string]string{"y": "Tyra"}[id] }); !strings.Contains(s, "limit reached vs Tyra") {
+	if s := CapsLeftText(a, func(id string) string { return map[string]string{"y": "Tyra"}[id] }); !strings.Contains(s, "Limit reached vs Tyra") {
 		t.Fatal(s)
 	}
 	a.WeekCap = 0
@@ -304,7 +304,7 @@ func TestBatch42ReducedLineOnCard(t *testing.T) {
 	m := &Match{ID: 5, A: "1", B: "2", Rated: true, DeltaA: 3, DeltaB: -12, AfterA: 1203, AfterB: 988, NewSide: "b", NewOpps: 3, NewNeed: 5,
 		Report: Report{State: StateFinal, Outcome: sc(2, 0, 0)}}
 	e := ResultCard(m, "Nate", "Tyra")
-	if !strings.Contains(e.Description, "\nRating change reduced: Tyra is still new (vs 3/5 different players)") || strings.Count(e.Description, "\n") > 4 {
+	if !strings.Contains(e.Description, "\nSmaller change: Tyra is new (3 of 5 different opponents played)") || strings.Count(e.Description, "\n") > 4 {
 		t.Fatal(e.Description)
 	}
 	m.NewSide = ""
@@ -339,7 +339,7 @@ func TestBatch42LeaderboardNeedsEstablished(t *testing.T) {
 	// /profile: the rating still shows, with the line.
 	c := ProfileCard{Name: "Nate", Level: 1, PlaytimeOK: true, Rating: 1050, Rated: 8, Opponents: 3, MinN: 5}
 	h := c.Headline()
-	if !strings.Contains(h, "**Rating 1050** · not on the leaderboard yet\nNew: on the leaderboard after rated games vs 5 different players (3/5)") {
+	if !strings.Contains(h, "**Rating 1050** · not on the leaderboard yet\nNew player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") {
 		t.Fatal(h)
 	}
 	c.Opponents = 5

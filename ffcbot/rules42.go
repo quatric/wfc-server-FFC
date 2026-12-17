@@ -195,11 +195,11 @@ func NewPlayerLine(opponents, need int) string {
 	if (RatingRules{EstOpponents: need}).Established(opponents) { // batch 43: the one helper (the board's mark too)
 		return ""
 	}
-	return fmt.Sprintf("%sNew: on the leaderboard after rated games vs %d different players (%d/%d)", iconPrefix("ui_new"), need, opponents, need)
+	return fmt.Sprintf("%sNew player: on the leaderboard after rated matches vs %d different players (%d of %d so far)", iconPrefix("ui_new"), need, opponents, need)
 }
 
 // ReducedLine: the result card's line when the established player's change was scaled down (batch 42 option 1):
 // "Rating change reduced: Tyra is still new (vs 3/5 different players)". name: the new player's shown name.
 func ReducedLine(name string, opps, need int) string {
-	return fmt.Sprintf("Rating change reduced: %s is still new (vs %d/%d different players)", name, opps, need)
+	return fmt.Sprintf("Smaller change: %s is new (%d of %d different opponents played)", name, opps, need)
 }

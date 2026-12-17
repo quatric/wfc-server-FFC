@@ -120,9 +120,10 @@ func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time
 	t := fmt.Sprintf("Rated matches left today: %d", left)
 	if left == 0 {
 		if !reset.IsZero() {
-			return t + " (new day at " + ts(reset, "t") + ")"
+			// Batch 53 (wording audit W50): a Discord timestamp, so each player reads it in their own time zone.
+			return t + " (resets " + ts(reset, "t") + ", " + ts(reset, "R") + ")"
 		}
-		return t + " (new day at 6 AM Eastern)"
+		return t + " (resets 6 AM Eastern)"
 	}
 	var full []string
 	seen := map[string]bool{}
@@ -140,7 +141,8 @@ func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time
 		for _, id := range full {
 			ns = append(ns, escapeName(names(id)))
 		}
-		t += " (limit reached vs " + strings.Join(ns, ", ") + ": only a draw or a win by whoever is behind counts)"
+		// Batch 53 (wording audit W49): the rule itself lives in /help Rating.
+		t += "\n-# Limit reached vs " + strings.Join(ns, ", ") + " for today."
 	}
 	return t
 }
@@ -148,31 +150,33 @@ func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time
 // SameOriginNote (batch 42): the battle post's first line for a same console / same home connection session that
 // mods haven't allowed. It never says which of the two it is.
 func SameOriginNote() string {
-	return iconPrefix("ui_warn") + "Note: **won't count for rating**: you two played from the same console or home connection (now or in the last 30 days). A mod can allow this pair."
+	return iconPrefix("ui_warn") + "**Won't be rated:** same console or home Wi-Fi (now or in the last 30 days). Siblings? Ask a mod to allow you two."
 }
 
 // CapNote: the battle post's first line when a cap is already full for the match's day ("" = it can still count).
 // name: a player's display name. Batch 47: when a pair cap is full but a comeback win would still count, it says so.
 func CapNote(a, b DayCount, bID string, name func(id string) string) string {
 	if a.Total >= PlayerDailyRated || b.Total >= PlayerDailyRated {
-		return iconPrefix("ui_warn") + "Note: **won't count for rating**: one of you reached today's limit (" + HelpRef(HelpRating) + ")."
+		return iconPrefix("ui_warn") + fmt.Sprintf("**Won't be rated:** one of you already played %d rated matches today (", PlayerDailyRated) + HelpRef(HelpRating) + ")."
 	}
 	kind, onlyIf, tiers := a.pairCap(bID)
 	if kind == "" {
 		return ""
 	}
-	when := "today's"
+	// Batch 53 (wording audit W45, W46): "Rating limit for you two today: only … still changes ratings."
+	when, period := "today", "today's"
 	if kind == CapPairWeek {
-		when = "this week's"
+		when, period = "this week", "this week's"
 	}
 	if onlyIf == pairCapBoth {
-		return iconPrefix("ui_warn") + "Note: you two reached " + when + " limit: only a draw or a win by whoever is behind in that tier counts (" + HelpRef(HelpRating) + ")."
+		return iconPrefix("ui_warn") + "**Rating limit for you two " + when + ":** only a draw, or a win by whoever won fewer of " + period +
+			" matches in that tier, still changes ratings (" + HelpRef(HelpRating) + ")."
 	}
 	if onlyIf != "" { // batch 20: the limits are explained in /help Rating only
-		return iconPrefix("ui_warn") + "Note: you two reached " + when + " limit: this counts for rating only if **" +
-			name(onlyIf) + "** wins" + tierText(tiers) + " or it's a draw (" + HelpRef(HelpRating) + ")."
+		return iconPrefix("ui_warn") + "**Rating limit for you two " + when + ":** only a win by **" +
+			name(onlyIf) + "**" + tierText(tiers) + " or a draw still changes ratings (" + HelpRef(HelpRating) + ")."
 	}
-	return iconPrefix("ui_warn") + "Note: you two reached " + when + " limit: only a draw counts for rating (" + HelpRef(HelpRating) + ")."
+	return iconPrefix("ui_warn") + "**Rating limit for you two " + when + ":** only a draw still changes ratings (" + HelpRef(HelpRating) + ")."
 }
 
 // capNote: CapNote for an open, non-tournament match m ("" otherwise; a tournament match has its own label instead).
@@ -237,7 +241,7 @@ func fillNoteNames(label, nameA, nameB string) string {
 	return strings.NewReplacer(noteNameA, escapeName(nameA), noteNameB, escapeName(nameB)).Replace(label)
 }
 
-// tierText: "" when the win counts with no tier picked only, else " (tier: S, no tier)".
+// tierText: "" when the win counts with no tier picked only, else " (S tier or no tier)".
 func tierText(tiers []string) string {
 	if len(tiers) == 1 && tiers[0] == "" {
 		return ""
@@ -246,8 +250,10 @@ func tierText(tiers []string) string {
 	for _, t := range tiers {
 		if t == "" {
 			t = "no tier"
+		} else {
+			t += " tier"
 		}
 		ns = append(ns, t)
 	}
-	return " (tier: " + strings.Join(ns, ", ") + ")"
+	return " (" + strings.Join(ns, " or ") + ")"
 }

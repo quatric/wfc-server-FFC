@@ -466,7 +466,7 @@ func TestMismatchPromptPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, modalSubmit(testMain, member("222"), 21, "3", "2", "")) // 222 says THEY won 3-2
 	out := sentText(fd.take())
-	if !strings.Contains(out, "rep:21:fix") || !strings.Contains(out, "rep:21:mods") || !strings.Contains(out, "don't match") ||
+	if !strings.Contains(out, "rep:21:fix") || !strings.Contains(out, "rep:21:mods") || !strings.Contains(out, "doesn't match") ||
 		strings.Contains(out, "/channels/mq/") {
 		t.Fatal(out)
 	}
@@ -529,16 +529,16 @@ func TestOffshootPlayersWaitingPostgres(t *testing.T) {
 	_ = s.AddPost(ctx, Post{MatchID: 31, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "pm"})
 	_ = s.AddPost(ctx, Post{MatchID: 31, GuildID: testOff, Kind: "battle", ChannelID: "offb", MessageID: "po"})
 	b.onInteraction(b.s, slash(testOff, member("222"), "reports"))
-	if out := sentText(fd.take()); !strings.Contains(out, "1 report waiting") || !strings.Contains(out, "channels/"+testOff+"/offb/po") {
+	if out := sentText(fd.take()); !strings.Contains(out, "1 match needs your score") || !strings.Contains(out, "channels/"+testOff+"/offb/po") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("222"), "profile"))
-	if out := sentText(fd.take()); !strings.Contains(out, "1 report waiting") {
+	if out := sentText(fd.take()); !strings.Contains(out, "1 match needs your score") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("222"), "code"))
 	calls := fd.take()
-	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "1 report waiting") || !strings.Contains(last.Body, `"flags":64`) {
+	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "1 match needs your score") || !strings.Contains(last.Body, `"flags":64`) {
 		t.Fatal(sentText(calls))
 	}
 	// 111 answers first; batch 21: 24 h for everyone (222 not being in the legacy main server changes nothing).

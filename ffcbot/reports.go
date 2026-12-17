@@ -58,11 +58,11 @@ func WaitingText(ms []*Match, links map[int64]string) string {
 			parts = append(parts, fmt.Sprintf("#%d", m.ID))
 		}
 	}
-	word := "reports"
+	// Batch 53 (wording audit W53): they are matches, not reports.
 	if len(ms) == 1 {
-		word = "report"
+		return "1 match needs your score: " + strings.Join(parts, " · ")
 	}
-	return fmt.Sprintf("You have %d %s waiting for your score: %s", len(ms), word, strings.Join(parts, " · "))
+	return fmt.Sprintf("%d matches need your score: %s", len(ms), strings.Join(parts, " · "))
 }
 
 // waitingLine: WaitingText for player id, linking the posts in guildID (else their home server's, else any).
@@ -116,14 +116,22 @@ func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match,
 
 // ReportButtons (batch 17a, owner): one "Report #n" button per waiting match (the first waitingShown), opening the
 // who-won card of that match directly, as a new private message so the list stays (quickreport.go pickCard).
-func ReportButtons(ms []*Match) []discordgo.MessageComponent {
+func ReportButtons(ms []*Match) []discordgo.MessageComponent { return ReportButtonsVs(ms, "", nil) }
+
+// ReportButtonsVs (batch 53, wording audit W54): the buttons name viewer's opponent, "Report #12 vs Tyra" (name =
+// a display name; nil = the number only).
+func ReportButtonsVs(ms []*Match, viewer string, name func(id string) string) []discordgo.MessageComponent {
 	var rows []discordgo.MessageComponent
 	var row []discordgo.MessageComponent
 	for k, m := range ms {
 		if k == waitingShown {
 			break
 		}
-		row = append(row, discordgo.Button{Label: fmt.Sprintf("Report #%d", m.ID), Style: discordgo.PrimaryButton,
+		lbl := fmt.Sprintf("Report #%d", m.ID)
+		if name != nil {
+			lbl = label(lbl + " vs " + truncRunes(name(OtherPlayer(m, SideOf(m, viewer))), 40))
+		}
+		row = append(row, discordgo.Button{Label: lbl, Style: discordgo.PrimaryButton,
 			CustomID: fmt.Sprintf("%sq:%d:%s", uxPrefix, m.ID, pickCard)})
 		if len(row) == 5 {
 			rows = append(rows, discordgo.ActionsRow{Components: row})
@@ -147,7 +155,7 @@ func (b *Bot) cmdReports(i *discordgo.InteractionCreate) {
 		t = "Nothing is waiting for your score right now."
 	}
 	t += "\n" + iconPrefix("ui_info") + ShortNote // batch 17a: shortnote.go
-	comps := ReportButtons(mine)
+	comps := ReportButtonsVs(mine, i.Member.User.ID, func(id string) string { return b.displayName(i.GuildID, id) })
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}
 	}

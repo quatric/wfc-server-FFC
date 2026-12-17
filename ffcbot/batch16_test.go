@@ -63,7 +63,7 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 	}
 	// ...and its errors go private: the public "thinking" answer is deleted, an ephemeral followup says why.
 	b.cool.Reset()
-	b.onInteraction(b.s, slash(testMain, member("1"), "code", strOpt("ign", "Someone")))
+	b.onInteraction(b.s, slash(testMain, member("1"), "code", strOpt("name", "Someone")))
 	calls = fd.take()
 	if deferKind(t, calls) || len(calls) != 3 || calls[1].Method != "DELETE" || !strings.Contains(calls[2].Body, `"flags":64`) ||
 		!strings.Contains(calls[2].Body, "None of your games is called") {
@@ -76,7 +76,7 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 func TestLinkStepsText(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
 	s := LinkStepsText(main, "Nate", "999100000123", true)
-	if !strings.Contains(s, "link message in <#L>") || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "999100 000123") {
+	if !strings.Contains(s, "link message in <#L>") || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "999100 000123") {
 		t.Fatal(s)
 	}
 	if s := LinkStepsText(main, "Nate", "1", false); strings.Contains(s, "link message") || !strings.Contains(s, "/profile") {
@@ -84,7 +84,7 @@ func TestLinkStepsText(t *testing.T) {
 	}
 	off := &GuildConfig{GuildID: "o"}
 	s = LinkStepsText(off, "Nate", "1", true)
-	if strings.Contains(s, "<#") || strings.Contains(s, "link message") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "in the battle channel") {
+	if strings.Contains(s, "<#") || strings.Contains(s, "link message") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "/profile") {
 		t.Fatal(s)
 	}
 	if linkWhere(off) != "/link" || linkWhere(main) != "/link in <#L>" {
@@ -153,7 +153,7 @@ func TestIntegrityDisputes(t *testing.T) {
 		t.Fatal(rep.LostDisputes)
 	}
 	text := IntegrityText(rep, th, t0, t0)
-	if !strings.Contains(text, "Most disputes") || !strings.Contains(text, "<@x>: lost 2 of 3 disputes") {
+	if !strings.Contains(text, "In many score disagreements") || !strings.Contains(text, "<@x>: lost 2 of 3 disagreements") {
 		t.Fatal(text)
 	}
 }
@@ -247,14 +247,14 @@ func TestCommandList(t *testing.T) {
 		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament", // batch 43: moderation only
 		"admin":      "export,stats,transfer,regulars,error-edit,error-list,setup",
 		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
-		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rating_tier"} {
+		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rank_role"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
 	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
 		"tournament": "create,start,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
-		"rating": "allow-pair,remove-pair,same-person,not-same-person,void-pair"} { // batch 48
+		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair"} { // batch 48
 		if got := subs(group(g)); got != want {
 			t.Fatalf("/mod %s: %s, want %s", g, got, want)
 		}
@@ -437,10 +437,10 @@ func TestWaitingReports(t *testing.T) {
 		t.Fatal("final")
 	}
 	ms := []*Match{{ID: 12}, {ID: 13}}
-	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "You have 2 reports waiting for your score: [#12](https://discord.com/channels/g/c/m) · #13" {
+	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "2 matches need your score: [#12](https://discord.com/channels/g/c/m) · #13" {
 		t.Fatal(s)
 	}
-	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 report waiting") {
+	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 match needs your score") {
 		t.Fatal("counts")
 	}
 	if r := (Report{LongWindow: true}); r.Window() != 48*time.Hour || (&Report{}).Window() != 24*time.Hour {

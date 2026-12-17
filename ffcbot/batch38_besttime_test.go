@@ -90,17 +90,17 @@ func TestBatch38WithBestTime(t *testing.T) {
 	if WithBestTime(nil, "") != nil {
 		t.Fatal("an empty embed")
 	}
-	e := WithBestTime(nil, "**Busiest:** 9–11 PM ET (last 7 days)")
-	if e == nil || e.Title != "This week's highlights" || e.Description != "**Busiest:** 9–11 PM ET (last 7 days)" {
+	e := WithBestTime(nil, "**Busiest time:** 9–11 PM ET (last 7 days)")
+	if e == nil || e.Title != "This week's highlights" || e.Description != "**Busiest time:** 9–11 PM ET (last 7 days)" {
 		t.Fatal(e)
 	}
 	orig := &discordgo.MessageEmbed{Title: "This week's highlights", Description: "**Most active:** <@1> · 3 matches"}
-	e = WithBestTime(orig, "**Busiest:** 9–11 PM ET (last 7 days)")
-	if e.Description != "**Most active:** <@1> · 3 matches\n**Busiest:** 9–11 PM ET (last 7 days)" || orig.Description == e.Description {
+	e = WithBestTime(orig, "**Busiest time:** 9–11 PM ET (last 7 days)")
+	if e.Description != "**Most active:** <@1> · 3 matches\n**Busiest time:** 9–11 PM ET (last 7 days)" || orig.Description == e.Description {
 		t.Fatal(e.Description)
 	}
 	long := &discordgo.MessageEmbed{Description: strings.Repeat("x", 4000)}
-	if d := WithBestTime(long, "**Busiest:** x").Description; len([]rune(d)) > 4000 || !strings.HasSuffix(d, "**Busiest:** x") {
+	if d := WithBestTime(long, "**Busiest time:** x").Description; len([]rune(d)) > 4000 || !strings.HasSuffix(d, "**Busiest time:** x") {
 		t.Fatal(len(d))
 	}
 }
@@ -132,11 +132,11 @@ func TestBatch38BestTimePostgres(t *testing.T) {
 	b2.now = b.now
 	raw, _ := json.Marshal(buckets38(now, 7, 1, 5))
 	_ = s.SetMeta(ctx, onlineMetaKey, string(raw))
-	if line := b2.bestTimeLine(); line != "**Busiest:** 9–11 PM ET (last 7 days)" {
+	if line := b2.bestTimeLine(); line != "**Busiest time:** 9–11 PM ET (last 7 days)" {
 		t.Fatal(line)
 	}
 	es, _ := b2.weeklyEmbeds17b(ctx, b2.cfg().Guilds[0])
-	if len(es) != 1 || !strings.Contains(es[0].Description, "**Busiest:** 9–11 PM ET") {
+	if len(es) != 1 || !strings.Contains(es[0].Description, "**Busiest time:** 9–11 PM ET") {
 		t.Fatal(es)
 	}
 }

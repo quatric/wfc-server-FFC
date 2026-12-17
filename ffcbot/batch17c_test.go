@@ -182,7 +182,7 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"), focused(typedInt("profile", "")))))
 	cs = choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "profile 900001 · NATE · created Dec 1") ||
-		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battle sessions") {
+		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battles") {
 		t.Fatal(cs)
 	}
 	if r := fs.take(); len(r) != 1 {
@@ -299,7 +299,7 @@ func TestCorrectionEffect(t *testing.T) {
 	}
 	text := CorrectionPreviewText("**Void?**", []RatingChange{{"1", 1032, 1018}, {"2", 990, 1004}}, true)
 	if !strings.Contains(text, "This changes 2 players' ratings: <@1> 1032→1018, <@2> 990→1004.") || !strings.Contains(text, "tournament") ||
-		!strings.HasSuffix(text, "Nothing changes until you select **Confirm**.") {
+		!strings.HasSuffix(text, "Nothing changes until you select **Yes**.") {
 		t.Fatal(text)
 	}
 	var many []RatingChange
@@ -370,7 +370,7 @@ func TestBatch17cConfigAndStillIn(t *testing.T) {
 	if got := StillIn(tr, ps, ms); len(got) != 0 {
 		t.Fatal(got)
 	}
-	if got := ThreadName(&Tournament{Name: strings.Repeat("Cup ", 40)}, &TMatch{Key: 2}); len([]rune(got)) != 100 || !strings.HasPrefix(got, "Match 3 · Cup") {
+	if got := ThreadName(&Tournament{Name: strings.Repeat("Cup ", 40)}, &TMatch{Key: 2}); len([]rune(got)) != 100 || !strings.HasPrefix(got, "Set 3 · Cup") {
 		t.Fatal(got)
 	}
 }
@@ -475,7 +475,7 @@ func TestEventStatusAndText(t *testing.T) {
 	}
 	tr := &Tournament{Name: "Cup", Format: FormatDoubleElim, BestOf: 3, State: TStateSignup}
 	d := EventDescription(tr, nil, "tch")
-	if !strings.Contains(d, "double elimination · best of 3") || !strings.Contains(d, "Sign up button in <#tch>") || !strings.Contains(d, "Stage: Sign-ups → Rounds → Finals") ||
+	if !strings.Contains(d, "Double elimination · best of 3") || !strings.Contains(d, "Sign up button in <#tch>") || !strings.Contains(d, "Stage: Sign-ups → Rounds → Finals") ||
 		strings.Contains(d, "**") {
 		t.Fatal(d)
 	}
@@ -507,9 +507,9 @@ func TestDashboardTexts(t *testing.T) {
 	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
 	text := DashboardText(d)
 	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Score disagreements**", "… and 20 more", "· waiting over 2 days",
-		"**Tournament matches needing a decision**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
-		"**Suspicious matches**", "2 pairs played each other unusually often", "1 burst of many reports in a short time",
-		"Nate says the automatic score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra reported different scores · <t:1797105600:R>"} {
+		"**Tournament sets to decide**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
+		"**Suspicious matches**", "2 pairs played each other unusually often", "1 player reported many matches within minutes",
+		"Nate says the modded ROM score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra reported different scores · <t:1797105600:R>"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
 		}

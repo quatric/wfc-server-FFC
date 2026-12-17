@@ -272,10 +272,6 @@ func SetupText(g GuildConfig) string {
 	if g.ModRole != "" {
 		role = "<@&" + g.ModRole + ">"
 	}
-	head := "not set"
-	if g.HeadModRole != "" {
-		head = "<@&" + g.HeadModRole + ">"
-	}
 	weekly := "everyone"
 	if g.EffectiveWeeklyScope() == ScopeServer {
 		weekly = "only this server's members"
@@ -290,8 +286,6 @@ func SetupText(g GuildConfig) string {
 		"Mod log: " + ch(g.LogChannel),
 		"Mod role: " + role,
 		"Weekly leaderboard shows: " + weekly,
-		"Head-mod role: " + head + " (config file)",
-		"Status: approved FFC server (all approved servers are equal)",
 	}, "\n")
 }
 
@@ -301,10 +295,10 @@ func SetupText(g GuildConfig) string {
 func SetupWarnings(g GuildConfig) string {
 	var out []string
 	if g.ModQueueChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod queue channel: disputes of players at home here go to other servers. Set `modqueue_channel`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod queue channel: score disagreements of players at home here go to other servers. Set it with `/admin setup channels modqueue_channel:`.")
 	}
 	if g.LogChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel: mod actions and bot alerts only go to the bot's journal. Set `log_channel`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel: mod actions and bot alerts only go to the bot's journal. Set it with `/admin setup channels log_channel:`.")
 	}
 	if len(out) == 0 {
 		return ""

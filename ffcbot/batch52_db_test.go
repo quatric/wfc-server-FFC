@@ -62,7 +62,7 @@ func TestBatch52LinkStateBeforeAnnouncePostgres(t *testing.T) {
 	}
 	b.pollLinks()
 	b.pollLinks()
-	if posts := callsTo(fd.take(), "POST", "/channels/links/messages"); len(posts) != 1 || !strings.Contains(posts[0].Body, "linked in-game name") {
+	if posts := callsTo(fd.take(), "POST", "/channels/links/messages"); len(posts) != 1 || !strings.Contains(posts[0].Body, "linked **") {
 		t.Fatal("not announced once:", sentText(posts))
 	}
 	// The server's own "not_found": the request is swept.

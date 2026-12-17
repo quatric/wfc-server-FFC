@@ -93,7 +93,7 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 	if prev != nil {
 		for id := range banned {
 			if !prev[id] {
-				b.modLogAll(ctx, fmt.Sprintf("%s has a banned game profile: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
+				b.modLogAll(ctx, fmt.Sprintf("%s has a banned game: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
 			}
 		}
 	}
@@ -383,9 +383,10 @@ func HelpIndex(mods bool) string {
 	lines := []string{
 		"**How it works**",
 		"1. `/link` your game (once)",
-		"2. Battle a linked friend online",
+		"2. Battle a linked player online",
 		"3. Select **Report score**: who won?",
 		"4. The other player selects " + iconText("ui_check", "**Agree**"),
+		"-# One **match** = every battle until one of you disconnects.", // batch 53 (wording audit W103)
 	}
 	if mods {
 		lines = append(lines, "Mods: pick **For mods** below.")
@@ -395,7 +396,11 @@ func HelpIndex(mods bool) string {
 
 // HelpTopic: one section ("" for an unknown topic). The first line is the title (help_card.go shows it as the
 // embed's title). HelpDNS needs the DNS value: helpText.
-func HelpTopic(_ *GuildConfig, topic string) string {
+func HelpTopic(g *GuildConfig, topic string) string {
+	battleCh := "the battle channel" // batch 53 (wording audit W104): this server's channel when it has one
+	if g != nil && g.BattleChannel != "" {
+		battleCh = "<#" + g.BattleChannel + ">"
+	}
 	switch topic {
 	case HelpLinking:
 		return strings.Join([]string{"**Linking your game**",
@@ -409,27 +414,28 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Battles and reports**",
 			"• Only **2+ minute** battles between **linked** players count.",
 			"• One **match** = every battle until one of you disconnects.",
-			"• Then a post appears in the battle channel. It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
+			"• Then a post appears in " + battleCh + ". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
 			"1. Select **Report score** and pick who won.",
 			"2. The other player selects " + iconText("ui_check", "**Agree**") + ". Done!",
 			"• Your `/profile` lists matches waiting for your score.",
 			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
 	case HelpDeadlines:
 		return strings.Join([]string{"**Report deadlines**",
-			"• Only one of you reported? It counts after **24 h**.",
-			"• Nobody reports within **24 h**? The match doesn't count.",
+			"• Only one of you reported? It becomes final after **24 h**.",
+			"• Nobody reports within **24 h**? The match is dropped.",
 			"• Scores differ? You get **Fix mine** or **Send to mods**. Still different when time is up: a mod decides.",
-			"• Modded ROM: the score fills in by itself. Wrong? Select **Dispute** within **24 h**."}, "\n")
+			"• Playing on the modded ROM? The score fills in by itself. Wrong? Select **Score is wrong** within **24 h**."}, "\n")
 	case HelpRating:
+		// Batch 53 (wording audit W99-W101, W115): plain words; the limits on two lines.
 		return strings.Join([]string{"**Rating**",
-			"• One Elo rating per account, from **1000**.",
-			"• One change per match. Same number of wins = a draw.",
-			fmt.Sprintf("• Limits: **%d** a day, **%d** a week vs one player (draws and catch-up wins always count); **%d** a day in all (from 6 AM Eastern).",
-				PairDailyRated, DefaultPairWeeklyRated, PlayerDailyRated), // batch 47
-			"• Over a limit, or one console or connection: no change (mods can allow a pair).", // batch 42
+			"• One rating per Discord account, from **1000**. Same number of wins = a draw.",
+			fmt.Sprintf("• Vs the same player: **%d** rated a day, **%d** a week. Then only a draw, or a win by whoever won fewer of your matches, is rated.",
+				PairDailyRated, DefaultPairWeeklyRated), // batch 47
+			fmt.Sprintf("• In total: **%d** rated a day (resets 6 AM Eastern).", PlayerDailyRated),
+			"• Same console or home Wi-Fi (siblings): not rated until a mod allows the pair.", // batch 42
 			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
-			fmt.Sprintf("• `/leaderboard`: after rated matches (%d+ min) vs **%d** different players, one in 30 days; until then others gain only **%d%%** vs you.",
-				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents, int(DefaultUnestablishedFactor*100)),
+			fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every 30 days keeps you on.",
+				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents),
 			"• Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`)."}, "\n") // batch 44
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
@@ -439,7 +445,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 			"• Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
-			"• Select **I want to battle** on the looking-for-battle board. Your friend code is listed for 30 minutes, until **Stop looking** or your next battle.",
+			"• Select **I want to battle** on the looking-for-battle board. Your friend code shows for 30 minutes, or until you select **Stop looking** or play.",
 			"• Then pick a tier (or **Other…** to type one). Select **I want to battle** again to change it.",
 			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
 			"• After a match, select **Rematch?** on its post.",
@@ -453,32 +459,34 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
-			"• Leave before the start: **Withdraw** or `/tournament leave`. Later: `/tournament drop`.",
+			"• Leave: **Leave** on the post or `/tournament leave`. After the start: `/tournament drop` (you lose your remaining sets).",
 			"• Your set gets a private thread with your opponent. Select **Ready** there.",
 			"• Battle and report as usual. First to the wins needed (best of 1, 3 or 5) takes the set.",
-			"• No-show time? Not ready in time while your opponent is = you lose the set.",
+			"• Select **Ready** in time: if your opponent is ready and you aren't, you lose the set.",
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
 	case HelpConnection, HelpDNS: // batch 29: /dns folded in; the owner's join instructions (dns.go), one home
 		return "**Connection help**\n" + DNSText("") + "\n" +
-			"Error code? `/help error:<code>` (or a message's Apps menu > **Explain FFC error**)."
+			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"• `/profile`: your card and the matches waiting for your score (select **Report**). `/leaderboard`.",
-			"• `/profile player:@x`: their profile and your record vs them · add `versus:@y` for x vs y.",
+			"• `/profile`: your card and the matches waiting for your score (select **Report #…**). `/leaderboard`.",
+			"• `/profile player:@x`: their card and your record vs them.",
+			"• `/profile player:@x versus:@y`: x vs y.",
 			"• `/settings hide_from_leaderboard:True`: off the leaderboards, your playtime hidden.",
-			"• `/settings rating_tier:on`: a Bronze/Silver/Gold… role where a server uses them.",
+			"• `/settings rank_role:on`: a rank role (Bronze, Silver, Gold…) where a server uses them.",
 			"• `/settings forget_me:True`: unlinks your games and deletes your bot data.",
 			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
 	case HelpMods: // batch 43 (owner): moderation and helping players only; server and bot matters are /admin's
+		// Batch 53 (wording audit W112; owner: no head mods): the buttons' real names; no "head mods".
 		return strings.Join([]string{"**For mods**",
-			"• Everything that needs you is on the **Mod dashboard** post in #mod. Its **How to mod** button explains each case.",
-			"• Score disagreements: select **Decide**. The first mod to decide wins; another mod decides your own matches.",
-			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed (head mods: `enter`, matches that already counted).",
-			"• `/mod restore`: friend-code restore requests; `check` lets a player prove which save is theirs (head mods give the code back).",
-			"• `/mod tournament`: run this server's tournament. `/mod rating`: allow siblings on one console or connection, mark two accounts as one player, void a pair.",
-			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod unlink-player`: a player asks to unlink a game.",
+			"• Everything that needs you is on the Mod dashboard post in #mod. Its **How to mod** button explains each case.",
+			"• Score disagreements: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
+			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed.",
+			"• `/mod restore`: lost friend codes; `check` lets a player prove which save is theirs.",
+			"• `/mod tournament`: run this server's tournament. `/mod rating`: siblings on one console or Wi-Fi, one player with two accounts, cancel a pair's matches.",
+			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod unlink-player`: unlink a player's game.",
 			"• Every mod action goes to the mod log. Server or bot problems: ask @totomam."}, "\n")
 	}
 	return ""
@@ -490,7 +498,7 @@ var rulesTopics = []string{HelpLinking, HelpBattles, HelpDeadlines, HelpRating, 
 // rulesMore: the rules post's last embed.
 func rulesMore() string {
 	return strings.Join([]string{"**More help**",
-		"• `/help`: levels, finding a battle, vivosaurs and tiers, connection help, your data (`/settings`, `/settings forget_me`).",
+		"• `/help` has the rest: levels, finding a battle, tiers, connecting, your data (`/settings`; `/settings forget_me` deletes it).",
 		"• The bot never DMs you. Stuck? Ask a mod."}, "\n")
 }
 
@@ -861,7 +869,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
-	b.modLogAll(ctx, "A player used /settings forget_me: profiles unlinked and bot data deleted.")
+	b.modLogAll(ctx, "A player used /settings forget_me: games unlinked and bot data deleted.")
 	b.editComponentMessage(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.", nil)
 	go safely("re-render after forget_me", func() { b.rerenderMember(tomb, changed) })
 }
@@ -1294,7 +1302,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 var matchCommand = &discordgo.ApplicationCommand{
 	Name: "match", Description: "Mods: fix a score, cancel a match, or enter one the server missed", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "enter", Description: "Enter a match the server missed",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "enter", Description: "Add a match the server missed",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "a", Description: "Player A", Required: true},
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "b", Description: "Player B", Required: true},
@@ -1315,7 +1323,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: keep the match's tier)",
 					Choices: tierChoices("No tier")}, // batch 44
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel a match: it stops counting (within 7 days)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel a match (results up to 7 days old)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
 			}},
@@ -1432,7 +1440,7 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts
 
 // SetScoreRefusedText: why /mod match fix-score can't change a match (batch 51, bot audit M6: + the expired ones
 // older than 7 days).
-const SetScoreRefusedText = "That match can't be changed (it was voided or never posted, or it expired more than 7 days ago)."
+const SetScoreRefusedText = "That match can't be changed: it was cancelled or never posted, or it was dropped over 7 days ago."
 
 // applySetScore sets match id's score for mod, acting in guildID (after the preview's Confirm), and returns the
 // answer for the mod. head: a head mod (batch 21: needed when the match is already final). The write only lands
@@ -1474,7 +1482,7 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
 			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
 		}
-		return "That match changed meanwhile: nothing was set. Run the command again."
+		return "Someone changed that match just now, so nothing happened. Run the command again."
 	}
 	b.event(ctx, EventModScore, m.ID, guildID)
 	b.afterChangeLater(ctx, m, prev, true, fmt.Sprintf("set-score of #%d", m.ID)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background

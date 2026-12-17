@@ -38,7 +38,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	}
 	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, &VivoTier{Name: "Blitzigon", Tier: "B"}, nil)
 	want := "**B** tier · Air · Mid-Range / Large\n" +
-		"**Rank 20** · Gold fossil · score 100\n" +
+		"**Rank 20** · Gold fossil · cleaning score 100\n" +
 		"LP **540** +100\nAtk **86** +5\nDef **41** +5\nAcc **38** +5\nSpd **12** +5\n" +
 		"**Support effects: Own AZ**\nAtk ↑20% · Def ↓10%\nAcc ↑80% · Spd ↓40%\n" +
 		"**Crit chance:** 20%"
@@ -52,7 +52,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	}
 	// The bonus is flat at every rank (game code: stats of the rank first, then DinoMain_AddFields), shown the same way.
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 1, Fossil: "gold"}, nil, nil)
-	if !strings.Contains(e.Description, "**Rank 1** · Gold fossil · score 100\nLP **157** +100\nAtk **27** +5\nDef **13** +5\nAcc **33** +5\nSpd **10** +5\n") ||
+	if !strings.Contains(e.Description, "**Rank 1** · Gold fossil · cleaning score 100\nLP **157** +100\nAtk **27** +5\nDef **13** +5\nAcc **33** +5\nSpd **10** +5\n") ||
 		strings.Contains(e.Description, "≈") {
 		t.Fatal(e.Description)
 	}
@@ -77,7 +77,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	// T-Rex: four silver fossils, silver arms by default; the long name in the title.
 	d, v, _ = VivoByName("Tyrannosaurus")
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: d.DefaultFossil}, nil, nil)
-	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n**Rank 20** · Silver fossil (arms≈) · score 100\nLP **620** +20\nAtk **109** +10\nDef **50**\n") {
+	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n**Rank 20** · Silver fossil (arms≈) · cleaning score 100\nLP **620** +20\nAtk **109** +10\nDef **50**\n") {
 		t.Fatal(e.Description)
 	}
 }

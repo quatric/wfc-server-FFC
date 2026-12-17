@@ -136,8 +136,8 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("void", intOpt("match", 20))))
 	calls := fd.take()
 	out := sent17(calls)
-	if !strings.Contains(out, "Void match `#20`") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
-		!strings.Contains(out, "Nothing changes until you select **Confirm**") || !strings.Contains(out, `"flags":64`) {
+	if !strings.Contains(out, "Cancel match `#20`") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
+		!strings.Contains(out, "Nothing changes until you select **Yes**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	ids := customIDs(calls)
@@ -167,7 +167,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	// Confirm voids and replays.
 	b.onInteraction(b.s, button(testMain, mod, ids[0]))
 	out = sent17(fd.take())
-	if !strings.Contains(out, "Match `#20` voided; ratings recalculated.") || !strings.Contains(out, "voided match `#20`") {
+	if !strings.Contains(out, "Match `#20` cancelled; ratings recalculated.") || !strings.Contains(out, "cancelled match `#20`") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 20); m.Report.State != StateVoid {
@@ -318,7 +318,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	if n := countCalls(calls, "POST", "/channels/tch/threads"); n != 2 {
 		t.Fatal(n, out)
 	}
-	if !strings.Contains(out, `"name":"Match 1 · Winter Cup"`) || !strings.Contains(out, `"type":12`) || !strings.Contains(out, `"invitable":false`) {
+	if !strings.Contains(out, `"name":"Set 1 · Winter Cup"`) || !strings.Contains(out, `"type":12`) || !strings.Contains(out, `"invitable":false`) {
 		t.Fatal(out)
 	}
 	for _, p := range []string{"1001", "1002", "1003", "1004"} {
@@ -349,7 +349,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
 	calls = rd.take()
 	out = sent17(calls)
-	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "This thread is closed") {
+	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "Set 1 is done. The bracket:") {
 		t.Fatal(out)
 	}
 	if countCalls(calls, "DELETE", "/roles/role17") != 0 {
@@ -653,7 +653,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[1]))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Decided by <@"+testMod+">") || !strings.Contains(out, "settled the dispute of match `#31`") {
+	if out := sent17(calls); !strings.Contains(out, "Decided by <@"+testMod+">") || !strings.Contains(out, "decided the score disagreement of match `#31`") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 31); m.Report.State != StateFinal || m.Report.Outcome != sc(0, 2, 0) {
@@ -672,7 +672,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[1]))
 	out = sent17(rd.take())
-	if !strings.Contains(out, "Match #2 set:") {
+	if !strings.Contains(out, "Set #2 is now") {
 		t.Fatal(out)
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[1].State != TMDone || ms[1].Winner != ms[1].B || ms[1].BWins != 2 {

@@ -590,7 +590,7 @@ func TestRender(t *testing.T) {
 	mt.Report.Outcome = sc(3, 2, 1)
 	mt.Rated, mt.Capped = false, true
 	mt.CapKind = CapPair
-	if s := BattleText(mt); s != "<@111> won 3–2 vs <@222> (1 draw) (didn't count for rating: you two reached today's limit) · `#7`" {
+	if s := BattleText(mt); s != "<@111> won 3–2 vs <@222> (1 draw) (not rated: daily limit for you two) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	mt.Report = Report{State: StateFinal, Outcome: ClaimDNF}
@@ -619,8 +619,9 @@ func TestRender(t *testing.T) {
 	// Batch 43: plain choices with each report's score.
 	mb := ModQueueButtons(&Match{ID: 3, Report: Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: sc(2, 3, 1)}}, strings.Repeat("n", 100), "Bo")
 	r := mb[0].(discordgo.ActionsRow)
-	if l := r.Components[0].(discordgo.Button).Label; len(mb) != 1 || len([]rune(l)) > 80 || !strings.HasSuffix(l, "'s score (3–1) is right") ||
-		r.Components[1].(discordgo.Button).Label != "Bo's score (2–3, 1 draw) is right" || r.Components[2].(discordgo.Button).Label != "Cancel the match" {
+	// Batch 53 (wording audit M25): both names in the score, so B's claim never reads as a win.
+	if l := r.Components[0].(discordgo.Button).Label; len(mb) != 1 || len([]rune(l)) > 80 || !strings.HasSuffix(l, "'s score is right: nnnnnnnnnnnnnnn… 3–1 Bo") ||
+		r.Components[1].(discordgo.Button).Label != "Bo's score is right: nnnnnnnnnnnnnnn… 2–3 Bo, 1 draw" || r.Components[2].(discordgo.Button).Label != "Cancel the match" {
 		t.Fatal(mb)
 	}
 }

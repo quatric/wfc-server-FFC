@@ -62,14 +62,15 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 	} else {
 		line, banner = fmt.Sprintf("%s won **%d–%d** vs %s%s", mention(w), ww, lw, mention(l), draws), "card_win"
 	}
-	title := fmt.Sprintf("#%d", m.ID)
+	// Batch 53 (wording audit W29): the match number is in the head line above the card, not twice.
+	title := "Result"
 	tierTitle := ""
-	if t := m.Tier(); t != "" { // batch 44: "#7 · rated · A tier"
+	if t := m.Tier(); t != "" { // batch 44: "Rated · A tier"
 		tierTitle = " · " + TierName(t)
 	}
 	switch {
 	case m.Rated:
-		title += " · rated"
+		title = "Rated"
 		line += fmt.Sprintf("\n%s %d %s · %s %d %s", nw, Shown(rw), ratingMove(dw), nl, Shown(rl), ratingMove(dl))
 		switch m.NewSide { // batch 42: the established player's change was scaled down (rules42.go)
 		case "a":
@@ -81,10 +82,10 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 			line += "\n" + l
 		}
 	case m.TID != 0 && !m.TRated:
-		title += " · tournament"
-		line += "\nTournament match: ratings don't change."
+		title = "Tournament"
+		line += "\nTournament set: no rating change."
 	case m.Capped:
-		title += " · not rated"
+		title = "Not rated"
 		line += "\n" + CapText(m.CapKind)
 	default:
 		line += "\nRatings update in a minute."

@@ -228,7 +228,7 @@ func (b *Bot) isHeadMod(g *GuildConfig, member *discordgo.Member) bool {
 // HeadModActionText: the refusal for the actions only head mods may take (red team 2026-12-14, owner-approved
 // batch 36): /mod unlink-player on someone else, /match create, /match set-score and void on another server's
 // tournament set, /admin export, /admin error-edit; batch 38: every /mod restore resolve, /admin regulars.
-const HeadModActionText = "Only head mods can do this."
+const HeadModActionText = "Only mods can do that." // batch 53 (owner: there are no head mods, just mods)
 
 // requireHeadMod: true when member is a head mod; otherwise answers HeadModActionText privately and returns false.
 func (b *Bot) requireHeadMod(i *discordgo.InteractionCreate, g *GuildConfig) bool {
@@ -262,7 +262,7 @@ func (b *Bot) otherServersSet(ctx context.Context, m *Match, guildID string) boo
 }
 
 // HeadModOnlyText: why a mod who isn't a head mod can't change a final result.
-const HeadModOnlyText = "That match is already final: only a head mod can change or void it. Ask one (or settle open disputes yourself)."
+const HeadModOnlyText = "That match is already final. Only mods can change it." // batch 53 (wording audit M30; owner: no head mods)
 
 // serverLabel: a server's name for mod texts ("another server" when the gateway doesn't know it).
 func (b *Bot) serverLabel(guildID string) string {
@@ -296,10 +296,10 @@ func AlreadyDecidedText(m *Match, where string) string {
 	return "That match isn't waiting for a mod any more."
 }
 
-// decidedWhat: "void" or "final: <score>".
+// decidedWhat: "cancelled" or "final: <score>".
 func decidedWhat(m *Match) string {
 	if m.Report.State == StateVoid {
-		return "void"
+		return "cancelled"
 	}
 	return "final: " + claimText(m, m.Report.Outcome)
 }
@@ -366,7 +366,7 @@ func (b *Bot) homeLine(ctx context.Context, user string) string {
 	}
 	name := b.serverName(gid)
 	if name == "" {
-		name = "server " + gid
+		name = "another FFC server" // batch 53 (wording audit W80): no raw Discord id
 	}
 	line := "\n· home server: " + escapeName(name) + " (battle reports ping you there)"
 	if !b.isMember(gid, user) {

@@ -24,15 +24,21 @@ func RoundLabel(m *TMatch) string {
 	return fmt.Sprintf("Round %d", m.Round)
 }
 
-// FormatLabel: "double elimination" / "Swiss" / "round robin".
+// roundLabelLong: RoundLabel for players, "Winners round 1" (batch 53, wording audit W85; RoundLabel stays short
+// for the bracket's code block and the pickers).
+func roundLabelLong(m *TMatch) string {
+	return strings.Replace(RoundLabel(m), " R", " round ", 1)
+}
+
+// FormatLabel: "Double elimination" / "Swiss" / "Round robin" (batch 53, wording audit W87: capitalised).
 func FormatLabel(f string) string {
 	switch f {
 	case FormatSwiss:
 		return "Swiss"
 	case FormatRoundRobin:
-		return "round robin"
+		return "Round robin"
 	}
-	return "double elimination"
+	return "Double elimination"
 }
 
 // MatchLabel: the tournament line on a battle-report post. server (the tournament's server name, "" if unknown) is
@@ -42,7 +48,7 @@ func MatchLabel(t *Tournament, m *TMatch, server string) string {
 	if server != "" {
 		name += " (" + escapeName(server) + ")"
 	}
-	return fmt.Sprintf("Tournament match: %s · %s · match %d (Bo%d)", name, RoundLabel(m), m.Key+1, t.BestOf)
+	return fmt.Sprintf("Tournament set %d: %s · %s · best of %d", m.Key+1, name, roundLabelLong(m), t.BestOf) // batch 53 (wording audit W86)
 }
 
 // codeName: a display name for a code block (no backticks, fixed width).
@@ -77,12 +83,12 @@ func codeName(names map[string]string, id string, width int) string {
 func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
 	rated := "rating changes"
 	if !t.Rated {
-		rated = "ratings don't change"
+		rated = "no rating change"
 	}
 	// Batch 52 (bot audit T5): check-in had no entry (the header showed an empty state).
 	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running", TStateFinished: "finished",
 		TStateCancelled: "cancelled"}[t.State]
-	head := fmt.Sprintf("**%s** · %s · Bo%d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
+	head := fmt.Sprintf("**%s** · %s · best of %d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
 	}
@@ -125,7 +131,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	}
 	flush()
 	if t.Format == FormatSwiss && len(standings) > 0 {
-		lines := []string{"Standings (points · Buchholz)"}
+		lines := []string{"Standings (points · tiebreak)"}
 		for k, s := range standings {
 			if k >= 16 {
 				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
@@ -136,7 +142,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 		blocks = append(blocks, textBlock{lines: lines, active: true})
 	}
 	if t.Format == FormatRoundRobin && len(standings) > 0 {
-		lines := []string{fmt.Sprintf("Standings · round %d of %d (points · games ±)", t.Round, RoundRobinRounds(ms))}
+		lines := []string{fmt.Sprintf("Standings · round %d of %d (points · battles ±)", t.Round, RoundRobinRounds(ms))}
 		for k, s := range standings {
 			if k >= 16 {
 				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
@@ -254,7 +260,7 @@ func fitBlocks(blocks []textBlock, budget int) string {
 
 // PairingText: the post that tells two players to play their set.
 func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
-	head := fmt.Sprintf("**%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
+	head := fmt.Sprintf("**%s** · %s · set %d", escapeName(t.Name), roundLabelLong(m), m.Key+1) // batch 53 (wording audit W85)
 	if m.State == TMDone {
 		if m.Forfeit && m.DecidedBy == DecidedNoShow {
 			return fmt.Sprintf("%s\n%s%s advances: %s didn't select **Ready** within %d minutes (no-show). A mod can change it (`/mod tournament set-result`).",
@@ -309,7 +315,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		progress = fmt.Sprintf("\nSo far: %d–%d (first to %d).", m.AWins, m.BWins, Need(t.BestOf))
 	}
 	// Batch 20: the action first, one short line.
-	return head + "\n" + line + fmt.Sprintf("\nSelect **Ready**, then battle and report as usual. First to %d wins takes the set.", Need(t.BestOf)) +
+	return head + "\n" + line + fmt.Sprintf("\nSelect **Ready**, then battle and report as usual. First to %d battle wins takes the set.", Need(t.BestOf)) +
 		progress + ready
 }
 
@@ -335,7 +341,7 @@ func CheckInText(t *Tournament, ps []TPlayer) string {
 	}
 	text := fmt.Sprintf("**%s** check-in", escapeName(t.Name))
 	if t.State == TStateCheckIn {
-		text += ": select **Check in** by " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + ") to play, or you're left out."
+		text += ": select **Check in** by " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + ") to keep your spot." // batch 53 (wording audit W90)
 	} else {
 		text += " is closed."
 	}

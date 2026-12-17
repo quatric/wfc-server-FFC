@@ -52,7 +52,7 @@ func TestBatch20OneHome(t *testing.T) {
 	homes := map[string]string{
 		"**24 h**":              HelpDeadlines,
 		"Nobody reports within": HelpDeadlines,
-		"**Dispute**":           HelpDeadlines,
+		"**Score is wrong**":    HelpDeadlines,
 		"**2+ minute**":         HelpBattles,
 		"6 AM Eastern":          HelpRating,
 		"36 XP":                 HelpLevels,
@@ -153,7 +153,7 @@ func TestBatch20Expiry(t *testing.T) {
 	if !r.Tick(t0.Add(54*time.Hour)) || r.State != StateFinal {
 		t.Fatal(r.State)
 	}
-	if s := HelpTopic(nil, HelpDeadlines); !strings.Contains(s, "Nobody reports within **24 h**? The match doesn't count.") ||
+	if s := HelpTopic(nil, HelpDeadlines); !strings.Contains(s, "Nobody reports within **24 h**? The match is dropped.") ||
 		strings.Contains(s, "7 days") || strings.Contains(s, "48 h") {
 		t.Fatal(s)
 	}

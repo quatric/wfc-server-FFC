@@ -223,7 +223,7 @@ func TestBatch22LFBTierPostgres(t *testing.T) {
 	// I want to battle: the select (nothing listed yet).
 	b.onInteraction(b.s, button(testMain, member("111"), "lfb:on"))
 	out := sentText(rd.take())
-	for _, want := range []string{"lfb:tier:5", "Any tier", "S tier", "D tier", "Other…", "Which tier are you looking for opponents for?"} {
+	for _, want := range []string{"lfb:tier:5", "Any tier", "S tier", "D tier", "Other…", "Which tier do you want to play?"} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)
 		}
@@ -262,13 +262,13 @@ func TestBatch22LFBTierPostgres(t *testing.T) {
 	if parse, users, roles, ok := allowed(t, pings[0].Body); !ok || len(parse)+len(users) != 0 || len(roles) != 1 || roles[0] != "pingrole" {
 		t.Fatal(pings[0].Body)
 	}
-	if !strings.Contains(sentText(calls), "wants: Mono 222 fire) for 30 minutes") {
+	if !strings.Contains(sentText(calls), ", Mono 222 fire) for 30 minutes") {
 		t.Fatal(sentText(calls))
 	}
 	// Listed: the same flow changes the tier, no new ping.
 	now = now.Add(20 * time.Minute) // past the ping limit: a change still doesn't ping
 	b.onInteraction(b.s, button(testMain, member("111"), "lfb:on"))
-	if out := sentText(rd.take()); !strings.Contains(out, "You're on the board (wants: Mono 222 fire). Pick a tier to change it") {
+	if out := sentText(rd.take()); !strings.Contains(out, "You're on the board (Mono 222 fire). Pick a tier to change it") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, lfbTierPick(testMain, member("111"), "5", "t:A"))
@@ -285,16 +285,17 @@ func TestBatch22LFBTierPostgres(t *testing.T) {
 	if e := callsTo(calls, "PATCH", "/channels/lfbch/messages/1"); len(e) != 1 || strings.Contains(e[0].Body, "wants:") || !strings.Contains(e[0].Body, "1 player looking") {
 		t.Fatal(sentText(calls))
 	}
-	// A label taken out of the config is refused.
+	// Batch 53 (wording audit W72): the board offers the match tiers (S+..F), whatever the tier-list labels are; a
+	// label that isn't one of them (an old menu) is refused.
 	cfg := *b.cfg()
 	cfg.TierLabels = []string{"Top", "Mid"}
 	b.cfgp.Store(&cfg)
-	b.onInteraction(b.s, lfbTierPick(testMain, member("111"), "5", "t:A"))
+	b.onInteraction(b.s, lfbTierPick(testMain, member("111"), "5", "t:Top"))
 	if out := sentText(rd.take()); !strings.Contains(out, "That tier isn't offered any more") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("111"), "lfb:on"))
-	if out := sentText(rd.take()); !strings.Contains(out, "Top tier") || strings.Contains(out, "S tier") {
+	if out := sentText(rd.take()); strings.Contains(out, "Top tier") || !strings.Contains(out, "S tier") || !strings.Contains(out, "S+ tier") {
 		t.Fatal(out)
 	}
 	// Stop looking still works.

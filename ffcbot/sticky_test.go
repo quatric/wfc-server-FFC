@@ -134,7 +134,7 @@ func TestStickyPanelMovesAfterLinkAnnouncement(t *testing.T) {
 	b, sd, kv, clk := stickyPanelBot(t)
 	announce(b)
 	calls := sd.take()
-	if len(callsTo(calls, "POST", "/channels/links/messages")) != 1 || !strings.Contains(sentText(calls), "linked in-game name") {
+	if len(callsTo(calls, "POST", "/channels/links/messages")) != 1 || !strings.Contains(sentText(calls), "linked **") {
 		t.Fatal(sentText(calls))
 	}
 	clk.add(30 * time.Second)

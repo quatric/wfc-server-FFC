@@ -114,12 +114,19 @@ func LFBButtons(pings bool) []discordgo.MessageComponent {
 
 // LFBPingText: the short message that pings the role when someone starts looking (batch 22: with the tier they
 // picked, "" = any). The name and the tier are escaped: no user mention can get in.
-func LFBPingText(name, roleID, tier string) string {
+func LFBPingText(name, roleID, tier string) string { return LFBPingTextAt(name, roleID, tier, "") }
+
+// LFBPingTextAt is LFBPingText with a link to the board message (batch 53, wording audit W74; "" = no link).
+func LFBPingTextAt(name, roleID, tier, boardLink string) string {
 	t := ""
 	if tier != "" {
 		t = " (" + escapeName(tier) + ")"
 	}
-	return fmt.Sprintf("**%s** wants to battle%s! <@&%s> · friend code on the board", escapeName(name), t, roleID)
+	where := "friend code on the board"
+	if boardLink != "" {
+		where = "friend code: [on the board](<" + boardLink + ">)"
+	}
+	return fmt.Sprintf("**%s** wants to battle%s! <@&%s> · %s", escapeName(name), t, roleID, where)
 }
 
 // LFBTierText: the stored tier of a tier_labels entry ("A" -> "A tier").
@@ -440,7 +447,11 @@ func (b *Bot) lfbPing(ctx context.Context, user, tier string) {
 		if role == "" {
 			continue // the role doesn't exist (anymore): no ping
 		}
-		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingText(b.displayName(g.GuildID, user), role, tier),
+		link := ""
+		if msgID, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID); digitsOnly(msgID) {
+			link = "https://discord.com/channels/" + g.GuildID + "/" + ch + "/" + msgID
+		}
+		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingTextAt(b.displayName(g.GuildID, user), role, tier, link),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Roles: []string{role}}}); err != nil {
 			log.Printf("lfb ping in %s: %v", g.GuildID, err)
 			continue
@@ -477,7 +488,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 			b.editReply(i, "Link your game first ("+linkWhere(g)+"), then select **I want to battle** again.")
 		case 1:
 			text, cur := b.lfbTierPrompt(ctx, user)
-			b.editReplyComps(i, text, LFBTierSelect(b.cfg().Tiers(), ps[0].ProfileID, cur)) // batch 22: the tier first
+			b.editReplyComps(i, text, LFBTierSelect(FormatTiers, ps[0].ProfileID, cur)) // batch 22: the tier first
 		default:
 			var opts []discordgo.SelectMenuOption
 			for k, p := range ps {
@@ -504,7 +515,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		for _, p := range ps {
 			if strconv.FormatUint(uint64(p.ProfileID), 10) == vals[0] {
 				text, cur := b.lfbTierPrompt(ctx, user) // batch 22: then the tier
-				b.editReplyComps(i, text, LFBTierSelect(b.cfg().Tiers(), p.ProfileID, cur))
+				b.editReplyComps(i, text, LFBTierSelect(FormatTiers, p.ProfileID, cur))
 				return
 			}
 		}
@@ -533,7 +544,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		role := b.lfbRole(ctx, g.GuildID, true)
 		if role == "" {
-			b.editReply(i, "The battle-ping role isn't set up. Ask a server admin (I need Manage Roles).")
+			b.editReply(i, "Battle pings aren't working right now. The mods have been told.") // batch 53 (wording audit W76)
+			b.modLog(ctx, g.GuildID, iconPrefix("ui_warn")+"Battle pings: the bot couldn't set up the battle-ping role here (it needs **Manage Roles**).")
 			return
 		}
 		has := false
@@ -552,7 +564,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		if err != nil {
 			log.Printf("lfb ping role toggle in %s: %v", g.GuildID, err)
-			text = "Couldn't change your role. Ask a server admin (my role must be above the battle-ping role)."
+			text = "Battle pings aren't working right now. The mods have been told."
+			b.modLog(ctx, g.GuildID, iconPrefix("ui_warn")+"Battle pings: the bot couldn't give or take the battle-ping role (its own role must be above it).")
 		}
 		b.editReply(i, text)
 	}
@@ -568,11 +581,11 @@ func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (string, string) {
 				if e.Tier != "" {
 					wants = escapeName(e.Tier)
 				}
-				return "You're on the board (wants: " + wants + "). Pick a tier to change it, or select **Stop looking**.", e.Tier
+				return "You're on the board (" + wants + "). Pick a tier to change it, or select **Stop looking**.", e.Tier
 			}
 		}
 	}
-	return "Which tier are you looking for opponents for?", ""
+	return "Which tier do you want to play?", ""
 }
 
 // onLFBTier: lfb:tier:<profile>, a tier picked. "Other…" opens the form (a modal must be the first answer).
@@ -592,7 +605,12 @@ func (b *Bot) onLFBTier(i *discordgo.InteractionCreate, user, pid string) {
 		return
 	case v == lfbTierAny:
 	case strings.HasPrefix(v, lfbTierLabel):
-		l, ok := b.cfg().TierLabel(strings.TrimPrefix(v, lfbTierLabel))
+		// Batch 53 (wording audit W72): the board offers the match tiers (S+..F) the who-won card and the tier
+		// leaderboards use, not the tier-list labels.
+		l, ok := strings.TrimPrefix(v, lfbTierLabel), false
+		for _, t := range FormatTiers {
+			ok = ok || t == l
+		}
 		if !ok {
 			b.ackUpdate(i)
 			b.editReplyComps(i, "That tier isn't offered any more. Select **I want to battle** again.", []discordgo.MessageComponent{})
@@ -652,12 +670,12 @@ func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile, tier string) s
 	}
 	b.lfbDirty()
 	if fresh {
-		b.eventData(ctx, EventLFBJoined, 0, "", map[string]any{"tier": LFBTierKind(b.cfg().Tiers(), tier)}) // batch 38
+		b.eventData(ctx, EventLFBJoined, 0, "", map[string]any{"tier": LFBTierKind(FormatTiers, tier)}) // batch 38
 		b.lfbPing(ctx, user, tier)
 	}
 	wants := ""
 	if tier != "" {
-		wants = ", wants: " + escapeName(tier)
+		wants = ", " + escapeName(tier) // batch 53 (wording audit W71)
 	}
 	return iconPrefix("ui_check") + fmt.Sprintf("You're on the board with **%s** (`%s`%s) for %d minutes.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
 		escapeName(p.Name), fmtFC(p.FriendCode), wants, int(LFBFor/time.Minute))

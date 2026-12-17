@@ -53,17 +53,17 @@ func TestUnratedTournamentLabel(t *testing.T) {
 	m := &Match{ID: 1, A: "1", B: "2", TID: 5, TRated: false}
 	m.Report = Report{State: StateFinal, Outcome: "s1-0-0"}
 	s := BattleText(m)
-	if strings.Contains(s, "daily limit") || !strings.Contains(s, "tournament match: ratings don't change") {
+	if strings.Contains(s, "daily limit") || !strings.Contains(s, "tournament set: no rating change") {
 		t.Errorf("unrated tournament set: %s", s)
 	}
 	m = &Match{ID: 2, A: "1", B: "2", Capped: true}
 	m.Report = Report{State: StateFinal, Outcome: "s1-0-0"}
-	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "didn't count for rating: daily limit") {
+	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "not rated: daily limit") {
 		t.Error(s)
 	}
 	// Batch 16: which cap, in plain words.
 	m.CapKind = CapPair
-	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "you two reached today's limit") {
+	if s := FinalLine(m, Score{A: 1}); !strings.Contains(s, "daily limit for you two") {
 		t.Error(s)
 	}
 	m.CapKind = CapPlayer

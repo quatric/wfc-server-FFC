@@ -40,7 +40,7 @@ func (b *Bot) statusEmbed17b(e *discordgo.MessageEmbed) *discordgo.MessageEmbed 
 	if err != nil {
 		return e
 	}
-	e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Looking to battle", Value: strconv.Itoa(len(es)), Inline: true})
+	e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Looking for a battle", Value: strconv.Itoa(len(es)), Inline: true})
 	return e
 }
 

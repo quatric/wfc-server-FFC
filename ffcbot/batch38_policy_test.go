@@ -9,7 +9,7 @@ import (
 
 func TestBatch38DataPolicy(t *testing.T) {
 	p := DataPolicyText()
-	for _, want := range []string{"**Counts** (commands", "board/tournament steps", "online per hour", "never who"} {
+	for _, want := range []string{"**Usage stats** (commands", "board/tournament steps", "online/hour", "never by whom"} {
 		if !strings.Contains(p, want) {
 			t.Fatal(want, p)
 		}

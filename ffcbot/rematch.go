@@ -63,7 +63,7 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that match.")
+		b.replyEphemeral(i, "That match can't be found.")
 		return
 	}
 	user := i.Member.User.ID

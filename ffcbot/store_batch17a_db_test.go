@@ -57,7 +57,7 @@ func TestWhoWonFlowPostgres(t *testing.T) {
 	// The other player says they lost: that takes 111's counts, the result counts at once.
 	b.onInteraction(b.s, button(testMain, member("222"), "ux:q:41:lost"))
 	out = sentText(fd.take())
-	if !strings.Contains(out, "the same as") || !strings.Contains(out, "so it counts now") || strings.Contains(out, "ux:q:41:counts") {
+	if !strings.Contains(out, "the same as") || !strings.Contains(out, "it's final") || strings.Contains(out, "ux:q:41:counts") {
 		t.Fatal(out)
 	}
 	if got, _ := s.Match(ctx, 41); got.Report.State != StateFinal || got.Report.Outcome != sc(3, 1, 0) || !got.Rated {
@@ -70,7 +70,7 @@ func TestWhoWonFlowPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:41:won"))
-	if out := sentText(fd.take()); !strings.Contains(out, "already decided") {
+	if out := sentText(fd.take()); !strings.Contains(out, "already final") {
 		t.Fatal(out)
 	}
 	// A tournament set's session: the form at once.
@@ -178,12 +178,12 @@ func TestCapWarningsPostgres(t *testing.T) {
 	m := b17Match(t, s, 90, "111", "222", now)
 	_ = s.AddPost(ctx, Post{MatchID: 90, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p90"})
 	b.render(ctx, m)
-	if out := sentText(fd.take()); !strings.Contains(out, "this counts for rating only if **") { // batch 47: 111 leads 3-0
+	if out := sentText(fd.take()); !strings.Contains(out, "only a win by **") { // batch 47: 111 leads 3-0
 		t.Fatal(out)
 	}
 	if b.dayIsToday(now) {
 		b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
-		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "limit reached vs") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "Limit reached vs") {
 			t.Fatal(out)
 		}
 	}
@@ -241,7 +241,7 @@ func TestLeaderboardButtonsPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("p34"), "ux:lbs:g:p34", false, SortActive))
-	if out := sentText(fd.take()); !strings.Contains(out, "most active") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · 555`) {
+	if out := sentText(fd.take()); !strings.Contains(out, "most matches in 30 days") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · 555`) {
 		t.Fatal(out)
 	}
 	if lv, err := s.LevelsNow(ctx, 1); err != nil || lv == nil {

@@ -58,7 +58,7 @@ func TestFeatureGuides(t *testing.T) {
 	if len(p.Embeds) != 1 || len(p.Components) != 2 {
 		t.Fatal("panel: one embed, two button rows")
 	}
-	if bt := p.Components[1].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Features" || bt.CustomID != uxPrefix+"p:feat" {
+	if bt := p.Components[1].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "What else?" || bt.CustomID != uxPrefix+"p:feat" {
 		t.Fatal("panel Features button:", bt)
 	}
 	rows := DashboardButtons(DashData{})
@@ -74,7 +74,7 @@ func TestHowToModGuide(t *testing.T) {
 	d := howToModAll("") // batch 50: the intro and every answer of the menu
 	for _, want := range []string{"**How to mod**", "Pick what happened", "ask @totomam", "**Mod dashboard** post in #mod",
 		"select **Decide score**", "select **Review**", "`/mod match fix-score`", "`/mod match enter`", "`/mod restore check`", "`/mod rating allow-pair`",
-		"`/mod rating same-person`", "`/mod rating void-pair`", "`/mod match cancel`",
+		"`/mod rating same-person`", "`/mod rating cancel-pair`", "`/mod match cancel`",
 		"`/mod tier-set`", "`/mod tier-remove`", "`/mod tier-image`", "`/mod unlink-player`", "DNS (066.042.113.101)", "`/help error:<code>`",
 		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Problems with the server or the bot"} {
 		if !strings.Contains(d, want) {
@@ -82,7 +82,7 @@ func TestHowToModGuide(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"/admin", "<@", "export", "stats", "transfer", "regulars", "error-edit", "setup", "R-code", "head mod"} {
-		if strings.Contains(d, bad) && !(bad == "head mod" && strings.Contains(d, "(head mods)")) {
+		if strings.Contains(strings.ToLower(d), bad) { // batch 53 (owner): no head mods at all
 			t.Errorf("owner or jargon %q in the guide", bad)
 		}
 	}

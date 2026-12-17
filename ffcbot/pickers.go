@@ -220,11 +220,11 @@ func matchStateText(m *Match) string {
 	case StateWaiting:
 		return "one score in"
 	case StateDisputed:
-		return "disputed"
+		return "scores differ"
 	case StateExpired:
-		return "expired"
+		return "dropped"
 	case StateVoid:
-		return "voided"
+		return "cancelled"
 	case StateFinal:
 		if sc, ok := ParseClaim(m.Report.Outcome); ok {
 			s := fmt.Sprintf("final %d–%d", sc.A, sc.B)
@@ -336,7 +336,7 @@ func RestoreProfileChoiceName(c RestoreCandidate, loc *time.Location) string {
 		parts = append(parts, "created "+c.ProfileCreatedAt.In(loc).Format("Jan 2"))
 	}
 	if c.BattleSessions > 0 {
-		parts = append(parts, plural(int(c.BattleSessions), "battle session", "battle sessions"))
+		parts = append(parts, plural(int(c.BattleSessions), "battle", "battles"))
 	}
 	if c.HasPlayed {
 		parts = append(parts, "has played: can't be picked")

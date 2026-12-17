@@ -228,7 +228,7 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 	}
 	lines = append(lines, head)
 	total, bonus := d.StatsAt(st.Rank, st.Fossil, vivoFossilScore)
-	lines = append(lines, withIcon(icons.Icon("rank"), fmt.Sprintf("**Rank %d** · %s · score %d", st.Rank, fossilLabel(st.Fossil), vivoFossilScore)))
+	lines = append(lines, withIcon(icons.Icon("rank"), fmt.Sprintf("**Rank %d** · %s · cleaning score %d", st.Rank, fossilLabel(st.Fossil), vivoFossilScore)))
 	for _, s := range []struct {
 		key, name string
 		v, b      int

@@ -67,7 +67,7 @@ func TestBatch44Prefill(t *testing.T) {
 	m := &Match{ID: 12, A: "1", B: "2", BoardTier: "A"}
 	m.Report = Report{State: StatePending}
 	text, comps := ResultPicker(m)
-	if text != "**Who won?**\nTier: **A** (from the board)\n-# You can add the battle counts after." || len(comps) != 2 ||
+	if text != "**Who won?**\nTier: **A** (from the board)\n-# Optional: add the exact battle score after." || len(comps) != 2 ||
 		strings.Contains(text, "More battle wins") || strings.Contains(text, "#12") {
 		t.Fatal(text, comps)
 	}
@@ -100,16 +100,16 @@ func TestBatch44Prefill(t *testing.T) {
 		t.Fatal("tournament set")
 	}
 	none := &Match{ID: 13}
-	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: **none**\n") ||
+	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: none (pick one below if you played a tier)\n") ||
 		comps[0].(discordgo.ActionsRow).Components[3].(discordgo.Button).CustomID != "ux:q:13:dnf:none" {
 		t.Fatal(text)
 	}
 	// The score form carries the tier and names it; old ids still read.
 	f := ScoreModalTier(12, ClaimA, "", "S+")
-	if f.CustomID != "score:12:S+" || f.Title != "Battle counts (S+ tier)" || utf8.RuneCountInString(f.Title) > 45 {
+	if f.CustomID != "score:12:S+" || f.Title != "Exact score (S+ tier)" || utf8.RuneCountInString(f.Title) > 45 {
 		t.Fatal(f.CustomID, f.Title)
 	}
-	if f := ScoreModalTier(12, ClaimA, "", ""); f.Title != "Battle counts" {
+	if f := ScoreModalTier(12, ClaimA, "", ""); f.Title != "Exact score" {
 		t.Fatal(f.CustomID, f.Title)
 	}
 	for id, want := range map[string]string{"score:12:S+": "S+", "score:12:none": "", "score:12": ""} {
@@ -120,7 +120,7 @@ func TestBatch44Prefill(t *testing.T) {
 	if _, _, ok := ParseScoreModalID("score:12:Nigo"); ok {
 		t.Fatal("bad tier accepted")
 	}
-	if f := ScoreModal(12, ClaimA, ""); f.CustomID != "score:12" || f.Title != "Score for the whole match" {
+	if f := ScoreModal(12, ClaimA, ""); f.CustomID != "score:12" || f.Title != "Battles won in this set" {
 		t.Fatal(f.CustomID)
 	}
 }
@@ -162,12 +162,12 @@ func TestBatch44AgreeScoreAndTier(t *testing.T) {
 		TierAfterA: 1020, TierAfterB: 980}
 	fin.Report = Report{State: StateFinal, Outcome: tc(3, 1, 0, "A")}
 	card := ResultCard(fin, "Nate", "Tyra")
-	if card.Title != "#7 · rated · A tier" || !strings.Contains(card.Description, "A tier: Nate 1020 ↑20 · Tyra 980 ↓20") {
+	if card.Title != "Rated · A tier" || !strings.Contains(card.Description, "A tier: Nate 1020 ↑20 · Tyra 980 ↓20") {
 		t.Fatal(card.Title, card.Description)
 	}
 	plain := &Match{ID: 8, A: "1", B: "2", Rated: true}
 	plain.Report = Report{State: StateFinal, Outcome: sc(3, 1, 0)}
-	if c := ResultCard(plain, "Nate", "Tyra"); c.Title != "#8 · rated" || strings.Contains(c.Description, "tier") {
+	if c := ResultCard(plain, "Nate", "Tyra"); c.Title != "Rated" || strings.Contains(c.Description, "tier") {
 		t.Fatal(c.Title, c.Description)
 	}
 }
@@ -181,11 +181,11 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	m := &Match{ID: 9, A: "1", B: "2", Report: r}
-	if s := BattleText(m); !strings.Contains(s, "**Agree** or **Report score**. A mod decides <t:") || strings.Contains(s, "to fix yours") ||
+	if s := BattleText(m); !strings.Contains(s, "Agree with one, or fix yours. A mod decides <t:") || strings.Contains(s, "to fix yours") ||
 		!strings.Contains(s, "<@1> 3–1 <@2> (A tier)") || !strings.Contains(s, "<@1> 3–1 <@2> (no tier)") {
 		t.Fatal(s)
 	}
-	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0); !strings.Contains(s, "Same score, different tier") ||
+	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0); !strings.Contains(s, "Your tier doesn't match <@1>'s.") ||
 		!strings.Contains(s, "you 1, them 3 (no tier)") || !strings.Contains(s, "you 1, them 3 (A tier)") {
 		t.Fatal(s)
 	}
@@ -196,10 +196,10 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 	}
 	m.Report = r
 	row := ModQueueButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow)
-	if l := row.Components[0].(discordgo.Button).Label; l != "Nate's report (3–1, A tier) is right" {
+	if l := row.Components[0].(discordgo.Button).Label; l != "Nate's score is right: Nate 3–1 Tyra · A tier" {
 		t.Fatal(l)
 	}
-	if l := row.Components[1].(discordgo.Button).Label; l != "Tyra's report (3–1, no tier) is right" {
+	if l := row.Components[1].(discordgo.Button).Label; l != "Tyra's score is right: Nate 3–1 Tyra · no tier" {
 		t.Fatal(l)
 	}
 	if q := ModQueueText(m); !strings.Contains(q, "(A tier)") || !strings.Contains(q, "(no tier)") {
@@ -218,9 +218,9 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 	if !r.ModResolve(ClaimA, "mod", t0.Add(time.Hour)) || ClaimTier(r.Outcome) != "A" {
 		t.Fatalf("%+v", r)
 	}
-	// Without any tier the batch 43 labels are unchanged.
+	// Without any tier no tier is named (batch 53: both names in the score).
 	m2 := &Match{ID: 10, A: "1", B: "2", Report: Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: sc(1, 3, 0)}}
-	if l := ModQueueButtons(m2, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).Label; l != "Nate's score (3–1) is right" {
+	if l := ModQueueButtons(m2, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).Label; l != "Nate's score is right: Nate 3–1 Tyra" {
 		t.Fatal(l)
 	}
 }
@@ -410,13 +410,13 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 	d := BoardData{Board: board, Names: map[string]string{"1": "Nate", "2": "Tyra"}, Need: 5}
 	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9", Tier: "A"}
 	text := BoardText(d, q, "2")
-	for _, w := range []string{"**FFC leaderboard · A tier** · rating · won–lost–drawn", "1. Nate · 1032 · 4–1–0", "You are #2.",
-		"-# Rated A tier matches vs 5 different players."} {
+	for _, w := range []string{"**FFC leaderboard · A tier** · rating · W–L–D", "1. Nate · 1032 · 4–1–0", "You are #2.",
+		"-# To get on this board: rated A tier matches vs 5 different players."} {
 		if !strings.Contains(text, w) {
 			t.Fatalf("%q missing:\n%s", w, text)
 		}
 	}
-	if s := BoardText(BoardData{}, q, ""); !strings.Contains(s, "No one on the A tier board yet") {
+	if s := BoardText(BoardData{}, q, ""); !strings.Contains(s, "Nobody on the A tier board yet") {
 		t.Fatal(s)
 	}
 	if s := BoardText(d, BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, ""); !strings.HasPrefix(s, "**FFC leaderboard** ·") {
@@ -471,14 +471,14 @@ func TestBatch44ProfileTiersLine(t *testing.T) {
 		"A": {Rating: 1032.2, Rated: 9, Opponents: 5},
 		"C": {Rating: 1000, Rated: 0},
 	}}
-	if l := TiersLine(p, 5); l != "Tiers: A 1032 · B 1010 (new 2/5)" {
+	if l := TiersLine(p, 5); l != "Tier ratings: A 1032 · B 1010 (2 of 5 opponents)" {
 		t.Fatal(l)
 	}
 	if TiersLine(&PlayerRating{}, 5) != "" || TiersLine(nil, 5) != "" {
 		t.Fatal("no tiers")
 	}
 	c := ProfileCard{Level: 1, Rating: 1040, Rated: 12, MinN: 5, Opponents: 5, TiersLine: TiersLine(p, 5)}
-	if h := c.Headline(); !strings.Contains(h, "battles won\nTiers: A 1032 · B 1010 (new 2/5)") {
+	if h := c.Headline(); !strings.Contains(h, "battles won\nTier ratings: A 1032 · B 1010 (2 of 5 opponents)") {
 		t.Fatal(h)
 	}
 }

@@ -130,14 +130,14 @@ func OwnerCheckLine(o OwnerCheck) string {
 		if o.FriendAt != nil {
 			at = " " + ts(*o.FriendAt, "f")
 		}
-		return iconPrefix("ui_check") + fmt.Sprintf("check for %s: this console added the check code%s (strong: only this profile's console, after seeing the code)", who, at)
+		return iconPrefix("ui_check") + fmt.Sprintf("check for %s: proof strong (they added the check code%s)", who, at) // batch 53 (wording audit M49)
 	case "connected":
 		old := ""
 		if o.PresentedOld {
 			old = "; its save asked for the typed friend code's profile"
 		}
-		return iconPrefix("ui_online") + fmt.Sprintf("check for %s: this console connected during the check, %d time(s)%s (weaker: any connect of this console counts, "+
-			"whoever is behind it)", who, o.LoginCount, old)
+		return iconPrefix("ui_online") + fmt.Sprintf("check for %s: proof weak (their console only connected, %s%s)", who,
+			plural(o.LoginCount, "time", "times"), old)
 	case "pending":
 		return iconPrefix("ui_timer") + fmt.Sprintf("check for %s open until %s, nothing seen yet", who, ts(o.ExpiresAt, "t"))
 	}
@@ -158,7 +158,8 @@ func checksFor(cs []OwnerCheck, ref string, pid uint32) []OwnerCheck {
 // RestoreCheckPublicText: the steps for the player, posted where the mod ran the check. No candidate profile id and
 // no typed friend code (mod-only data); the R-code is the player's own.
 func RestoreCheckPublicText(ref int64, player string, st OwnerCheckStart) string {
-	return fmt.Sprintf("%s: a mod is checking restore %s. Do this by %s (%s):\n"+
+	// Batch 53 (wording audit M48): what it is for, in the player's words.
+	return fmt.Sprintf("%s: to get your old friend code back (%s), show this save is yours. By %s (%s):\n"+
 		"1. In the game, add this friend code to your friend roster:\n"+
 		"# %s\n"+
 		"2. Go online from the Wi-Fi menu. Error 60000 is normal here: it still counts.\n"+
@@ -198,7 +199,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		var ae *APIError
 		switch {
 		case notOffered(err):
-			b.editReply(i, "The game server doesn't offer ownership checks yet (it needs its batch 14 update). Nothing changed.")
+			b.editReply(i, "The game server can't do this yet. Nothing changed. Tell @totomam.")
 		case errors.As(err, &ae) && ae.Code == "too_many_checks":
 			b.editReply(i, refText(ref)+" has 5 checks open. Wait for one to finish (10 minutes).")
 		default:
@@ -210,7 +211,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		Content: RestoreCheckPublicText(ref, playerID, st), AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{playerID}}})
 	if err != nil {
 		log.Printf("restore check post: %v", err)
-		b.editReply(i, fmt.Sprintf("The check is open, but I couldn't post here. Give %s this code to add in the game, then connect, "+
+		b.editReply(i, fmt.Sprintf("The check is open, but the bot couldn't post here. Give %s this code to add in the game, then connect, "+
 			"before %s: `%s`.", mention(playerID), ts(st.ExpiresAt, "t"), fmtFC(st.ChallengeCode)))
 		return
 	}

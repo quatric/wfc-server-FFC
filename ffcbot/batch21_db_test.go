@@ -228,7 +228,7 @@ func TestBatch21DisputeRoutingAndFirstWinsPostgres(t *testing.T) {
 	}
 	for _, ch := range []string{testModLog, "offlog"} {
 		logs := callsTo(calls, "POST", "/channels/"+ch+"/messages")
-		if len(logs) != 1 || !strings.Contains(logs[0].Body, "settled the dispute of match `#912`") || !strings.Contains(logs[0].Body, "in **Offshoot**") {
+		if len(logs) != 1 || !strings.Contains(logs[0].Body, "decided the score disagreement of match `#912`") || !strings.Contains(logs[0].Body, "in **Offshoot**") {
 			t.Fatalf("mod log %s: %s", ch, sentText(calls))
 		}
 		if parse, users, roles, ok := allowed(t, logs[0].Body); !ok || len(parse)+len(users)+len(roles) != 0 {
@@ -380,11 +380,11 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	offMod := member("501", testModRole)
 	// Default head mods: the legacy main server's mod role. An offshoot mod can't change the final match ...
 	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("void", intOpt("match", 921))))
-	if out := g.out21(); !strings.Contains(out, "only a head mod") || strings.Contains(out, "x17:cf:") {
+	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) || strings.Contains(out, "x17:cf:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("set-score", intOpt("match", 921), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := g.out21(); !strings.Contains(out, "only a head mod") {
+	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) {
 		t.Fatal(out)
 	}
 	// ... but settles the live dispute (preview, Confirm), logged in every server.
@@ -437,7 +437,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	m3.Report.SetScore(sc(1, 0, 0), "players", time.Now().Add(-40*time.Minute))
 	_ = s.SaveReport(ctx, m3)
 	b.onInteraction(b.s, slash(testOff, member("502", testModRole), "match", subOpt("void", intOpt("match", 923))))
-	if out := g.out21(); !strings.Contains(out, "only a head mod") {
+	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) {
 		t.Fatal("the main mod role is no longer a head-mod role:", out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("503", testModRole, "heads"), "match", subOpt("void", intOpt("match", 923))))
@@ -447,7 +447,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	// A stale Confirm by someone who isn't a head mod (any more) is refused at Confirm.
 	stale := fmt.Sprintf("x17:cf:v:501:%d:923:-", time.Now().Unix())
 	b.onInteraction(b.s, button(testOff, offMod, stale))
-	if out := g.out21(); !strings.Contains(out, "only a head mod") {
+	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) {
 		t.Fatal(out)
 	}
 	if got, _ := s.Match(ctx, 923); got.Report.State != StateFinal {

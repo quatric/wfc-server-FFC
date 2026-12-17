@@ -64,7 +64,7 @@ var createSlots = []createSlot{
 	{Key: "leaderboard_channel", Label: "weekly leaderboard, highlights and season recap", Channel: "battles", Share: "battle_channel"},
 	{Key: "tournament_channel", Label: "tournaments and set threads", Channel: "battles", Share: "battle_channel"},
 	{Key: "lfb_channel", Label: "looking-for-battle board", Channel: "battles", Share: "battle_channel"},
-	{Key: "modqueue_channel", Label: "mod queue (disputes)", Channel: "mod", Mod: true},
+	{Key: "modqueue_channel", Label: "mod queue (score disagreements)", Channel: "mod", Mod: true},
 	{Key: "log_channel", Label: "mod log", Channel: "mod", Mod: true, Share: "modqueue_channel"},
 	{Key: "mod_dashboard", Label: "mod dashboard", Channel: "mod", Mod: true, Share: "modqueue_channel"},
 }

@@ -104,7 +104,7 @@ func TestBatch51VoidPairRendersAfterPostgres(t *testing.T) {
 	go func() { done <- b.applyVoidPair(testMod, testMain, true, "111", "222") }()
 	select {
 	case got := <-done:
-		if got != "Voided 2 match(es); ratings recalculated." {
+		if got != "Cancelled 2 matches; ratings recalculated." {
 			t.Fatal(got)
 		}
 	case <-time.After(5 * time.Second):

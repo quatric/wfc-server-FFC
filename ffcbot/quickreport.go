@@ -96,22 +96,22 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 	text := "**Who won?**\n"
 	switch {
 	case tier == "":
-		text += "Tier: **none**"
+		text += "Tier: none (pick one below if you played a tier)"
 	case tier == m.BoardTier:
 		text += "Tier: **" + tier + "** (from the board)"
 	default:
 		text += "Tier: **" + tier + "**"
 	}
-	text += "\n-# You can add the battle counts after."
+	text += "\n-# Optional: add the exact battle score after."
 	return text, []discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			btn("I won", pickWon, discordgo.SuccessButton),
 			btn("They won", pickLost, discordgo.PrimaryButton),
-			btn("Even", pickEven, discordgo.SecondaryButton),
+			btn("Draw", pickEven, discordgo.SecondaryButton),
 			btn("Didn't finish", pickDNF, discordgo.SecondaryButton),
 		}},
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.StringSelectMenu, CustomID: uxPrefix + "qt:" + id, Placeholder: "Tier played",
+			MenuType: discordgo.StringSelectMenu, CustomID: uxPrefix + "qt:" + id, Placeholder: "Tier (optional)",
 			Options: TierSelectOptions(tier),
 		}}},
 	}
@@ -122,7 +122,7 @@ func countsButton(id int64) discordgo.MessageComponent { return countsButtonTier
 
 // countsButtonTier: "Add battle counts" for match id played in tier (batch 44).
 func countsButtonTier(id int64, tier string) discordgo.MessageComponent {
-	return discordgo.Button{Label: "Add battle counts", Style: discordgo.SecondaryButton,
+	return discordgo.Button{Label: "Add exact score", Style: discordgo.SecondaryButton,
 		CustomID: uxPrefix + "q:" + strconv.FormatInt(id, 10) + ":" + pickCounts + ":" + tierCode(tier)}
 }
 
@@ -170,15 +170,15 @@ func (b *Bot) onQuickTier(i *discordgo.InteractionCreate, rest string) {
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that match.")
+		b.replyEphemeral(i, "That match can't be found.")
 		return
 	}
 	if SideOf(m, i.Member.User.ID) == "" {
-		b.replyEphemeral(i, "This isn't your match.")
+		b.replyEphemeral(i, NotYourMatchText(m))
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already decided.")
+		b.replyEphemeral(i, "This match is already final.")
 		return
 	}
 	text, comps := ResultPickerTier(m, tier)
@@ -216,16 +216,16 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that match.")
+		b.replyEphemeral(i, "That match can't be found.")
 		return
 	}
 	side := SideOf(m, i.Member.User.ID)
 	if side == "" {
-		b.replyEphemeral(i, "This isn't your match.")
+		b.replyEphemeral(i, NotYourMatchText(m))
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already decided.")
+		b.replyEphemeral(i, "This match is already final.")
 		return
 	}
 	mine := m.Report.ClaimA
@@ -306,7 +306,7 @@ func QuickSavedText(side, pick, claim string, adopted bool, otherName string) st
 	case pickLost:
 		return "Saved: they won."
 	case pickEven:
-		return "Saved: even (same number of wins)."
+		return "Saved: draw."
 	}
 	return "Saved: it didn't finish."
 }

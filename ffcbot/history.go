@@ -37,7 +37,7 @@ func HistoryLine(m *Match, who string) string {
 	case StateDisputed:
 		what = "with the mods (the scores differ)"
 	case StateExpired:
-		what = "nobody reported it (didn't count)"
+		what = "nobody reported it (dropped)"
 	case StateVoid:
 		what = "cancelled by a mod"
 	case StateFinal:
@@ -63,7 +63,7 @@ func HistoryLine(m *Match, who string) string {
 			what = fmt.Sprintf("drew %d–%d", my, their)
 		}
 		if !m.Rated {
-			what += " (didn't count for rating)"
+			what += " (not rated)"
 		}
 	default:
 		what = r.State

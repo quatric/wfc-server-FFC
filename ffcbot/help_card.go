@@ -25,7 +25,7 @@ var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpLinking, "Linking your game", "/link, /code, /settings unlink"},
 	{HelpBattles, "Battles and reports", "Which battles count, Report score"},
 	{HelpDeadlines, "Report deadlines", "24 h, wrong scores"},
-	{HelpRating, "Rating", "Elo, daily limits, leaderboard"},
+	{HelpRating, "Rating", "Your rating, daily limits, leaderboard"},
 	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
 	{HelpFinding, "Finding a battle", "The board, battle pings, rematch"},
 	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"}, // batch 22; batch 25: /vivo
@@ -104,7 +104,7 @@ func topicEmbed(text string) *discordgo.MessageEmbed {
 func (b *Bot) helpText(g *GuildConfig, topic string) string {
 	if topic == HelpConnection || topic == HelpDNS { // batch 29: one topic; the configured DNS
 		return "**Connection help**\n" + DNSText(b.cfg().DNSIP) + "\n" +
-			"Error code? `/help error:<code>` (or a message's Apps menu > **Explain FFC error**)."
+			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	}
 	return HelpTopic(g, topic)
 }

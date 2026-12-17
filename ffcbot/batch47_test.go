@@ -106,10 +106,10 @@ func TestBatch47CapNote(t *testing.T) {
 		t.Fatal(a.DayPairCount("y"))
 	}
 	n := CapNote(a, b, "y", func(id string) string { return map[string]string{"x": noteNameA, "y": noteNameB}[id] })
-	if !strings.Contains(n, "only if **"+noteNameB+"** wins") || strings.Contains(n, "won't count") {
+	if !strings.Contains(n, "only a win by **"+noteNameB+"**") || strings.Contains(n, "Won't be rated") {
 		t.Fatal(n)
 	}
-	if got := fillNoteNames(n, "Ann", "Bo_b"); !strings.Contains(got, `only if **Bo\_b** wins`) || strings.Contains(got, "\x00") {
+	if got := fillNoteNames(n, "Ann", "Bo_b"); !strings.Contains(got, `only a win by **Bo\_b**`) || strings.Contains(got, "\x00") {
 		t.Fatal(got)
 	}
 	// Draws don't fill the limit: 1-1 and draws is no note.
@@ -126,7 +126,7 @@ func TestBatch47CapNote(t *testing.T) {
 	}
 	finals = []*Match{tm(1, 1, 0, "S"), tm(2, 0, 1, "A"), tm(3, 1, 0, "B")}
 	a = RatedOnDay(finals, "x", day, defaultServerDay, 0)
-	if n := CapNote(a, DayCount{}, "y", func(string) string { return "N" }); !strings.Contains(n, "whoever is behind in that tier") {
+	if n := CapNote(a, DayCount{}, "y", func(string) string { return "N" }); !strings.Contains(n, "whoever won fewer of today's matches in that tier") {
 		t.Fatal(n)
 	}
 	// Not full: no note.
@@ -162,7 +162,7 @@ func TestBatch47ComebackPerTier(t *testing.T) {
 			Report: Report{State: StateFinal, Outcome: tc(1, 0, 0, "S")}})
 	}
 	a := RatedOnDay(finals, "x", day, defaultServerDay, 0)
-	if n := CapNote(a, DayCount{}, "y", func(string) string { return "Y" }); !strings.Contains(n, "only if **Y** wins (tier: S)") {
+	if n := CapNote(a, DayCount{}, "y", func(string) string { return "Y" }); !strings.Contains(n, "only a win by **Y** (S tier) or a draw") {
 		t.Fatal(n)
 	}
 }

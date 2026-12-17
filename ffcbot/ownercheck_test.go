@@ -131,7 +131,7 @@ func TestRestoreCheck(t *testing.T) {
 	}
 	fs.answers["/api/ffc/bot/owner_check/start"] = nil // older server: 404 without a code
 	check(mod, testMain, intOpt("profile", 1000000001), userOpt("player", "111"))
-	if out := sentText(fd.take()); !strings.Contains(out, "batch 14") {
+	if out := sentText(fd.take()); !strings.Contains(out, "can't do this yet") || strings.Contains(out, "batch") {
 		t.Fatal(out)
 	}
 	fs.take()
@@ -165,7 +165,7 @@ func TestRestoreReviewsShowChecks(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	for _, want := range []string{"added the check code", "connected during the check, 2 time(s)", "typed friend code's profile", "expired: nothing seen"} {
+	for _, want := range []string{"added the check code", "their console only connected, 2 times", "typed friend code's profile", "expired: nothing seen"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("list lacks %q: %s", want, out)
 		}

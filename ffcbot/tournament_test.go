@@ -496,8 +496,8 @@ func TestMergeAndBoardScope(t *testing.T) {
 	}
 	// Batch 21: the same status line in every server; no main/offshoot wording.
 	if SetupText(g) != SetupText(GuildConfig{GuildID: "g", BattleChannel: "db", TournamentChannel: "tc", ModRole: "r1"}) ||
-		!strings.Contains(SetupText(g), "all approved servers are equal") || strings.Contains(SetupText(GuildConfig{}), "offshoot") ||
-		!strings.Contains(SetupText(GuildConfig{HeadModRole: "hm"}), "Head-mod role: <@&hm>") {
+		!strings.Contains(SetupText(g), "Mod role: <@&r1>") || strings.Contains(SetupText(GuildConfig{}), "offshoot") ||
+		strings.Contains(strings.ToLower(SetupText(GuildConfig{HeadModRole: "hm"})), "head") { // batch 53: no head mods
 		t.Fatal("setup text")
 	}
 	// Weekly post scope: global by default everywhere (batch 21), /setup overrides.
@@ -534,7 +534,7 @@ func TestTournamentTexts(t *testing.T) {
 	}
 	m := &TMatch{Key: 4, Bracket: BracketLosers, Round: 2, A: "x", B: "y", State: TMPlayable, AWins: 1, Deadline: t0}
 	p := PairingText(tr, m, nil)
-	if !strings.Contains(p, "Losers R2 · match 5") || !strings.Contains(p, "best of 3") || !strings.Contains(p, "So far: 1–0") {
+	if !strings.Contains(p, "Losers round 2 · set 5") || !strings.Contains(p, "best of 3") || !strings.Contains(p, "So far: 1–0") {
 		t.Fatal(p)
 	}
 	if len(PairingButtons(tr, m)) != 1 {
@@ -544,7 +544,7 @@ func TestTournamentTexts(t *testing.T) {
 	if p := PairingText(tr, m, nil); !strings.Contains(p, "<@y> beat <@x> 2–1") || len(PairingButtons(tr, m)) != 0 {
 		t.Fatal(p)
 	}
-	if l := MatchLabel(tr, m, "FFC Offshoot"); !strings.Contains(l, "Winter") || !strings.Contains(l, "(FFC Offshoot)") || !strings.Contains(l, "Bo3") {
+	if l := MatchLabel(tr, m, "FFC Offshoot"); !strings.Contains(l, "Winter") || !strings.Contains(l, "(FFC Offshoot)") || !strings.Contains(l, "best of 3") {
 		t.Fatal(l)
 	}
 	if l := MatchLabel(tr, m, ""); strings.Contains(l, "()") {

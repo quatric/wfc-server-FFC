@@ -95,7 +95,7 @@ func clampPage(page, n int) int {
 func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	if len(d.Board) == 0 {
 		if q.Tier != "" { // batch 44
-			return "No one on the " + TierName(q.Tier) + " board yet. Pick the tier when you report: " + HelpRef(HelpRating) + "."
+			return "Nobody on the " + TierName(q.Tier) + " board yet. Play a " + TierName(q.Tier) + " match and pick **" + q.Tier + "** when you report."
 		}
 		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "." // batch 20: the rule lives there
 	}
@@ -107,11 +107,11 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	}
 	switch q.Sort {
 	case SortLevel:
-		b.WriteString(title + " · by level (rating)")
+		b.WriteString(title + " · sorted by level")
 	case SortActive:
-		b.WriteString(title + " · most active, 30 days (matches · rating)")
+		b.WriteString(title + " · most matches in 30 days")
 	default:
-		b.WriteString(title + " · rating · won–lost–drawn")
+		b.WriteString(title + " · rating · W–L–D")
 	}
 	if p := pages(len(d.Board)); p > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, p)
@@ -141,7 +141,7 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		}
 	}
 	if q.Tier != "" && d.Need > 0 { // batch 44
-		fmt.Fprintf(&b, "-# Rated %s matches vs %d different players. Not listed? See %s.", TierName(q.Tier), d.Need, HelpRef(HelpRating))
+		fmt.Fprintf(&b, "-# To get on this board: rated %s matches vs %d different players.", TierName(q.Tier), d.Need)
 	} else {
 		b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
 	}

@@ -140,7 +140,7 @@ func TestBatch52StaleIDsAnswered(t *testing.T) {
 }
 
 func TestBatch52MatchReadText(t *testing.T) {
-	if matchReadText(pgx.ErrNoRows) != "I can't find that match." {
+	if matchReadText(pgx.ErrNoRows) != "That match can't be found." {
 		t.Fatal("not found")
 	}
 	if matchReadText(errors.New("timeout")) != BusyText {
@@ -218,7 +218,7 @@ func TestBatch52NextReset(t *testing.T) {
 		}
 	}
 	reset := time.Date(2026, 12, 18, 6, 0, 0, 0, ny)
-	if s := CapsLeftTextReset(DayCount{Total: PlayerDailyRated}, nil, reset); !strings.Contains(s, fmt.Sprintf("new day at <t:%d:t>", reset.Unix())) {
+	if s := CapsLeftTextReset(DayCount{Total: PlayerDailyRated}, nil, reset); !strings.Contains(s, fmt.Sprintf("resets <t:%d:t>, <t:%d:R>", reset.Unix(), reset.Unix())) {
 		t.Fatal(s)
 	}
 	if s := CapsLeftText(DayCount{Total: PlayerDailyRated}, nil); !strings.Contains(s, "6 AM Eastern") {

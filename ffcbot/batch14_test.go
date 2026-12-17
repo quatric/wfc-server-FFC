@@ -32,10 +32,10 @@ func TestErrorLookup(t *testing.T) {
 		{"23502", "23502", "Usually DNS too"},
 		{"23400", "23400", "read the directions carefully"},
 		{"24100", "24100", "busy"},
-		{"51100", "51100", "Wi-Fi/router problem"},
-		{"51330", "51330", "Wi-Fi/router problem"},
-		{"52102", "52102", "Wi-Fi/router problem"},
-		{"52010", "52010", "Wi-Fi/router problem"}, {"57123", "57123", "Wi-Fi/router problem"},
+		{"51100", "51100", "open or WEP network"},
+		{"51330", "51330", "open or WEP network"},
+		{"52102", "52102", "open or WEP network"},
+		{"52010", "52010", "open or WEP network"}, {"57123", "57123", "open or WEP network"},
 		{"80430", "80430", "same home Wi-Fi"},
 		{"86420", "86420", "retried several times"},
 		{"86123", "86123", "NAT negotiation"},
@@ -336,7 +336,7 @@ func TestIntegrity(t *testing.T) {
 		t.Fatalf("focus %+v bursts %+v", r.Focus, r.Bursts)
 	}
 	text := IntegrityText(r, th, t0, t0.Add(7*24*time.Hour))
-	for _, want := range []string{"<@b> won 11 of 12 vs <@a>", "<@a> & <@b>: 12 sessions", "<@c>: 6 sessions", "counts only"} {
+	for _, want := range []string{"<@b> won 11 of 12 vs <@a>", "<@a> & <@b>: 12 matches", "<@c>: 6 matches", "counts only"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -459,7 +459,7 @@ func TestStatusTexts(t *testing.T) {
 	}
 	// Batch 43: players see online/offline and the counts; nothing about the database, uptime, version or rooms.
 	raw, _ := json.Marshal(StatusEmbed(st, nil))
-	for _, want := range []string{`"Online","value":"5"`, `"In battle","value":"2"`, "Game server: online"} {
+	for _, want := range []string{`"Online","value":"5"`, `"Battling","value":"2"`, "Game server: online"} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %s: %s", want, raw)
 		}

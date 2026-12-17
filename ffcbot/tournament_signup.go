@@ -19,7 +19,7 @@ func SignupButtons(t *Tournament) []discordgo.MessageComponent {
 		bs = append(bs, discordgo.Button{Label: "Sign up", Style: discordgo.SuccessButton, CustomID: b17Prefix + "sj:" + id})
 		fallthrough
 	case TStateCheckIn:
-		bs = append(bs, discordgo.Button{Label: "Withdraw", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "sl:" + id})
+		bs = append(bs, discordgo.Button{Label: "Leave", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "sl:" + id})
 	}
 	if len(bs) == 0 {
 		return []discordgo.MessageComponent{}

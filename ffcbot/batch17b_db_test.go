@@ -288,7 +288,7 @@ func TestStatusAdditionsPostgres(t *testing.T) {
 	b.now = func() time.Time { return now }
 	_, _ = s.SetLFB(ctx, LFBEntry{DiscordID: "111", FriendCode: "123456789012", Since: now, ExpiresAt: now.Add(LFBFor)})
 	e := b.statusEmbed17b(StatusEmbed(ServerStatus{Online: 3}, nil))
-	if f := e.Fields[len(e.Fields)-1]; f.Name != "Looking to battle" || f.Value != "1" {
+	if f := e.Fields[len(e.Fields)-1]; f.Name != "Looking for a battle" || f.Value != "1" {
 		t.Fatal(f)
 	}
 	if e := b.statusEmbed17b(StatusEmbed(ServerStatus{}, context.DeadlineExceeded)); len(e.Fields) != 0 {
@@ -571,7 +571,7 @@ func TestRatingTiersPostgres(t *testing.T) {
 	if c := rd.take(); len(callsTo(c, "POST", "/guilds/"+testMain+"/roles")) != 0 {
 		t.Fatal(sentText(c))
 	}
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rating_tier", "on")))
+	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rank_role", "on")))
 	calls := rd.take()
 	created := callsTo(calls, "POST", "/guilds/"+testMain+"/roles")
 	if len(created) != 4 {
@@ -582,13 +582,13 @@ func TestRatingTiersPostgres(t *testing.T) {
 			t.Fatal("mentionable tier role", c.Body)
 		}
 	}
-	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "rating tier role: on") {
+	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "rank role: on") {
 		t.Fatal(sentText(calls)) // 1120 = Gold (the third)
 	}
 	// Turned off: the role goes; the roles are found again by id (no new ones).
 	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"tier1"},{"id":"tier2"},{"id":"tier3"},{"id":"tier4"}]`)
 	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":["tier3"]}`)
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rating_tier", "off")))
+	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rank_role", "off")))
 	calls = rd.take()
 	if len(callsTo(calls, "DELETE", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || len(callsTo(calls, "POST", "/guilds/"+testMain+"/roles")) != 0 {
 		t.Fatal(sentText(calls))

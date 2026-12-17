@@ -85,7 +85,7 @@ func StatusEmbed(st ServerStatus, err error) *discordgo.MessageEmbed {
 	e.Description = iconPrefix("ui_check") + "Game server: online"
 	e.Fields = []*discordgo.MessageEmbedField{
 		{Name: "Online", Value: fmt.Sprint(st.Online), Inline: true},
-		{Name: "In battle", Value: fmt.Sprint(st.InBattle), Inline: true},
+		{Name: "Battling", Value: fmt.Sprint(st.InBattle), Inline: true},
 	}
 	return e
 }
