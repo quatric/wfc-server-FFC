@@ -117,6 +117,8 @@ type GuildConfig struct {
 	// LogChannel: the mod log (every mod action of every server, season rollovers, bans; batch 43: no longer the bot's
 	// start or health alerts, which are journal-only). Optional; /mod setup can set it.
 	LogChannel string `json:"log_channel,omitempty"`
+	// UpdatesChannel (batch 63): the bot keeps one feature-list post there (updates63.go). Optional.
+	UpdatesChannel string `json:"updates_channel,omitempty"`
 	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
 	// members). Empty = global (batch 21: the same default everywhere). /setup can override it.
 	WeeklyScope string `json:"weekly_scope,omitempty"`
@@ -198,7 +200,7 @@ func (c *Config) Validate() error {
 		}
 		for name, v := range map[string]string{"links_channel": g.LinksChannel, "battle_channel": g.BattleChannel,
 			"leaderboard_channel": g.LeaderboardChannel, "modqueue_channel": g.ModQueueChannel,
-			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel} { // batch 54: head_mod_role unchecked (unused)
+			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel, "updates_channel": g.UpdatesChannel} { // batch 54: head_mod_role unchecked (unused)
 			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
 			}

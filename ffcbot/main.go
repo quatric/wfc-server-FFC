@@ -87,6 +87,7 @@ func main() {
 	go b.loop(time.Minute, b.uxTick)         // batch 17a: ux.go
 	go b.loop(dashEvery, b.dashboardTick)    // batch 17c: mod_dashboard.go
 	go b.loop(stickyPollEvery, b.stickyLoop) // batch 19: sticky.go
+	go b.loop(updatesEvery, b.updatesTick)   // batch 63: updates63.go
 	go b.watchdog(cfg.Watchdog())            // batch 14: watchdog.go
 
 	sig := make(chan os.Signal, 1)
