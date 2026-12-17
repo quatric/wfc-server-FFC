@@ -5,9 +5,9 @@
 #   read-only to it outside ReadWritePaths). For a root-owned binary: chown root:root /opt/wfc/wwfc after each update.
 #   install -m 0644 deploy/wwfc.service /etc/systemd/system/wwfc.service
 #   systemctl daemon-reload && systemctl enable --now wwfc
-# Layout assumed: run dir /opt/wfc (config.xml, balance/ boot/ package/ dlc/ state/ logs/ ffc_patch/ ...), service user wwfc
+# Layout assumed: run dir /opt/wfc (config.xml, balance/ boot/ package/ dlc/ state/ logs/ ffc_patch/ ffc_patch_jp/ ...), service user wwfc
 # (useradd -r -m -d /var/lib/wwfc -s /usr/sbin/nologin wwfc). config.xml is read relative to WorkingDirectory.
-# Edit ReadWritePaths= when you add a data folder the server writes (ffc_patch/ is read-only for it).
+# Edit ReadWritePaths= when you add a data folder the server writes (ffc_patch/ and ffc_patch_jp/ are read-only for it).
 # Check the result with: systemd-analyze security wwfc
 # Not set on purpose (ops review 2026-12-03): ProcSubset=pid hides /proc/sys, so Go cannot read net.core.somaxconn and
 # the listen backlog falls back to 128; UMask=0027 would make new files unreadable to the ops user. Test this unit on a

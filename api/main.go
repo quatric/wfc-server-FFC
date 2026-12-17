@@ -57,7 +57,8 @@ func StartServer(reload bool) {
 	apiSecret = config.APISecret
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
 	ownerContactName = config.OwnerContactName // batch 28: the restore page's contact (ffc_restore_fc_page.go)
-	ffcPatchDir = config.FFCPatchDir
+	ffcPatchUS.dir = config.FFCPatchDir
+	ffcPatchJP.dir = config.FFCPatchDirJP
 	adminLoopbackOnly = config.AdminLoopbackOnly
 	sourceRepoURL = config.SourceURL
 	ffcTableCatalogDir = config.BalanceEditor.CatalogDir
@@ -121,8 +122,10 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/admin/restore_fc/reviews", adminGuard(HandleFFCRestoreFCReviews))       // batch 12: ambiguous attempts pending mod review
 	mux.HandleFunc("/api/ffc/admin/restore_fc/review", adminGuard(HandleFFCRestoreFCReview))         // batch 12: resolve or dismiss one
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
-	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)  // player patch page (unlisted, no login; ffc_patch.go)
-	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile) // the patch file itself
+	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)       // player patch page (unlisted, no login; ffc_patch.go)
+	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile)      // the patch file itself
+	mux.HandleFunc("/ffc/patch/jp", HandleFFCPatchJPPage)  // Japanese page: cross-play patch for the JP game (same rules)
+	mux.HandleFunc("/ffc/patch/jp/", HandleFFCPatchJPFile) // its file ("jp" is never a patch name: no extension)
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", adminGuard(HandleFFCDashboard))
 	mux.HandleFunc("/api/ffc/admin/bonus", adminGuard(HandleFFCBonus))

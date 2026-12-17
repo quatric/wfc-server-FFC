@@ -22,16 +22,21 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-// Player patch page (rollout 2026-11-30): unlisted, no login, like /ffc/restore_fc.
-//   GET /ffc/patch          small static HTML page: file name, size, SHA-256, download link, short how-to
-//   GET /ffc/patch/<name>   the patch file itself (attachment)
-// The file lives in a data folder outside git (config.xml <ffcPatchDir>, default "ffc_patch" in the server working
-// dir). The folder must hold exactly ONE regular file named like a patch (*.xdelta, *.bps, *.ips, <= 64 chars) and at
-// most ffcPatchMaxBytes; zero, several, a symlink or an oversized file = both routes 404 (logged once per change). An
-// optional notes.txt (<= ffcPatchNotesMax bytes, shown as escaped plain text) carries release details such as the base
-// ROM checksum. Stop serving = move the file out of the folder (no restart). Put a new file in with a temporary name
-// that does not end in a patch extension, then rename it: the server re-reads and re-hashes the file whenever its
-// name, size or mtime changes, and always serves the bytes it hashed.
+// Player patch pages (rollout 2026-11-30; Japanese slot 2026-12-17): unlisted, no login, like /ffc/restore_fc.
+//   GET /ffc/patch             US page: file name, size, SHA-256, download link, short how-to
+//   GET /ffc/patch/<name>      the US patch file itself (attachment)
+//   GET /ffc/patch/jp          Japanese page for the スーパーカセキホリダー cross-play patch (same layout, in Japanese)
+//   GET /ffc/patch/jp/<name>   the JP patch file itself
+// "jp" can never be a patch file name (a patch name must end in .xdelta/.bps/.ips), and the JP routes are registered
+// separately (longest mux pattern wins), so the two slots never shadow each other.
+// Each slot is an ffcPatchSlot with its own data folder outside git (config.xml <ffcPatchDir>, default "ffc_patch";
+// <ffcPatchDirJP>, default "ffc_patch_jp", both in the server working dir). A folder must hold exactly ONE regular file
+// named like a patch (*.xdelta, *.bps, *.ips, <= 64 chars) and at most ffcPatchMaxBytes; zero, several, a symlink or an
+// oversized file = both routes of that slot 404 (logged once per change). An optional notes.txt (<= ffcPatchNotesMax
+// bytes, shown as escaped plain text) carries release details such as the base ROM checksum. Stop serving = move the
+// file out of the folder (no restart). Put a new file in with a temporary name that does not end in a patch extension,
+// then rename it: the server re-reads and re-hashes the file whenever its name, size or mtime changes, and always
+// serves the bytes it hashed. Both slots share the page and download rate limits.
 
 const (
 	ffcPatchMaxBytes = 16 << 20
@@ -40,14 +45,31 @@ const (
 )
 
 var (
-	ffcPatchDir    = "ffc_patch"
 	ffcPatchNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	ffcPatchExts   = []string{".xdelta", ".bps", ".ips"}
 
-	ffcPatchMu    sync.Mutex
-	ffcPatchCache ffcPatchFile
-	ffcPatchLast  string // last logged problem (logged once per change)
+	// ffcPatchUS is the original /ffc/patch slot (US game); main.go sets dir from config.
+	ffcPatchUS = &ffcPatchSlot{name: "FFC patch page", route: "/ffc/patch", dir: "ffc_patch", pageItem: "page", page: ffcPatchPageHTML,
+		dlLog: "FFC patch downloaded:"}
+	// ffcPatchJP is the /ffc/patch/jp slot (Japanese game, cross-play patch); main.go sets dir from config.
+	ffcPatchJP = &ffcPatchSlot{name: "FFC JP patch page", route: "/ffc/patch/jp", dir: "ffc_patch_jp", pageItem: "page_jp", page: ffcPatchJPPageHTML,
+		dlLog: "FFC JP patch downloaded:"}
 )
+
+// ffcPatchSlot is one patch page + its file: a data folder, the page route (the file is served under route + "/"),
+// and the page's HTML. The cached file is guarded by mu.
+type ffcPatchSlot struct {
+	name     string // log prefix
+	route    string
+	dir      string
+	pageItem string // ffccollect item for a page view
+	dlLog    string // log text for a full download
+	page     func(p ffcPatchFile, fileURL string) string
+
+	mu    sync.Mutex
+	cache ffcPatchFile
+	last  string // last logged problem (logged once per change)
+}
 
 type ffcPatchFile struct {
 	name  string
@@ -71,23 +93,35 @@ func ffcPatchIsPatchName(name string) bool {
 	return false
 }
 
-func ffcPatchProblem(msg string) {
-	if msg != ffcPatchLast {
-		ffcPatchLast = msg
-		logging.Error("API", "FFC patch page:", msg)
+func (s *ffcPatchSlot) problem(msg string) {
+	if msg != s.last {
+		s.last = msg
+		logging.Error("API", s.name+":", msg)
 	}
 }
 
-// ffcPatchCurrent returns the one patch file in ffcPatchDir (cached by name/size/mtime), or false.
-func ffcPatchCurrent() (ffcPatchFile, bool) {
-	ffcPatchMu.Lock()
-	defer ffcPatchMu.Unlock()
+// reset drops the cached file (tests; a changed dir).
+func (s *ffcPatchSlot) reset() {
+	s.mu.Lock()
+	s.cache, s.last = ffcPatchFile{}, ""
+	s.mu.Unlock()
+}
 
-	entries, err := os.ReadDir(ffcPatchDir)
+// fail clears the cache, logs msg once and reports no file.
+func (s *ffcPatchSlot) fail(msg string) (ffcPatchFile, bool) {
+	s.cache = ffcPatchFile{}
+	s.problem(msg)
+	return ffcPatchFile{}, false
+}
+
+// current returns the one patch file in the slot's folder (cached by name/size/mtime), or false.
+func (s *ffcPatchSlot) current() (ffcPatchFile, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		ffcPatchCache = ffcPatchFile{}
-		ffcPatchProblem("no folder " + ffcPatchDir)
-		return ffcPatchFile{}, false
+		return s.fail("no folder " + s.dir)
 	}
 	var found []os.DirEntry
 	for _, e := range entries {
@@ -96,51 +130,42 @@ func ffcPatchCurrent() (ffcPatchFile, bool) {
 		}
 	}
 	if len(found) != 1 {
-		ffcPatchCache = ffcPatchFile{}
-		ffcPatchProblem(strconv.Itoa(len(found)) + " patch files in " + ffcPatchDir + " (need exactly 1)")
-		return ffcPatchFile{}, false
+		return s.fail(strconv.Itoa(len(found)) + " patch files in " + s.dir + " (need exactly 1)")
 	}
 	name := found[0].Name()
-	path := filepath.Join(ffcPatchDir, name)
+	path := filepath.Join(s.dir, name)
 	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() {
-		ffcPatchCache = ffcPatchFile{}
-		ffcPatchProblem(name + " is not a regular file")
-		return ffcPatchFile{}, false
+		return s.fail(name + " is not a regular file")
 	}
 	if st.Size() <= 0 || st.Size() > ffcPatchMaxBytes {
-		ffcPatchCache = ffcPatchFile{}
-		ffcPatchProblem(name + " is empty or over " + strconv.Itoa(ffcPatchMaxBytes) + " bytes")
-		return ffcPatchFile{}, false
+		return s.fail(name + " is empty or over " + strconv.Itoa(ffcPatchMaxBytes) + " bytes")
 	}
 
-	c := ffcPatchCache
+	c := s.cache
 	if c.data == nil || c.name != name || c.size != st.Size() || !c.mtime.Equal(st.ModTime()) {
 		f, err := os.Open(path)
 		if err != nil {
-			ffcPatchCache = ffcPatchFile{}
-			ffcPatchProblem("cannot open " + name)
-			return ffcPatchFile{}, false
+			return s.fail("cannot open " + name)
 		}
 		data, err := io.ReadAll(io.LimitReader(f, ffcPatchMaxBytes+1))
 		f.Close()
 		if err != nil || len(data) == 0 || len(data) > ffcPatchMaxBytes {
-			ffcPatchCache = ffcPatchFile{}
-			ffcPatchProblem("cannot read " + name)
-			return ffcPatchFile{}, false
+			return s.fail("cannot read " + name)
 		}
 		sum := sha256.Sum256(data)
 		c = ffcPatchFile{name: name, size: st.Size(), mtime: st.ModTime(), data: data, sum: hex.EncodeToString(sum[:])}
-		logging.Notice("API", "FFC patch page serves", aurora.Cyan(name), aurora.Cyan(len(data)), "bytes, SHA-256", aurora.Cyan(c.sum))
-		ffcPatchLast = ""
+		logging.Notice("API", s.name, "serves", aurora.Cyan(name), aurora.Cyan(len(data)), "bytes, SHA-256", aurora.Cyan(c.sum))
+		s.last = ""
 	}
 	c.notes = ""
-	if nst, err := os.Lstat(filepath.Join(ffcPatchDir, "notes.txt")); err == nil && nst.Mode().IsRegular() && nst.Size() <= ffcPatchNotesMax {
-		if b, err := os.ReadFile(filepath.Join(ffcPatchDir, "notes.txt")); err == nil && len(b) <= ffcPatchNotesMax {
+	notes := filepath.Join(s.dir, "notes.txt")
+	if nst, err := os.Lstat(notes); err == nil && nst.Mode().IsRegular() && nst.Size() <= ffcPatchNotesMax {
+		if b, err := os.ReadFile(notes); err == nil && len(b) <= ffcPatchNotesMax {
 			c.notes = string(b)
 		}
 	}
-	ffcPatchCache = c
+	s.cache = c
 	return c, true
 }
 
@@ -158,7 +183,7 @@ func ffcPatchLimited(w http.ResponseWriter) {
 	http.Error(w, "Too many requests. Try again later.", http.StatusTooManyRequests)
 }
 
-func ffcPatchPageHTML(p ffcPatchFile) string {
+func ffcPatchPageHTML(p ffcPatchFile, fileURL string) string {
 	name := html.EscapeString(p.name)
 	var b strings.Builder
 	b.WriteString(`<!doctype html>
@@ -187,8 +212,8 @@ The patch adds modded battles (you choose modded or original rules before each b
 <div>SHA-256: <code>`)
 	b.WriteString(p.sum)
 	b.WriteString(`</code></div>
-<a class="btn" href="/ffc/patch/`)
-	b.WriteString(name)
+<a class="btn" href="`)
+	b.WriteString(html.EscapeString(fileURL))
 	b.WriteString(`" download>Download the patch</a>
 </div>
 `)
@@ -212,14 +237,26 @@ flashcart or to the SD card used by TWiLight Menu++ (DSi or 3DS) and set the DNS
 <h2>Emulator</h2>
 <p>Load the patched .nds in melonDS (or another emulator with Wi-Fi) and set its DNS to the server.</p>
 <p class="mut">If the patcher reports a checksum error, your copy is a different version or already modified.</p>
+<p class="mut"><a href="/ffc/patch/jp" lang="ja">日本語版</a> / Japanese version (cross-play patch for スーパーカセキホリダー)</p>
 </body></html>
 `)
 	return b.String()
 }
 
 // HandleFFCPatchPage: GET /ffc/patch.
-func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/ffc/patch" {
+func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) { ffcPatchUS.handlePage(w, r) }
+
+// HandleFFCPatchFile: GET /ffc/patch/<name> (the current file's name only).
+func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) { ffcPatchUS.handleFile(w, r) }
+
+// HandleFFCPatchJPPage: GET /ffc/patch/jp.
+func HandleFFCPatchJPPage(w http.ResponseWriter, r *http.Request) { ffcPatchJP.handlePage(w, r) }
+
+// HandleFFCPatchJPFile: GET /ffc/patch/jp/<name> (the current JP file's name only).
+func HandleFFCPatchJPFile(w http.ResponseWriter, r *http.Request) { ffcPatchJP.handleFile(w, r) }
+
+func (s *ffcPatchSlot) handlePage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != s.route {
 		http.NotFound(w, r)
 		return
 	}
@@ -230,15 +267,15 @@ func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) {
 		ffcPatchLimited(w)
 		return
 	}
-	p, ok := ffcPatchCurrent()
+	p, ok := s.current()
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	if r.Method == http.MethodGet { // batch 37: patch funnel (page views per day; distinct visitors counted in memory)
-		ffcPatchCount(ffccollect.KindPatch, "page", []byte(ffclimit.IPv6KeyBy64(ffcClientIP(r))))
+		ffcPatchCount(ffccollect.KindPatch, s.pageItem, []byte(ffclimit.IPv6KeyBy64(ffcClientIP(r))))
 	}
-	body := []byte(withSourceFooter(ffcPatchPageHTML(p)))
+	body := []byte(withSourceFooter(s.page(p, s.route+"/"+p.name)))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", ffcPatchCSP)
@@ -254,17 +291,16 @@ func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// HandleFFCPatchFile: GET /ffc/patch/<name> (the current file's name only).
-func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimPrefix(r.URL.Path, "/ffc/patch/")
-	if !ffcPatchIsPatchName(name) {
+func (s *ffcPatchSlot) handleFile(w http.ResponseWriter, r *http.Request) {
+	name, ok := strings.CutPrefix(r.URL.Path, s.route+"/")
+	if !ok || !ffcPatchIsPatchName(name) {
 		http.NotFound(w, r)
 		return
 	}
 	if !ffcPatchMethodOK(w, r) {
 		return
 	}
-	p, ok := ffcPatchCurrent()
+	p, ok := s.current()
 	if !ok || p.name != name {
 		http.NotFound(w, r)
 		return
@@ -293,7 +329,7 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 	// ServeContent: Range, If-Range, If-None-Match (the ETag above) and If-Modified-Since for free.
 	http.ServeContent(cw, r, p.name, p.mtime, bytes.NewReader(p.data))
 	if r.Method == http.MethodGet && cw.status == http.StatusOK && cw.err == nil {
-		logging.Info("API", "FFC patch downloaded:", aurora.Cyan(p.name))
+		logging.Info("API", s.dlLog, aurora.Cyan(p.name))
 		ffcPatchCount(ffccollect.KindPatch, p.name, []byte(ffclimit.IPv6KeyBy64(ffcClientIP(r)))) // batch 37: full downloads
 	}
 }

@@ -25,5 +25,6 @@ state
 # Editor files
 .vscode
 
-# Player patch data folder (api/ffc_patch.go, config ffcPatchDir)
+# Player patch data folders (api/ffc_patch.go, config ffcPatchDir / ffcPatchDirJP)
 ffc_patch
+ffc_patch_jp

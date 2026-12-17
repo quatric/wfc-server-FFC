@@ -107,7 +107,7 @@ func TestFFCPatchChargedByStatus(t *testing.T) {
 	// If-Modified-Since against an epoch mtime: ServeContent ignores it (sends 200), so it is charged.
 	epoch := time.Unix(0, 0)
 	os.Chtimes(path, epoch, epoch)
-	ffcPatchCache = ffcPatchFile{}
+	ffcPatchUS.reset()
 	ffclimit.Reset()
 	for i := 0; i < burst; i++ {
 		get("If-Modified-Since", epoch.UTC().Format(http.TimeFormat))

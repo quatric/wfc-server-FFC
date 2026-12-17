@@ -19,6 +19,11 @@ webhooks never carry IPs, device IDs or friend codes (logging/webhook.go).
 Restore page contact (batch 28, owner: "Instead of a mod it has to be specifically me"; "My username is @totomam"):
 /ffc/restore_fc tells players to "message @totomam in our Discord" (config.xml `ownerContactName`, default
 `@totomam`; plain text, put in with textContent) plus the invite link, instead of asking a mod or posting the R-code.
+Player patch pages (api/ffc_patch.go; unlisted, no login): `/ffc/patch` (US patch, folder config.xml `ffcPatchDir`,
+default `ffc_patch`) and, new 2026-12-17, `/ffc/patch/jp` (Japanese page for the スーパーカセキホリダー cross-play patch,
+see `xplay_jp`; folder `ffcPatchDirJP`, default `ffc_patch_jp`). Same rules per folder: exactly one *.xdelta/*.bps/*.ips
+regular file (no symlink, <= 16 MiB) plus optional notes.txt (put the base ROM SHA-1 there; the JP page points to
+it), else 404; files are served at `/ffc/patch/<name>` and `/ffc/patch/jp/<name>`. Both share the patch rate limits.
 
 Tests: `go test ./...`; game-side conformance test and docs live in the FFC decomp repo (`docs/online/`).
 Plan, hosting needs and open items (DS HTTPS certificate): FFC decomp `docs/online/BACKUP_WIILINK.md`.
@@ -460,7 +465,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `events`): `in_use` / `reserved_range` (login refused, as before) and, new, `returned_other` (the login succeeded
   with the console's existing profile, not the id the save asked for; data has `requested_profile_id` and
   `returned_profile_id`). User id, game code and profile ids only.
-- Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, item `<file name>` = complete (200)
+- Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, `page_jp` = GETs of /ffc/patch/jp,
+  item `<file name>` = complete (200)
   downloads of the patch file (HEAD, 304 and rate-limited requests not counted), per server day; `unique_players` =
   distinct addresses (IPv6 by /64), counted in memory with the day's random salt; no address is stored.
 - Login RTT: the `logged_in` event has `rtt_bucket` (`<50`, `50-100`, `100-200`, `200+` ms: the kernel's smoothed

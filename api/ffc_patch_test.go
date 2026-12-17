@@ -12,14 +12,17 @@ import (
 	"wwfc/ffclimit"
 )
 
-func ffcPatchTestDir(t *testing.T) string {
+func ffcPatchTestDir(t *testing.T) string { return ffcPatchSlotTestDir(t, ffcPatchUS) }
+
+// ffcPatchSlotTestDir points slot at a fresh temp folder (restored after the test).
+func ffcPatchSlotTestDir(t *testing.T, slot *ffcPatchSlot) string {
 	t.Helper()
 	dir := t.TempDir()
-	old := ffcPatchDir
-	ffcPatchDir = dir
-	ffcPatchCache = ffcPatchFile{}
+	old := slot.dir
+	slot.dir = dir
+	slot.reset()
 	ffclimit.Reset()
-	t.Cleanup(func() { ffcPatchDir = old; ffcPatchCache = ffcPatchFile{}; ffclimit.Reset() })
+	t.Cleanup(func() { slot.dir = old; slot.reset(); ffclimit.Reset() })
 	return dir
 }
 
@@ -49,7 +52,7 @@ func TestFFCPatchNoFile404(t *testing.T) {
 	if rec := patchPage("GET", "10.0.0.1"); rec.Code != 404 {
 		t.Fatal("no patch page", rec.Code)
 	}
-	ffcPatchDir = filepath.Join(dir, "missing")
+	ffcPatchUS.dir = filepath.Join(dir, "missing")
 	if rec := patchPage("GET", "10.0.0.1"); rec.Code != 404 {
 		t.Fatal("missing dir", rec.Code)
 	}
