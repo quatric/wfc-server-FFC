@@ -128,6 +128,7 @@ type TMatch struct {
 	MsgHash                string // what the pairing post shows now (edit only when it changes)
 	TieFlagged             bool   // an exact tie was flagged to the mods
 	NoShowFlagged          bool   // nobody pressed Ready in the no-show time: flagged to the mods once
+	MoreTime               int    // batch 59 (M43): hours a mod added; the no-show rule is off for the set then
 }
 
 func log2ceil(n int) int {

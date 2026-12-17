@@ -253,14 +253,14 @@ func TestCommandList(t *testing.T) {
 	for n, want := range map[string]string{
 		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
 		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
-		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
+		"tournament": "join,leave,drop,bracket,next-set", "profile": "player,versus", "help": "topic,error",
 		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rank_role"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
 	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
-		"tournament": "create,start,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
+		"tournament": "create,start,manage,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
 		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair", // batch 48
 		"bot":    "stats,regulars,error-edit,error-list,transfer"} {                // batch 54
 		if got := subs(group(g)); got != want {

@@ -157,6 +157,11 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 		}
 	}
 	p := &discordgo.GuildScheduledEventParams{Name: name, Description: desc}
+	if want == discordgo.GuildScheduledEventStatusScheduled && start.After(b.now().Add(time.Minute)) {
+		// Batch 59 (M40): a start moved by Edit before the tournament starts moves the event too.
+		end := start.Add(eventLength)
+		p.ScheduledStartTime, p.ScheduledEndTime = &start, &end
+	}
 	if want != cur {
 		p.Status = want
 	}

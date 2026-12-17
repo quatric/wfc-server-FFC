@@ -115,7 +115,7 @@ var whatElseTopics = []struct{ Value, Label, Answer string }{
 			"**Battle pings** pings you when someone starts looking."},
 	{"tournament", "Tournaments",
 		"`/tournament join` while sign-ups are open. `/tournament bracket` shows the bracket.\n" +
-			"Leaving: `/tournament leave`."},
+			"Your next set: `/tournament next-set`. Leaving: `/tournament leave`."}, // batch 59 (P34)
 	{"vivo", "Vivosaur stats", "`/vivo`: stats, skills and tier of any vivosaur."},
 	{"tiers", "Tier list", "`/tierlist`: the mods' tier list. Pick a tier when you report a match."},
 	{"code", "Share my friend code",
@@ -485,6 +485,8 @@ type settingsView struct {
 	Games      []Profile
 	GamesErr   bool // the game server didn't answer: no unlink menu
 	ServersErr bool
+	NewsHere   bool // batch 59 (P2): this server runs tournaments: the Tournament news button
+	NewsOn     bool // … and the player has the role
 }
 
 // settingsID: a settings card component id.
@@ -511,6 +513,9 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 			board += " · Rank role: off"
 		}
 	}
+	if v.NewsHere {
+		board += " · Tournament news: " + map[bool]string{true: "on", false: "off"}[v.NewsOn]
+	}
 	lines = append(lines, board)
 	if v.HomeName == "" {
 		lines = append(lines, "Home server: none (battle posts don't ping you)")
@@ -533,6 +538,12 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 		row1 = append(row1, discordgo.Button{Label: "Turn rank role off", Style: discordgo.SecondaryButton, CustomID: settingsID("rroff", v.User)})
 	} else if v.RankUsed {
 		row1 = append(row1, discordgo.Button{Label: "Turn rank role on", Style: discordgo.SecondaryButton, CustomID: settingsID("rron", v.User)})
+	}
+	switch { // batch 59 (P2): the opt-in ping when a tournament opens sign-ups (3 buttons at most in this row)
+	case v.NewsHere && v.NewsOn:
+		row1 = append(row1, discordgo.Button{Label: "Stop tournament news", Style: discordgo.SecondaryButton, CustomID: settingsID("tnoff", v.User)})
+	case v.NewsHere:
+		row1 = append(row1, discordgo.Button{Label: "Get tournament news", Style: discordgo.SecondaryButton, CustomID: settingsID("tnon", v.User)})
 	}
 	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: row1}}
 	if len(v.Servers) > 0 {
@@ -613,6 +624,9 @@ func (b *Bot) fillSettingsCard(i *discordgo.InteractionCreate, head string) {
 		b.editReplyComps(i, refused, nil)
 		return
 	}
+	if g := b.guild(i.GuildID); g != nil && (g.TournamentChannel != "" || g.BattleChannel != "") { // batch 59 (P2)
+		v.NewsHere, v.NewsOn = true, b.newsOn(ctx, i.GuildID, i.Member)
+	}
 	text, comps := SettingsCard(v)
 	b.editReplyComps(i, text, comps)
 }
@@ -633,7 +647,7 @@ func ForgetPrompt(user string) *discordgo.InteractionResponseData {
 func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	parts := strings.Split(rest, ":")
 	user := i.Member.User.ID
-	want := map[string]int{"hide": 2, "show": 2, "rron": 2, "rroff": 2, "home": 2, "ul": 2, "uy": 3, "un": 2, "del": 2}[parts[0]]
+	want := map[string]int{"hide": 2, "show": 2, "rron": 2, "rroff": 2, "home": 2, "ul": 2, "uy": 3, "un": 2, "del": 2, "tnon": 2, "tnoff": 2}[parts[0]]
 	if want == 0 || len(parts) != want || parts[1] == "" {
 		b.replyEphemeral(i, StaleButtonText)
 		return
@@ -703,6 +717,10 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 		if refused, _ := b.setHomeServer(ctx, i, []*discordgo.ApplicationCommandInteractionDataOption{
 			{Name: "home_server", Type: discordgo.ApplicationCommandOptionString, Value: value}}); refused != "" {
 			head = refused
+		}
+	case "tnon", "tnoff": // batch 59 (P2): tourn59.go
+		if msg := b.setNews(ctx, i.GuildID, i.Member, parts[0] == "tnon"); msg != "" {
+			head = msg
 		}
 	case "un":
 		head = ""

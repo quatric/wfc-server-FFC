@@ -78,12 +78,75 @@ func codeName(names map[string]string, id string, width int) string {
 	return fmt.Sprintf("%-*s", width, string(rs))
 }
 
-// TournamentText: the bracket (double elimination) or rounds + standings (Swiss) as a code block, edited in place.
-// standings is used for Swiss only. Kept under Discord's 2000 characters (older rounds are cut first).
+// TournamentText: the bracket post (batch 59, U21): plain lines that read well on a phone, no fixed-width block.
+// One line per set ("`#3` **Nate** 2–1 Tyra", the winner in bold), grouped by round under a bold round title; Swiss
+// and round robin add the standings. Names are plain text. Kept under Discord's 2000 characters: rounds with no set
+// to play are cut first (fitBlocks), so the round being played stays.
 func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
-	rated := "rating changes"
+	head := tournamentHead(t)
+	var blocks []textBlock
+	cur, label, active, done := []string{}, "", false, true
+	flush := func() {
+		if label != "" {
+			blocks = append(blocks, textBlock{lines: append([]string{"**" + label + "**"}, cur...), active: active, done: done})
+		}
+	}
+	for _, m := range ms {
+		if m.NotNeeded || (m.Bracket == BracketRoundRobin && m.Round > t.Round) {
+			continue // round robin: rounds not open yet aren't shown
+		}
+		if l := roundLabelLong(m); l != label {
+			flush()
+			label, cur, active, done = l, nil, false, true
+		}
+		if m.State == TMPlayable {
+			active = true
+		}
+		if m.State != TMDone {
+			done = false
+		}
+		cur = append(cur, bracketLine(m, names))
+	}
+	flush()
+	if (t.Format == FormatSwiss || t.Format == FormatRoundRobin) && len(standings) > 0 {
+		lines := []string{"**Standings** (points · tiebreak)"}
+		if t.Format == FormatRoundRobin {
+			lines[0] = fmt.Sprintf("**Standings** · round %d of %d (points · battles won minus lost)", t.Round, RoundRobinRounds(ms))
+		}
+		for k, s := range standings {
+			if k >= 16 {
+				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
+				break
+			}
+			extra := fmt.Sprintf("%d", s.Buchholz)
+			if t.Format == FormatRoundRobin {
+				extra = fmt.Sprintf("%+d", s.GameDiff)
+			}
+			lines = append(lines, fmt.Sprintf("%d. %s · %d · %s", k+1, bracketName(names, s.ID), s.Points, extra))
+		}
+		blocks = append(blocks, textBlock{lines: lines, active: true})
+	}
+	body := fitBlocks(blocks, 1900-len(head)-2)
+	if body == "" {
+		return head
+	}
+	return head + "\n" + body
+}
+
+// TournamentGridText: the bracket (double elimination) or rounds + standings (Swiss, round robin) as a fixed-width
+// code block, kept under Discord's 2000 characters (older rounds are cut first). Batch 59 (U21): the bracket post
+// shows TournamentText (plain lines, for phones); this grid stays for `/mod tournament export`.
+func TournamentGridText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
+	head := tournamentHead(t)
+	return TournamentGrid(t, ms, standings, names, 1900-len(head)-10)
+}
+
+// tournamentHead: the first line(s) of the bracket post and the grid: name, format, best of, not rated, state,
+// and the champion.
+func tournamentHead(t *Tournament) string {
+	rated := "rated"
 	if !t.Rated {
-		rated = "no rating change"
+		rated = "not rated" // batch 59: the batch 53 wording ("not rated", was "no rating change")
 	}
 	// Batch 52 (bot audit T5): check-in had no entry (the header showed an empty state).
 	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running", TStateFinished: "finished",
@@ -92,6 +155,13 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
 	}
+	return head
+}
+
+// TournamentGrid: TournamentGridText's code block within budget bytes for the sets (budget <= 0: no limit, the
+// export's whole grid).
+func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string, budget int) string {
+	head := tournamentHead(t)
 	// Batch 51 (bot audit T2): each block (a round, or the standings) knows whether it has a set being played, so
 	// the cut below keeps the round being played (was: whole blocks cut from the front, which in a double
 	// elimination dropped the winners rounds being played and kept the empty losers rounds).
@@ -152,7 +222,10 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 		}
 		blocks = append(blocks, textBlock{lines: lines, active: true})
 	}
-	body := fitBlocks(blocks, 1900-len(head)-10)
+	if budget <= 0 {
+		budget = 1 << 30
+	}
+	body := fitBlocks(blocks, budget)
 	if body == "" {
 		return head
 	}
@@ -306,7 +379,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	switch {
 	case m.NoShowFlagged:
 		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Neither player selected **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
-	case t.NoShowMinutes > 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
+	case t.NoShowMinutes > 0 && m.MoreTime == 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
 		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Select **Ready** by %s, or a ready opponent wins the set (no-show).",
 			ts(NoShowAt(m, t.NoShowMinutes), "f")) // batch 52 (bot audit T12): with the date (up to 1440 min away)
 	}

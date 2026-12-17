@@ -324,8 +324,8 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 		src, _ := json.Marshal([2]Source{m.SrcA, m.SrcB})
 		if _, err := tx.Exec(ctx, `INSERT INTO tournament_matches (tournament_id, key, bracket, round, src, a, b, state, winner, loser,
 			a_wins, b_wins, forfeit, not_needed, session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id,
-			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged, more_time)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
 			ON CONFLICT (tournament_id, key) DO UPDATE SET bracket = EXCLUDED.bracket, round = EXCLUDED.round, src = EXCLUDED.src,
 			a = EXCLUDED.a, b = EXCLUDED.b, state = EXCLUDED.state, winner = EXCLUDED.winner, loser = EXCLUDED.loser,
 			a_wins = EXCLUDED.a_wins, b_wins = EXCLUDED.b_wins, forfeit = EXCLUDED.forfeit, not_needed = EXCLUDED.not_needed,
@@ -333,10 +333,10 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 			playable_at = EXCLUDED.playable_at, deadline = EXCLUDED.deadline, flagged = EXCLUDED.flagged,
 			msg_channel = EXCLUDED.msg_channel, msg_id = EXCLUDED.msg_id, remind_half = EXCLUDED.remind_half,
 			remind_hour = EXCLUDED.remind_hour, msg_hash = EXCLUDED.msg_hash, tie_flagged = EXCLUDED.tie_flagged,
-			noshow_flagged = EXCLUDED.noshow_flagged`,
+			noshow_flagged = EXCLUDED.noshow_flagged, more_time = EXCLUDED.more_time`,
 			tid, m.Key, m.Bracket, m.Round, string(src), m.A, m.B, m.State, m.Winner, m.Loser, m.AWins, m.BWins, m.Forfeit, m.NotNeeded,
 			m.SessionID, m.DecidedBy, m.ReadyA, m.ReadyB, nullTime(m.PlayableAt), nullTime(m.Deadline), m.Flagged, m.MsgChannel, m.MsgID,
-			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged, m.NoShowFlagged); err != nil {
+			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged, m.NoShowFlagged, m.MoreTime); err != nil {
 			return err
 		}
 	}
@@ -347,7 +347,7 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 	rows, err := s.pool.Query(ctx, `SELECT key, bracket, round, src, a, b, state, winner, loser, a_wins, b_wins, forfeit, not_needed,
 		session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id, remind_half, remind_hour, msg_hash,
-		tie_flagged, noshow_flagged FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
+		tie_flagged, noshow_flagged, more_time FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +359,7 @@ func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 		var pa, dl *time.Time
 		if err := rows.Scan(&m.Key, &m.Bracket, &m.Round, &src, &m.A, &m.B, &m.State, &m.Winner, &m.Loser, &m.AWins, &m.BWins,
 			&m.Forfeit, &m.NotNeeded, &m.SessionID, &m.DecidedBy, &m.ReadyA, &m.ReadyB, &pa, &dl, &m.Flagged, &m.MsgChannel, &m.MsgID,
-			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged, &m.NoShowFlagged); err != nil {
+			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged, &m.NoShowFlagged, &m.MoreTime); err != nil {
 			return nil, err
 		}
 		var srcs [2]Source

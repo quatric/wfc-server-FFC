@@ -535,7 +535,7 @@ func TestSignupButtonsPostgres(t *testing.T) {
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	ids := customIDs(calls)
 	join, leave := fmt.Sprintf("x17:sj:%d", tr.ID), fmt.Sprintf("x17:sl:%d", tr.ID)
-	if len(ids) != 2 || ids[0] != join || ids[1] != leave || countCalls(calls, "POST", "/channels/tch/messages") != 1 {
+	if len(ids) != 3 || ids[0] != join || ids[1] != leave || ids[2] != "x59:tn" || countCalls(calls, "POST", "/channels/tch/messages") != 1 { // batch 59: + Tournament news
 		t.Fatal(ids, sent17(calls))
 	}
 	b.onInteraction(b.s, button(testOff, member("1001"), join))
@@ -559,7 +559,8 @@ func TestSignupButtonsPostgres(t *testing.T) {
 	}
 	rd.take()
 	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
-	if out := sent17(rd.take()); !strings.Contains(out, `"components":[]`) {
+	// Batch 59: Sign up and Leave go at the start; My next set and Tournament news come.
+	if out := sent17(rd.take()); strings.Contains(out, join) || strings.Contains(out, leave) || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:ns:%d"`, tr.ID)) {
 		t.Fatal("buttons kept after the start", out)
 	}
 	b.onInteraction(b.s, button(testOff, member("1003"), join))
@@ -569,7 +570,7 @@ func TestSignupButtonsPostgres(t *testing.T) {
 	if ps, _ := s.Players(ctx, tr.ID); len(ps) != 2 {
 		t.Fatal(ps)
 	}
-	if got := SignupButtons(&Tournament{ID: 3, State: TStateCheckIn}); len(got) != 1 || len(got[0].(discordgo.ActionsRow).Components) != 1 {
+	if got := SignupButtons(&Tournament{ID: 3, State: TStateCheckIn}); len(got) != 1 || len(got[0].(discordgo.ActionsRow).Components) != 2 { // Leave, Tournament news
 		t.Fatal(got)
 	}
 }
@@ -670,17 +671,28 @@ func TestModDashboardPostgres(t *testing.T) {
 		t.Fatal(m.Report.State, m.Report.Outcome)
 	}
 	// The no-show set: who takes it, only the pressing mod's button, then decided.
+	// Batch 59 (U13): the set card: a button per score the set can end on, asking first.
 	b.onInteraction(b.s, button(testMain, mod, fmt.Sprintf("x17:dt:%d:1", tr.ID)))
 	calls = rd.take()
 	ids = customIDs(calls)
-	if len(ids) != 2 || ids[0] != fmt.Sprintf("x17:ta:%d:1:a:%s", tr.ID, testMod) || !strings.Contains(sent17(calls), "The winner gets it 2–0") {
+	bWins := fmt.Sprintf("x59:sr:%d:1:0:2:%s", tr.ID, testMod)
+	if len(ids) != 7 || ids[0] != fmt.Sprintf("x59:sr:%d:1:2:0:%s", tr.ID, testMod) || ids[2] != bWins || !strings.Contains(sent17(calls), "Who won the set? Pick the score.") {
 		t.Fatal(ids, sent17(calls))
 	}
-	b.onInteraction(b.s, button(testMain, member("777", testModRole), ids[1]))
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), bWins))
 	if out := sent17(rd.take()); !strings.Contains(out, "That button isn't yours.") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, button(testMain, mod, ids[1]))
+	b.onInteraction(b.s, button(testMain, mod, bWins))
+	calls = rd.take()
+	yes := fmt.Sprintf("x59:sy:%d:1:0:2:%s", tr.ID, testMod)
+	if ids := customIDs(calls); len(ids) != 2 || ids[0] != yes || !strings.Contains(sent17(calls), "wins 2–0 against") {
+		t.Fatal(sent17(calls))
+	}
+	if ms, _ := s.TMatches(ctx, tr.ID); ms[1].State == TMDone {
+		t.Fatal("decided before Yes")
+	}
+	b.onInteraction(b.s, button(testMain, mod, yes))
 	out = sent17(rd.take())
 	if !strings.Contains(out, "Set #2 is now") {
 		t.Fatal(out)

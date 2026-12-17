@@ -62,7 +62,7 @@ var modToolsOptions = []struct{ Value, Label, Desc string }{
 	{"board", "Looking for a battle board", "Take someone off it"},
 	{"pairs", "Pairs", "Allowed and same-person pairs"},
 	{"log", "Mod log", "Recent mod actions, with Undo"},
-	{"tournament", "Tournament", "Create, start, set results"},
+	{"tournament", "Tournament", "Create, edit, players, decide or nudge a set"},
 	{"tiers", "Tier list", "A vivosaur's tier, the picture"},
 	{"help", "Help texts", "Error code answers"},
 	{"posts", "Bot posts and channels", "Panel, boards, channels"},
@@ -87,9 +87,6 @@ func DashboardComponents(d DashData) []discordgo.MessageComponent {
 
 // modToolsText: the pointer answers (tools that are slash commands for now).
 var modToolsText = map[string]string{
-	"tournament": "**Tournament**\nCreate: `/mod tournament create`. Start: `/mod tournament start` (it asks first).\n" +
-		"A player leaves: `/mod tournament forfeit`. Wrong set result: `/mod tournament set-result`.\n" +
-		"Sets waiting on the mods show on the **Mod dashboard** post in #mod.",
 	"tiers": "**Tier list**\nOne vivosaur: `/mod tier-set` or `/mod tier-remove` (Undo under its mod log line).\nNew picture: `/mod tier-image`.",
 	"help":  "**Help texts**\nThe error code answers: `/mod bot error-list`. Change one: `/mod bot error-edit`.",
 	"posts": "**Bot posts and channels**\nThis server's channels, panel and boards: `/mod setup channels`.\n" +
@@ -192,6 +189,12 @@ func (b *Bot) modToolsPick(i *discordgo.InteractionCreate, g *GuildConfig, v str
 		b.showModLog(i)
 	case "activity":
 		b.cmdStats(i, g)
+	case "tournament": // batch 59: the tournament card, step by step (tourn59.go)
+		if !CanRunTournament(g, i.Member) {
+			b.replyEphemeral(i, "Only this server's mods can do that.")
+			return
+		}
+		b.showTCard(i, g, "")
 	default:
 		if t, ok := modToolsText[v]; ok {
 			b.respondComps(i, t, nil)

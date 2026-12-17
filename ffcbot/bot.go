@@ -67,6 +67,7 @@ type Bot struct {
 	b17    social17b   // batch 17b: social features (hooks17b.go)
 	dash   dashState   // batch 17c: the mod dashboard (mod_dashboard.go)
 	b58    b58State    // batch 58: the waiting "Add a match" cards (fix58.go)
+	b59    b59State    // batch 59: the waiting tournament create / edit cards and nudge times (tourn59.go)
 	sticky stickyState // batch 19: the panel and boards stay at the bottom (sticky.go)
 
 	cdn *http.Client // batch 23: downloads of a mod's tier-list image (tierimage.go); nil = a client with a timeout
@@ -468,6 +469,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onB57Component(i, g, id) // batch 57: mod57.go, tools57.go
 		case strings.HasPrefix(id, b58Prefix):
 			b.onB58Component(i, g, id) // batch 58: fix58.go
+		case strings.HasPrefix(id, b59Prefix):
+			b.onB59Component(i, g, id) // batch 59: tourn59.go
 		case id == dnsSelectID: // batch 27: dns.go
 			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
@@ -485,6 +488,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onB57Component(i, g, d.CustomID)
 		} else if strings.HasPrefix(d.CustomID, b58Prefix) { // batch 58: fix58.go forms
 			b.onB58Component(i, g, d.CustomID)
+		} else if strings.HasPrefix(d.CustomID, b59Prefix) { // batch 59: tourn59.go forms
+			b.onB59Component(i, g, d.CustomID)
 		}
 	}
 }

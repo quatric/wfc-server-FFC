@@ -10,7 +10,9 @@ import (
 // **Withdraw** while sign-ups are open (only Withdraw during check-in), doing exactly what /tournament join and
 // /tournament leave do (same checks, private answers). The buttons go when the tournament starts.
 
-// SignupButtons: the bracket post's buttons for tournament t's state (an empty list removes them).
+// SignupButtons: the bracket post's buttons for tournament t's state (an empty list removes them). Batch 59: while
+// it runs, [My next set] (P34: who, friend code, deadline, the set post; private); before it ends, [Tournament news]
+// (P2: opt in or out of the ping when sign-ups open; private). 3 buttons at most (phones).
 func SignupButtons(t *Tournament) []discordgo.MessageComponent {
 	id := strconv.FormatInt(t.ID, 10)
 	var bs []discordgo.MessageComponent
@@ -20,10 +22,13 @@ func SignupButtons(t *Tournament) []discordgo.MessageComponent {
 		fallthrough
 	case TStateCheckIn:
 		bs = append(bs, discordgo.Button{Label: "Leave", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "sl:" + id})
+	case TStateRunning:
+		bs = append(bs, discordgo.Button{Label: "My next set", Style: discordgo.PrimaryButton, CustomID: b59Prefix + "ns:" + id})
 	}
 	if len(bs) == 0 {
 		return []discordgo.MessageComponent{}
 	}
+	bs = append(bs, discordgo.Button{Label: NewsRoleName, Style: discordgo.SecondaryButton, CustomID: b59Prefix + "tn"})
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: bs}}
 }
 

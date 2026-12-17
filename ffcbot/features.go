@@ -465,9 +465,9 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
 			"• Leave: **Leave** on the post or `/tournament leave`, any time. After the start you lose your remaining sets.",
-			"• Your set gets a private thread with your opponent. Select **Ready** there.",
-			"• Battle and report as usual. First to the wins needed (best of 1, 3 or 5) takes the set.",
-			"• Select **Ready** in time: if your opponent is ready and you aren't, you lose the set.",
+			"• Your set gets a private thread. **My next set** on the post or `/tournament next-set`: who, friend code, deadline.", // batch 59 (P34)
+			"• Select **Ready** in time (if only your opponent is ready, you lose), then battle and report as usual.",
+			"• **Tournament news** on the post: a ping when sign-ups open (never a DM).", // batch 59 (P2)
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
 	case HelpConnection, HelpDNS: // batch 29: /dns folded in; the owner's join instructions (dns.go), one home
 		return "**Connection help**\n" + DNSText("") + "\n" +
@@ -1080,6 +1080,7 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 	}
 	b.dropLinkedRole(ctx, user)      // batch 17a: linkedrole.go
 	b.dropTournamentRoles(ctx, user) // batch 17c: tournament_threads.go
+	b.dropNewsRoles(ctx, user)       // batch 59: the Tournament news role (tourn59.go)
 	b.reloadGuilds(ctx)
 }
 

@@ -44,7 +44,7 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 	{"cheat", "Cheating or alt accounts",
 		"On the **Mod dashboard** post in #mod, select **Suspicious matches: details** for the unusual matches.\nOne person with two accounts: `/mod rating same-person`."},
 	{"tset", "Tournament: a player leaves or a set is wrong",
-		"Player leaves: `/mod tournament forfeit`.\nWrong set result: `/mod tournament set-result`."},
+		"Mod tools → **Tournament**: sets, players.\nWrong set result: `/mod tournament set-result`."}, // batch 59
 	{"tiers", "Tier list changes",
 		"One vivosaur: `/mod tier-set` or `/mod tier-remove`.\nNew picture: `/mod tier-image`."},
 	{"connect", "Player can't connect or has an error code",

@@ -523,8 +523,13 @@ func TestTournamentTexts(t *testing.T) {
 	}
 	playDE(t, ms, seeds, nil, func(m *TMatch) string { return m.A })
 	tr.Champion = DoubleElimChampion(ms)
-	txt := TournamentText(tr, ms, nil, names)
+	txt := TournamentGridText(tr, ms, nil, names) // batch 59 (U21): the grid is the export's now
 	if len(txt) > 2000 || !strings.Contains(txt, "Grand final") || !strings.Contains(txt, "Champion") || strings.Count(txt, "```") != 2 {
+		t.Fatal(len(txt), txt)
+	}
+	txt = TournamentText(tr, ms, nil, names) // … and the bracket post is plain lines
+	if len(txt) > 2000 || !strings.Contains(txt, "**Grand final**") || !strings.Contains(txt, "Champion") || strings.Contains(txt, "```") ||
+		!strings.Contains(txt, "Winter \\`Cup\\`") {
 		t.Fatal(len(txt), txt)
 	}
 	sw := &Tournament{ID: 4, Name: "S", Format: FormatSwiss, BestOf: 1, State: TStateRunning}

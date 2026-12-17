@@ -683,35 +683,11 @@ func (b *Bot) dashTSet(ctx context.Context, g *GuildConfig, tid int64, key int) 
 	return t, ms, ms[key], ""
 }
 
+// dashSet: Decide set on the dashboard: batch 59 (U13, M43, M44) the set card (tourn59.go): one button per score
+// the set can end on, +24 hours, Nudge and Remove a player… (was: two "wins" buttons, the winner 2–0; their old
+// ta: ids still work).
 func (b *Bot) dashSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int) {
-	ctx, cancel := b.ctx()
-	defer cancel()
-	t, _, m, msg := b.dashTSet(ctx, g, tid, key)
-	if msg != "" {
-		b.replyEphemeral(i, msg)
-		return
-	}
-	if PlayedIn(i.Member.User.ID, m.A, m.B) {
-		b.replyEphemeral(i, OwnMatchText)
-		return
-	}
-	mod := i.Member.User.ID
-	need := Need(t.BestOf)
-	why := ""
-	for _, ds := range DashSets(t, []*TMatch{m}) {
-		why = " · " + ds.Why
-	}
-	nameA, nameB := b.quickName(g.GuildID, m.A), b.quickName(g.GuildID, m.B)
-	text := fmt.Sprintf("**%s** (%s): %s vs %s · so far %d–%d%s\nWho wins this set? The winner gets it %d–0.\n"+
-		"-# Another score: `/mod tournament set-result`. A player leaves the tournament: `/mod tournament forfeit`.",
-		escapeName(t.Name), RoundLabel(m), mention(m.A), mention(m.B), m.AWins, m.BWins, why, need)
-	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label(nameA + " wins"), Style: discordgo.PrimaryButton,
-			CustomID: fmt.Sprintf("%sta:%d:%d:a:%s", b17Prefix, t.ID, m.Key, mod)},
-		discordgo.Button{Label: label(nameB + " wins"), Style: discordgo.PrimaryButton,
-			CustomID: fmt.Sprintf("%sta:%d:%d:b:%s", b17Prefix, t.ID, m.Key, mod)},
-	}}}
-	b.replyEphemeralComps(i, text, comps)
+	b.showSetCard(i, g, tid, key, "")
 }
 
 func (b *Bot) dashSetDecide(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int, side string) {

@@ -117,6 +117,10 @@ type ActSnap struct {
 	Board   *LFBEntry   `json:"board,omitempty"` // board_remove (before)
 	Tier    *VivoTier   `json:"tier,omitempty"`  // tier kinds (nil = not on the tier list)
 	HasTier bool        `json:"has_tier,omitempty"`
+	// Batch 59 (tourn59.go): a tournament's settings, one of its players, one set's time.
+	TConf *TConfSnap   `json:"t_conf,omitempty"`
+	TP    *TPlayerSnap `json:"t_player,omitempty"`
+	TSet  *TSetSnap    `json:"t_set,omitempty"`
 }
 
 // ModAction is one mod_actions row.
@@ -359,6 +363,10 @@ func UndoPreviewHead(a ModAction, cur []*Match) string {
 		} else {
 			fmt.Fprintf(&sb, "\n**%s** comes off the tier list.", escapeName(a.Target))
 		}
+	default:
+		if line := UndoTournamentLine(a); line != "" { // batch 59
+			sb.WriteString("\n" + line)
+		}
 	}
 	return sb.String()
 }
@@ -489,6 +497,8 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		msg = b.undoBoardRemove(ctx, a)
 	case ActTierSet, ActTierRemove:
 		msg = b.undoTier(ctx, a, mod)
+	case ActTEdit, ActTAdd, ActTRemove, ActTCheckIn, ActTMoreTime: // batch 59: tourn59.go
+		msg = b.undoTournament(ctx, g, a)
 	default:
 		msg = "That action can't be undone with a button."
 	}

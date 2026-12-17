@@ -281,29 +281,32 @@ func (b *Bot) tExport(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		b.editReply(i, "No tournaments here yet.")
 		return
 	}
-	e, err := b.buildExport(ctx, t)
+	e, grid, err := b.buildExport(ctx, t)
 	if err != nil {
 		b.editReply(i, "Couldn't read the tournament. Try again.")
 		return
 	}
 	js, _ := json.MarshalIndent(e, "", "  ")
-	text := fmt.Sprintf("Export of **%s**: %d players, %d sets (only you can see this).", escapeName(t.Name), len(e.Players), len(e.Sets))
+	text := fmt.Sprintf("Export of **%s**: %d players, %d sets (only you can see this). The .txt file is the whole bracket.", escapeName(t.Name), len(e.Players), len(e.Sets))
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions(),
 		Files: []*discordgo.File{{Name: exportFileName(t, "json"), ContentType: "application/json", Reader: bytes.NewReader(js)},
-			{Name: exportFileName(t, "csv"), ContentType: "text/csv", Reader: bytes.NewReader(ExportSetsCSV(e))}}}); err != nil {
+			{Name: exportFileName(t, "csv"), ContentType: "text/csv", Reader: bytes.NewReader(ExportSetsCSV(e))},
+			// Batch 59 (U21): the fixed-width grid left the bracket post (plain lines for phones); it stays here, whole.
+			{Name: exportFileName(t, "txt"), ContentType: "text/plain", Reader: strings.NewReader(grid)}}}); err != nil {
 		log.Printf("tournament export: %v", err)
 	}
 }
 
-// buildExport reads tournament t for the export (names as shown in its server).
-func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, error) {
+// buildExport reads tournament t for the export (names as shown in its server), with the whole fixed-width grid
+// (batch 59, U21: TournamentGrid without a length limit, no code fence: it is a text file).
+func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, string, error) {
 	ps, err := b.store.Players(ctx, t.ID)
 	if err != nil {
-		return TExport{}, err
+		return TExport{}, "", err
 	}
 	ms, err := b.store.TMatches(ctx, t.ID)
 	if err != nil {
-		return TExport{}, err
+		return TExport{}, "", err
 	}
 	names := map[string]string{}
 	ids := make([]string, 0, len(ps))
@@ -320,5 +323,6 @@ func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, error) {
 	case FormatRoundRobin:
 		st = RoundRobinStandings(ids, rating, ms)
 	}
-	return BuildExport(t, ps, ms, st, names), nil
+	grid := strings.ReplaceAll(TournamentGrid(t, ms, st, names, 0), "```", "")
+	return BuildExport(t, ps, ms, st, names), strings.ReplaceAll(grid, "**", "") + "\n", nil
 }
