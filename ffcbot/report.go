@@ -325,7 +325,8 @@ func (r *Report) DisputeReminderDue(now time.Time) bool {
 }
 
 // SetScore: a mod sets the session's score (a correction of a final result, or settling an open/disputed one).
-// claim is a score claim or ClaimDNF.
+// claim is a score claim or ClaimDNF. Batch 51 (bot audit M6): an expired session only within VoidWindow (7 days,
+// like a void) of its expiry; an older one would be rated "now" and rewrite months of later ratings.
 func (r *Report) SetScore(claim, modID string, now time.Time) bool {
 	if claim != ClaimDNF {
 		if _, ok := ParseClaim(claim); !ok {
@@ -333,7 +334,15 @@ func (r *Report) SetScore(claim, modID string, now time.Time) bool {
 		}
 	}
 	switch r.State {
-	case StatePending, StateWaiting, StateDisputed, StateFinal, StateExpired:
+	case StatePending, StateWaiting, StateDisputed, StateFinal:
+	case StateExpired:
+		at := r.FinalAt
+		if at.IsZero() {
+			at = r.ExpiresAt()
+		}
+		if now.Sub(at) > VoidWindow {
+			return false
+		}
 	default:
 		return false
 	}

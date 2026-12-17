@@ -84,11 +84,14 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
 	}
-	var blocks []string
-	cur, label := []string{}, ""
+	// Batch 51 (bot audit T2): each block (a round, or the standings) knows whether it has a set being played, so
+	// the cut below keeps the round being played (was: whole blocks cut from the front, which in a double
+	// elimination dropped the winners rounds being played and kept the empty losers rounds).
+	var blocks []textBlock
+	cur, label, active, done := []string{}, "", false, true
 	flush := func() {
 		if label != "" {
-			blocks = append(blocks, label+"\n"+strings.Join(cur, "\n"))
+			blocks = append(blocks, textBlock{lines: append([]string{label}, cur...), active: active, done: done})
 		}
 	}
 	for _, m := range ms {
@@ -97,7 +100,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 		}
 		if l := RoundLabel(m); l != label {
 			flush()
-			label, cur = l, nil
+			label, cur, active, done = l, nil, false, true
 		}
 		mid := "vs "
 		result := ""
@@ -109,6 +112,12 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 			if m.Forfeit {
 				result += " (forfeit)"
 			}
+		}
+		if m.State == TMPlayable {
+			active = true
+		}
+		if m.State != TMDone {
+			done = false
 		}
 		cur = append(cur, fmt.Sprintf("#%-3d %s %-3s %s %s", m.Key+1, codeName(names, m.A, 12), mid, codeName(names, m.B, 12), result))
 	}
@@ -122,7 +131,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 			}
 			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %d", k+1, codeName(names, s.ID, 14), s.Points, s.Buchholz))
 		}
-		blocks = append(blocks, strings.Join(lines, "\n"))
+		blocks = append(blocks, textBlock{lines: lines, active: true})
 	}
 	if t.Format == FormatRoundRobin && len(standings) > 0 {
 		lines := []string{fmt.Sprintf("Standings · round %d of %d (points · games ±)", t.Round, RoundRobinRounds(ms))}
@@ -133,17 +142,112 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 			}
 			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %+d", k+1, codeName(names, s.ID, 14), s.Points, s.GameDiff))
 		}
-		blocks = append(blocks, strings.Join(lines, "\n"))
+		blocks = append(blocks, textBlock{lines: lines, active: true})
 	}
-	body := strings.Join(blocks, "\n\n")
-	for len(head)+len(body)+10 > 1900 && len(blocks) > 1 {
-		blocks = blocks[1:]
-		body = "(earlier rounds cut)\n\n" + strings.Join(blocks, "\n\n")
-	}
+	body := fitBlocks(blocks, 1900-len(head)-10)
 	if body == "" {
 		return head
 	}
 	return head + "\n```\n" + body + "\n```"
+}
+
+// textBlock is one round (or the standings) of the bracket code block: a label line, then one line per set.
+// active: a set in it can be played now (always true for standings); done: every set in it is decided.
+type textBlock struct {
+	lines        []string
+	active, done bool
+}
+
+func (k textBlock) text() string { return strings.Join(k.lines, "\n") }
+
+// fitBlocks joins the blocks (blank line between) within budget bytes (batch 51, bot audit T2). Too long: rounds
+// with no set to play are left out first: the finished rounds, the oldest first, then the waiting rounds, the
+// furthest first, with a "(… rounds cut)" line; if the rounds being played are still too long, their last lines
+// go, with "… N more".
+func fitBlocks(blocks []textBlock, budget int) string {
+	join := func(bs []textBlock, note string) string {
+		parts := make([]string, 0, len(bs)+1)
+		if note != "" {
+			parts = append(parts, note)
+		}
+		for _, k := range bs {
+			parts = append(parts, k.text())
+		}
+		return strings.Join(parts, "\n\n")
+	}
+	body := join(blocks, "")
+	if len(body) <= budget || len(blocks) == 0 {
+		return body
+	}
+	keep := make([]bool, len(blocks))
+	for k := range keep {
+		keep[k] = true
+	}
+	var order []int
+	for k := 0; k < len(blocks); k++ {
+		if !blocks[k].active && blocks[k].done {
+			order = append(order, k)
+		}
+	}
+	for k := len(blocks) - 1; k >= 0; k-- {
+		if !blocks[k].active && !blocks[k].done {
+			order = append(order, k)
+		}
+	}
+	kept := func() ([]textBlock, string) {
+		var out []textBlock
+		earlierOnly, cut, seenKept := true, false, false
+		for k, bl := range blocks {
+			if keep[k] {
+				out = append(out, bl)
+				seenKept = true
+			} else {
+				cut = true
+				if seenKept {
+					earlierOnly = false
+				}
+			}
+		}
+		switch {
+		case !cut:
+			return out, ""
+		case earlierOnly:
+			return out, "(earlier rounds cut)"
+		}
+		return out, "(other rounds cut)"
+	}
+	for _, k := range order {
+		if bs, note := kept(); len(join(bs, note)) <= budget && len(bs) > 0 {
+			return join(bs, note)
+		}
+		keep[k] = false
+	}
+	bs, note := kept()
+	if len(bs) == 0 { // nothing being played and everything cut: the last round alone
+		keep[len(blocks)-1] = true
+		bs, note = kept()
+	}
+	// Still too long: lines go from the end of the longest kept block, replaced by "… N more".
+	cutN := make([]int, len(bs))
+	for len(join(bs, note)) > budget {
+		long := -1
+		for k := range bs {
+			if len(bs[k].lines) > 2 && (long < 0 || len(bs[k].text()) > len(bs[long].text())) {
+				long = k
+			}
+		}
+		if long < 0 {
+			break
+		}
+		lines := bs[long].lines
+		if cutN[long] > 0 {
+			lines = lines[:len(lines)-1] // the old "… N more"
+		}
+		lines = lines[:len(lines)-1]
+		cutN[long]++
+		bs[long].lines = append(append([]string(nil), lines...), fmt.Sprintf("… %d more", cutN[long]))
+	}
+	return truncRunes(join(bs, note), budget)
 }
 
 // PairingText: the post that tells two players to play their set.

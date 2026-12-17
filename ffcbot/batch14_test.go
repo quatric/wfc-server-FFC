@@ -98,6 +98,10 @@ func TestErrorText(t *testing.T) {
 // publicAnswer: the one interaction answer must be public (no ephemeral flag) and allow no mentions.
 func publicAnswer(t *testing.T, calls []discordCall) string {
 	t.Helper()
+	if len(calls) == 2 && strings.HasPrefix(calls[0].Path, "/api/v9/interactions/") && calls[1].Method == "PATCH" &&
+		strings.HasSuffix(calls[1].Path, "/messages/@original") {
+		return publicDeferredAnswer(t, calls)
+	}
 	if len(calls) != 1 || !strings.HasPrefix(calls[0].Path, "/api/v9/interactions/") {
 		t.Fatalf("calls: %s", sentText(calls))
 	}
@@ -117,6 +121,35 @@ func publicAnswer(t *testing.T, calls []discordCall) string {
 		t.Fatalf("not a public no-ping answer: %s", calls[0].Body)
 	}
 	return resp.Data.Content
+}
+
+// publicDeferredAnswer: a public defer, then the answer as the edit of it (batch 51: /error and /help error), with
+// no pings.
+func publicDeferredAnswer(t *testing.T, calls []discordCall) string {
+	t.Helper()
+	var d struct {
+		Type discordgo.InteractionResponseType `json:"type"`
+		Data struct {
+			Flags discordgo.MessageFlags `json:"flags"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].Body), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Type != discordgo.InteractionResponseDeferredChannelMessageWithSource || d.Data.Flags&discordgo.MessageFlagsEphemeral != 0 {
+		t.Fatalf("not a public defer: %s", calls[0].Body)
+	}
+	var e struct {
+		Content         string                            `json:"content"`
+		AllowedMentions *discordgo.MessageAllowedMentions `json:"allowed_mentions"`
+	}
+	if err := json.Unmarshal([]byte(calls[1].Body), &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.AllowedMentions == nil || len(e.AllowedMentions.Parse) != 0 {
+		t.Fatalf("not a no-ping answer: %s", calls[1].Body)
+	}
+	return e.Content
 }
 
 func TestErrorAndDNSCommands(t *testing.T) {

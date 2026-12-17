@@ -242,10 +242,13 @@ var errorCommand = &discordgo.ApplicationCommand{Name: "error", Description: "Fi
 		{Type: discordgo.ApplicationCommandOptionString, Name: "code", Description: "The error code, e.g. 60000 or 86420", Required: true, MaxLength: 12},
 	}}
 
-// cmdError answers publicly (help text, no pings).
+// cmdError answers publicly (help text, no pings). Batch 51 (bot audit R2): a public defer first, then ONE read of
+// the table (each read can wait 2 s on a slow database; two of them before the answer missed Discord's 3 s).
 func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	b.countUsage(UsageErrorCode, ErrorCodeUsageName(b.errorTable(), optString(opts, "code"))) // batch 38: code and count only
-	b.replyPublic(i, ErrorTextFor(b.cfg(), b.errorTable(), optString(opts, "code")))          // batch 17b: mods' table; batch 27: owner contact
+	b.defer_(i, false)
+	table := b.errorTable()
+	b.countUsage(UsageErrorCode, ErrorCodeUsageName(table, optString(opts, "code"))) // batch 38: code and count only
+	b.editReply(i, ErrorTextFor(b.cfg(), table, optString(opts, "code")))            // batch 17b: mods' table; batch 27: owner contact
 }
 
 // replyPublic: a public interaction answer with no pings.

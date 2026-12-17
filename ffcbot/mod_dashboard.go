@@ -673,10 +673,10 @@ func (b *Bot) dashSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int64,
 
 func (b *Bot) dashSetDecide(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int, side string) {
 	b.ackUpdate(i)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, ms, _, msg := b.dashTSet(ctx, g, tid, key)
 	if msg != "" {
 		b.replaceComponentMessage(i, msg)

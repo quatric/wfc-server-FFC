@@ -200,7 +200,7 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 		head = fmt.Sprintf("**Void match `#%d` (%s vs %s)?**", m.ID, mention(m.A), mention(m.B))
 	} else {
 		if !cp.Report.SetScore(claim, mod, b.now()) {
-			b.editReply(i, "That match can't be changed (it was voided or never posted).")
+			b.editReply(i, SetScoreRefusedText)
 			return
 		}
 		head = fmt.Sprintf("**Set match `#%d` (%s vs %s) to %s?**", m.ID, mention(m.A), mention(m.B), claimText(m, claim))

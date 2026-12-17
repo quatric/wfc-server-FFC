@@ -102,13 +102,17 @@ func ProgressLine(t *Tournament, ms []*TMatch) string {
 	return strings.Join(parts, " → ")
 }
 
-// withProgress puts the progress line under the first line of a bracket text (kept under 2000 characters).
+// withProgress puts the progress line under the first line of a bracket text (kept under 2000 characters). Batch
+// 51 (bot audit T2): when both don't fit, the line is left out (was: the end was cut, closing code fence included).
 func withProgress(text, line string) string {
 	head, rest, ok := strings.Cut(text, "\n")
 	if !ok {
 		return truncRunes(text+"\n"+line, 1990)
 	}
-	return truncRunes(head+"\n"+line+"\n"+rest, 1990)
+	if out := head + "\n" + line + "\n" + rest; len([]rune(out)) <= 1990 {
+		return out
+	}
+	return truncRunes(text, 1990)
 }
 
 // ---------------------------------------------------------------- export

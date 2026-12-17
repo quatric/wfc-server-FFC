@@ -193,14 +193,22 @@ func (b *Bot) seasonRecapPosts(ctx context.Context) {
 		log.Printf("season %d recap: %v", pend.Season, err)
 		return
 	}
-	shown := b.boardShown(ctx)
+	shown, err := b.boardShown(ctx)
+	if err != nil {
+		return // batch 51 (bot audit R1): who is hidden is unknown; retried after seasonPostRetry
+	}
 	missing := 0
 	for _, g := range b.guildList() {
 		if g.LeaderboardChannel == "" {
 			continue
 		}
 		key := "season_recap:" + g.GuildID
-		if done, _ := b.store.Meta(ctx, key); done == strconv.Itoa(pend.Season) {
+		done, err := b.store.Meta(ctx, key) // batch 51 (bot audit B4): a failed read skips the round
+		if err != nil {
+			log.Printf("season recap in %s: %v (skipped this round)", g.GuildID, err)
+			return
+		}
+		if done == strconv.Itoa(pend.Season) {
 			continue
 		}
 		keep := shown

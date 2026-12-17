@@ -147,17 +147,18 @@ func SamePersonReply(a, b string, mark, changed bool) string {
 	return fmt.Sprintf("%s and %s weren't marked.", mention(a), mention(b))
 }
 
-// cmdSamePerson: /mod rating same-person|not-same-person a b (any mod; mod log).
+// cmdSamePerson: /mod rating same-person|not-same-person a b (any mod; mod log). Deferred by cmdRatingPair (batch
+// 51, bot audit M2).
 func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub string, pa, pb string) {
 	if b.store == nil {
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	mod := i.Member.User.ID
 	if PlayedIn(mod, pa, pb) {
-		b.replyEphemeral(i, OwnMatchText)
+		b.editReply(i, OwnMatchText)
 		return
 	}
 	mark := sub == ratingSameSub
@@ -170,7 +171,7 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 	}
 	if err != nil {
 		log.Printf("same person: %v", err)
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	if changed {
@@ -181,7 +182,7 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 		b.modLogAll(ctx, fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPairAll(ctx, pa, pb)
 	}
-	b.replyEphemeral(i, SamePersonReply(pa, pb, mark, changed))
+	b.editReply(i, SamePersonReply(pa, pb, mark, changed))
 }
 
 // rerenderPairAll edits every open post of the pair (their note follows the lists).
@@ -251,18 +252,19 @@ func voidPairButtons(mod, a, b string, now time.Time) []discordgo.MessageCompone
 	}}}
 }
 
-// cmdVoidPair: /mod rating void-pair a b (head mods: it reaches final matches).
+// cmdVoidPair: /mod rating void-pair a b (head mods: it reaches final matches). Deferred by cmdRatingPair (batch
+// 51, bot audit M2).
 func (b *Bot) cmdVoidPair(i *discordgo.InteractionCreate, g *GuildConfig, pa, pb string) {
 	if !b.isHeadMod(g, i.Member) {
-		b.replyEphemeral(i, HeadModOnlyText)
+		b.editReply(i, HeadModOnlyText)
 		return
 	}
 	if PlayedIn(i.Member.User.ID, pa, pb) {
-		b.replyEphemeral(i, OwnMatchText)
+		b.editReply(i, OwnMatchText)
 		return
 	}
 	if b.store == nil {
-		b.replyEphemeral(i, "Couldn't read the matches. Try again.")
+		b.editReply(i, "Couldn't read the matches. Try again.")
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -270,15 +272,15 @@ func (b *Bot) cmdVoidPair(i *discordgo.InteractionCreate, g *GuildConfig, pa, pb
 	ms, err := b.pairVoidable(ctx, pa, pb)
 	if err != nil {
 		log.Printf("void pair: %v", err)
-		b.replyEphemeral(i, "Couldn't read the matches. Try again.")
+		b.editReply(i, "Couldn't read the matches. Try again.")
 		return
 	}
 	text := VoidPairPreview(pa, pb, ms)
 	if len(ms) == 0 {
-		b.replyEphemeral(i, text)
+		b.editReply(i, text)
 		return
 	}
-	b.replyEphemeralComps(i, text, voidPairButtons(i.Member.User.ID, pa, pb, b.now()))
+	b.editReplyComps(i, text, voidPairButtons(i.Member.User.ID, pa, pb, b.now()))
 }
 
 // applyVoidPair voids the pair's voidable matches (after Confirm) and returns the answer for the mod.
@@ -289,15 +291,19 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	if PlayedIn(mod, pa, pb) {
 		return OwnMatchText
 	}
+	// Batch 51 (bot audit M5): every void is saved first, then ONE replay, all under b.mu; the voided sessions and
+	// those whose numbers changed are re-rendered afterwards in the background (rerenderLater: b.mu per session,
+	// paced, its own long context). Was: a full replay and re-render per match, all under b.mu with a 2-min budget.
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	ms, err := b.pairVoidable(ctx, pa, pb)
 	if err != nil {
+		b.mu.Unlock()
 		return "Couldn't read the matches. Try again."
 	}
 	var done []string
+	var ids []int64
 	for _, m := range ms {
 		prev := m.Report.State
 		if !m.Report.Void(mod, b.now()) {
@@ -309,12 +315,21 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 			continue
 		}
 		log.Printf("mod %s voided match %d in %s (void-pair)", mod, m.ID, guildID)
-		b.afterChange(ctx, m, prev)
+		b.event(ctx, EventVoided, m.ID, "")
+		if m.TID != 0 {
+			b.onTournamentSession(ctx, m)
+		}
 		done = append(done, "`#"+strconv.FormatInt(m.ID, 10)+"`")
+		ids = append(ids, m.ID)
 	}
+	if len(done) > 0 {
+		ids = append(ids, b.replay(ctx)...)
+	}
+	b.mu.Unlock()
 	if len(done) == 0 {
 		return "Nothing was voided (the matches changed meanwhile). Run the command again."
 	}
+	b.rerenderLater("void-pair", ids)
 	b.modLogAll(ctx, iconPrefix("ui_cross")+fmt.Sprintf("%s voided %d match(es) of %s and %s in %s: %s.", mention(mod), len(done),
 		mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
 	return fmt.Sprintf("Voided %d match(es); ratings recalculated.", len(done))

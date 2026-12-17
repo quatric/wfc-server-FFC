@@ -154,7 +154,7 @@ func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileD
 	counts, _ := b.store.RatedSessionXP(ctx, d.season.Start, d.season.End)
 	d.xp = b.cfg().SeasonRule().SeasonXP(d.season, d.pt.Days, counts[target])
 	d.rank = RankFor(d.xp)
-	d.board = b.visibleBoardFrom(ctx, guildID, false, ratings)
+	d.board, _ = b.visibleBoardFrom(ctx, guildID, false, ratings) // batch 51 (bot audit R1): no board on an error
 	return d, nil
 }
 

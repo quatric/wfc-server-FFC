@@ -74,6 +74,14 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		b.replyEphemeral(i, "That's your own pair, so another mod has to do this.")
 		return
 	}
+	switch opts[0].Name {
+	case ratingSameSub, ratingNotSameSub, ratingVoidSub, ratingAllowSub, ratingRemoveSub:
+	default:
+		return
+	}
+	// Batch 51 (bot audit M2): deferred first; the mod-log posts, the re-renders and the head-mod check (REST
+	// lookups) can take longer than Discord's 3 s. Every answer below is an edit of this private reply.
+	b.defer_(i, true)
 	switch opts[0].Name { // batch 48 (batch48.go)
 	case ratingSameSub, ratingNotSameSub:
 		b.cmdSamePerson(i, g, opts[0].Name, pa, pb)
@@ -87,7 +95,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 	}
 	allow := opts[0].Name == ratingAllowSub
 	if b.store == nil {
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -102,7 +110,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 	}
 	if err != nil {
 		log.Printf("rating pair: %v", err)
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	if changed {
@@ -113,7 +121,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		b.modLogAll(ctx, fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPair(ctx, pa, pb) // the open posts' note follows the list
 	}
-	b.replyEphemeral(i, RatingPairReply(pa, pb, allow, changed))
+	b.editReply(i, RatingPairReply(pa, pb, allow, changed))
 }
 
 // rerenderPair edits the open posts of the pair (their "won't count" note).

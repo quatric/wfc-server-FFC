@@ -172,10 +172,11 @@ func mentionList(ids []string) string {
 }
 
 // weeklyEmbeds17b: the highlights embed for a server's weekly post (nil = none). The badges are brought up to date
-// first, so this week's are in.
-func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) []*discordgo.MessageEmbed {
+// first, so this week's are in. Batch 51 (bot audit R1): an error when who is hidden can't be read (the weekly
+// post then waits for the next round instead of naming players who hid themselves).
+func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) ([]*discordgo.MessageEmbed, error) {
 	if b.store == nil {
-		return nil
+		return nil, nil
 	}
 	now := b.now()
 	from := WeekBefore(now, b.cfg().integritySchedule().loc) // DST audit: same clock time a week ago (was now-168 h)
@@ -185,18 +186,21 @@ func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) []*discordgo.M
 	ms, err := b.store.FinalsBetween(ctx, from, now)
 	if err != nil {
 		log.Printf("weekly highlights: %v", err)
-		return nil
+		return nil, nil
 	}
 	newPlayers, _ := b.store.LinkedBetween(ctx, from, now)
 	badges, _ := b.store.NewAchievements(ctx, from, now)
-	shown := b.boardShown(ctx)
+	shown, err := b.boardShown(ctx)
+	if err != nil {
+		return nil, err
+	}
 	keep := shown
 	if g.EffectiveWeeklyScope() == ScopeServer {
 		keep = func(id string) bool { return shown(id) && b.isMember(g.GuildID, id) }
 	}
 	// batch 38: + "Busiest: 9–11 PM ET" when the bot has enough online samples (batch38_besttime.go)
 	if e := WithBestTime(HighlightsEmbed(WeeklyStats(ms, newPlayers, badges, keep)), b.bestTimeLine()); e != nil {
-		return []*discordgo.MessageEmbed{e}
+		return []*discordgo.MessageEmbed{e}, nil
 	}
-	return nil
+	return nil, nil
 }

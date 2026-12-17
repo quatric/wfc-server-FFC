@@ -169,10 +169,10 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		b.editReply(i, "No tournament channel is set yet. Ask @totomam to set one (/admin setup).")
 		return
 	}
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	if err := b.store.CreateTournament(ctx, t); err != nil {
 		if errors.Is(err, ErrActiveTournament) {
 			b.editReply(i, "This server already has a tournament in sign-ups or running. Finish or cancel it first.")
@@ -235,6 +235,8 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel = b.ctx() // Batch 51 (bot audit T1): a fresh one after b.mu (the game-server calls used the first)
+	defer cancel()
 	t, msg := open()
 	if msg != "" {
 		b.editReply(i, msg)
@@ -260,10 +262,10 @@ func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 
 func (b *Bot) tLeave(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
 		b.editReply(i, "You can only leave before the start. After it, use `/tournament drop`.")
@@ -298,10 +300,10 @@ func SeedPlayers(ps []TPlayer, seeding string, rnd *mrand.Rand) []TPlayer {
 
 func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
 		b.editReply(i, "There's no tournament in sign-ups here.")
@@ -461,10 +463,10 @@ func (b *Bot) onCheckInButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.ackUpdate(i)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, err := b.store.Tournament(ctx, tid)
 	if err != nil || t.State != TStateCheckIn {
 		b.followup(i, "Check-in is closed.")
@@ -505,10 +507,10 @@ func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	b.defer_(i, true)
-	ctx, cancel = b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel = b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, _, ok := b.activeRunning(ctx, i, g)
 	if !ok {
 		return
@@ -707,7 +709,13 @@ func (b *Bot) postPairings(ctx context.Context, t *Tournament, ms []*TMatch) {
 		}
 	}
 	if dirty {
-		_ = b.store.SaveTMatches(ctx, t.ID, ms)
+		// Batch 51 (bot audit T1): saved with a fresh short context (ctx may be spent by the posts), and logged; a
+		// lost message id made the next postPairings post and ping the set again.
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer scancel()
+		if err := b.store.SaveTMatches(sctx, t.ID, ms); err != nil {
+			log.Printf("pairing posts %d: save: %v", t.ID, err)
+		}
 	}
 }
 
@@ -818,10 +826,10 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if id := optPlayerID(opts, "player"); id != "" { // batch 17c: the player picker sends the Discord id
 		u = &discordgo.User{ID: id}
 	}
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, _, ok := b.activeRunning(ctx, i, g)
 	if !ok {
 		return
@@ -859,10 +867,10 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	b.defer_(i, true)
 	n, aw, bw := int(optInt(opts, "match")), int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins"))
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, ms, ok := b.activeRunning(ctx, i, g)
 	if !ok {
 		return
@@ -946,10 +954,10 @@ func SetResult(m *TMatch, aw, bw int, by string) {
 
 func (b *Bot) tNextRound(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, ms, ok := b.activeRunning(ctx, i, g)
 	if !ok {
 		return
@@ -974,10 +982,10 @@ func (b *Bot) tNextRound(i *discordgo.InteractionCreate, g *GuildConfig) {
 
 func (b *Bot) tCancel(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, err := b.store.ActiveTournament(ctx, g.GuildID)
 	if err != nil || t == nil {
 		b.editReply(i, "There's no tournament to cancel.")
@@ -1342,10 +1350,10 @@ func (b *Bot) onReadyButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.ackUpdate(i)
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	t, err := b.store.Tournament(ctx, tid)
 	if err != nil {
 		b.followup(i, "Couldn't load the tournament. Try again.")

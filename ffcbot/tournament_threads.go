@@ -128,7 +128,9 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 		}
 		return b.sendTo(ch, text, comps, users)
 	}
-	if err := b.store.AddTournamentThread(ctx, TThread{ThreadID: th.ID, GuildID: t.GuildID, TID: t.ID, Key: m.Key, Private: private}); err != nil {
+	sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second) // Batch 51 (bot audit T1): fresh
+	defer scancel()
+	if err := b.store.AddTournamentThread(sctx, TThread{ThreadID: th.ID, GuildID: t.GuildID, TID: t.ID, Key: m.Key, Private: private}); err != nil {
 		log.Printf("thread %s: save: %v", th.ID, err)
 	}
 	return msg, nil

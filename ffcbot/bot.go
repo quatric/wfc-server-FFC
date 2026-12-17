@@ -686,6 +686,10 @@ func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit i
 	if err != nil {
 		return "", err
 	}
+	tops, err := b.weeklyTierTops(ctx, guildID, scope == ScopeServer)
+	if err != nil {
+		return "", err
+	}
 	names, igns := b.boardNames(ctx, guildID, board, 1, limit)
 	title := ""
 	if scope == ScopeServer {
@@ -693,15 +697,16 @@ func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit i
 	}
 	// batch 31: the weekly post has no page buttons, so no "page 1/2": "top 20 of N" and /leaderboard for the rest
 	return title + LeaderboardPageOf(board, names, igns, 1, limit, "", 0, BoardView{Days: b.cfg().InactiveDays(), Top: true,
-		TierTops: b.weeklyTierTops(ctx, guildID, scope == ScopeServer)}), nil
+		TierTops: tops}), nil
 }
 
 // weeklyTierTops: the weekly post's tier lines (batch 44): "A tier: #1 Nate" for each tier with a rated match in the
-// last 7 days and someone on its board (the same people left out as on the combined board).
-func (b *Bot) weeklyTierTops(ctx context.Context, guildID string, serverOnly bool) []string {
+// last 7 days and someone on its board (the same people left out as on the combined board). Batch 51 (bot audit
+// R1): an error when who is hidden can't be read (the post waits for the next round).
+func (b *Bot) weeklyTierTops(ctx context.Context, guildID string, serverOnly bool) ([]string, error) {
 	ratings, err := b.store.Ratings(ctx)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var out []string
 	for _, t := range FormatTiers {
@@ -709,11 +714,15 @@ func (b *Bot) weeklyTierTops(ctx context.Context, guildID string, serverOnly boo
 		if !PlayedSince(tp, b.now().Add(-7*24*time.Hour)) {
 			continue
 		}
-		if board := b.visibleBoardFrom(ctx, guildID, serverOnly, tp); len(board) > 0 {
+		board, err := b.visibleBoardFrom(ctx, guildID, serverOnly, tp)
+		if err != nil {
+			return nil, err
+		}
+		if len(board) > 0 {
 			out = append(out, TierTopLine(t, b.displayName(guildID, board[0].DiscordID)))
 		}
 	}
-	return out
+	return out, nil
 }
 
 // visibleBoard: the leaderboard without banned players, players who chose to be hidden, and deleted (forgotten)
@@ -732,25 +741,35 @@ func (b *Bot) visibleBoardTier(ctx context.Context, guildID string, serverOnly b
 	if tier != "" {
 		ratings = TierBoardPlayers(ratings, tier)
 	}
-	return b.visibleBoardFrom(ctx, guildID, serverOnly, ratings), nil
+	return b.visibleBoardFrom(ctx, guildID, serverOnly, ratings)
 }
 
 // visibleBoardFrom is visibleBoard for given ratings, without players inactive for longer than
-// leaderboard_inactive_days.
-func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly bool, ratings map[string]*PlayerRating) []*PlayerRating {
-	board := FilterBoard(BoardRules(ratings, b.now(), b.cfg().InactiveWindow(), b.cfg().RatingRules()), b.boardShown(ctx)) // batch 42: established
+// leaderboard_inactive_days. An error (and no board) when who is hidden can't be read (boardShown).
+func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly bool, ratings map[string]*PlayerRating) ([]*PlayerRating, error) {
+	shown, err := b.boardShown(ctx)
+	if err != nil {
+		return nil, err
+	}
+	board := FilterBoard(BoardRules(ratings, b.now(), b.cfg().InactiveWindow(), b.cfg().RatingRules()), shown) // batch 42: established
 	if serverOnly {
 		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
 	}
-	return board
+	return board, nil
 }
 
 // boardShown: who may appear on any public ranking (the leaderboards and the season-end top 10): not banned, not
-// hidden by their own /settings, not a deleted (forgotten) account.
-func (b *Bot) boardShown(ctx context.Context) func(id string) bool {
-	hidden, _ := b.store.HiddenFromBoard(ctx)
+// hidden by their own /settings, not a deleted (forgotten) account. Batch 51 (bot audit R1): fails closed: when
+// the hidden players can't be read it returns the error and a filter that shows no one, so the caller skips its
+// post this round (was: the error was dropped and players who hid themselves were shown).
+func (b *Bot) boardShown(ctx context.Context) (func(id string) bool, error) {
+	hidden, err := b.store.HiddenFromBoard(ctx)
+	if err != nil {
+		log.Printf("hidden players: %v", err)
+		return func(string) bool { return false }, err
+	}
 	banned := b.bannedSet(ctx)
-	return func(id string) bool { return !hidden[id] && !banned[id] && !IsTombstone(id) }
+	return func(id string) bool { return !hidden[id] && !banned[id] && !IsTombstone(id) }, nil
 }
 
 // boardNames resolves the Discord names (this server's nicknames) and in-game names of one page of the board.
@@ -838,18 +857,30 @@ func (b *Bot) pollBattles() {
 	}
 	b.healthOK(ctx)
 	for _, sb := range bs {
-		if sb.HostDiscord != "" && sb.GuestDiscord != "" && sb.HostDiscord != sb.GuestDiscord {
-			if err := b.recordBattle(ctx, sb); err != nil {
-				log.Printf("record battle %d: %v (retried next poll)", sb.ID, err)
-				return
-			}
-		}
-		if err := b.store.SetMeta(ctx, "battle_cursor", strconv.FormatInt(sb.ID, 10)); err != nil {
-			log.Printf("cursor save: %v", err)
+		if !b.pollBattle(sb) {
 			return
 		}
-		b.countCoverage(ctx, sb) // batch 38: every session, linked or not, once (after the cursor moved past it)
 	}
+}
+
+// pollBattle records and posts one server session, then moves the cursor past it; false stops the round.
+// Batch 51 (bot audit B1): each session gets its own context (was: one 15 s context for the whole batch of up to
+// 100, so a late session's post was sent but its row not saved, and retryPosts posted and pinged it again).
+func (b *Bot) pollBattle(sb ServerBattle) bool {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	if sb.HostDiscord != "" && sb.GuestDiscord != "" && sb.HostDiscord != sb.GuestDiscord {
+		if err := b.recordBattle(ctx, sb); err != nil {
+			log.Printf("record battle %d: %v (retried next poll)", sb.ID, err)
+			return false
+		}
+	}
+	if err := b.store.SetMeta(ctx, "battle_cursor", strconv.FormatInt(sb.ID, 10)); err != nil {
+		log.Printf("cursor save: %v", err)
+		return false
+	}
+	b.countCoverage(ctx, sb) // batch 38: every session, linked or not, once (after the cursor moved past it)
+	return true
 }
 
 // countCoverage (batch 38 item 2): one server session in coverage_daily by how many of its players are linked.
@@ -934,11 +965,17 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	if m.Posted || m.Report.State == StateSkipped {
 		return
 	}
+	// Batch 51 (bot audit B3): the game API call (Results, up to 10 s) runs before b.mu; under the lock the session
+	// is read again, then the result is applied and saved.
+	rs, rerr := b.moddedResults(ctx, m)
 	b.mu.Lock()
+	if fresh, err := b.store.Match(ctx, m.ID); err == nil {
+		*m = *fresh
+	}
 	if m.TID == 0 {
 		b.tournamentForSession(ctx, m)
 	}
-	b.applyModded(ctx, m)
+	b.applyModdedResults(ctx, m, rs, rerr)
 	b.mu.Unlock()
 	label := b.tournamentLabel(ctx, m) + b.capNote(ctx, m) // batch 17a: capnote.go
 	have := map[string]bool{}
@@ -971,7 +1008,9 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 			pingsMissing = pingsMissing || len(tg.Mentions) > 0
 			continue
 		}
-		if err := b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: g.GuildID, Kind: "battle", ChannelID: msg.ChannelID, MessageID: msg.ID}); err != nil {
+		// Batch 51 (bot audit B1): the post row is saved right after the send with its own short context (the
+		// caller's may be spent by now), so a sent post is not posted and pinged again by retryPosts.
+		if err := b.savePost(Post{MatchID: m.ID, GuildID: g.GuildID, Kind: "battle", ChannelID: msg.ChannelID, MessageID: msg.ID}); err != nil {
 			log.Printf("save post: %v", err)
 			pingsMissing = pingsMissing || len(tg.Mentions) > 0
 			continue
@@ -987,13 +1026,34 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	}
 }
 
+// savePost stores a sent post with a fresh 5 s context (batch 51, bot audit B1).
+func (b *Bot) savePost(p Post) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return b.store.AddPost(ctx, p)
+}
+
 // applyModded: when both consoles ran the modded ROM, the server has confirmed per-battle results for the session;
 // the bot settles the session with that score (players can Dispute for 24 h). Called under b.mu, before posting.
 func (b *Bot) applyModded(ctx context.Context, m *Match) {
+	rs, err := b.moddedResults(ctx, m)
+	b.applyModdedResults(ctx, m, rs, err)
+}
+
+// moddedResults: the game server's modded-ROM results for session m (nil when it can't have any). Only reads, so
+// postMatch calls it before taking b.mu (batch 51, bot audit B3).
+func (b *Bot) moddedResults(ctx context.Context, m *Match) ([]ModdedResult, error) {
+	if m.Report.State != StatePending || m.APID == 0 || m.BPID == 0 || m.ID < 0 {
+		return nil, nil
+	}
+	return b.api.Results(ctx, m.APID, m.BPID, m.StartedAt.Add(-time.Minute), m.EndedAt.Add(3*time.Minute))
+}
+
+// applyModdedResults applies results fetched by moddedResults to m (under b.mu).
+func (b *Bot) applyModdedResults(ctx context.Context, m *Match, rs []ModdedResult, err error) {
 	if m.Report.State != StatePending || m.APID == 0 || m.BPID == 0 || m.ID < 0 {
 		return
 	}
-	rs, err := b.api.Results(ctx, m.APID, m.BPID, m.StartedAt.Add(-time.Minute), m.EndedAt.Add(3*time.Minute))
 	if err != nil {
 		// batch 31: logged; the session stays open for the players' own report
 		log.Printf("modded results of match %d: %v", m.ID, err)
@@ -1128,7 +1188,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 	if answer == "dispute" {
 		b.ackUpdate(i)
-		b.disputeModded(ctx, i, id)
+		b.disputeModded(i, id)
 		return
 	}
 	if !m.Report.Open() {
@@ -1150,13 +1210,13 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 			return
 		}
 		b.ackUpdate(i)
-		if b.applyClaim(ctx, i, id, side, claim) {
+		if b.applyClaim(i, id, side, claim) {
 			b.followup(i, "Thanks! You agreed, so it counts now.")
 		}
 		return
 	case "mods": // batch 16: "Send to mods" from the private mismatch prompt
 		b.updateComponentMessage(i, "Sending it to the mods…", nil) // batch 31: the prompt's buttons go at once
-		b.escalate(ctx, i, id, side)
+		b.escalate(i, id, side)
 		return
 	}
 	if answer == "score" || answer == "fix" {
@@ -1179,13 +1239,16 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.ackUpdate(i)
-	if b.applyClaim(ctx, i, id, side, ClaimDNF) {
-		b.afterAnswer(ctx, i, id, side, "Saved: it didn't finish.")
+	if b.applyClaim(i, id, side, ClaimDNF) {
+		b.afterAnswer(i, id, side, "Saved: it didn't finish.")
 	}
 }
 
-// afterAnswer: the private reply after a player's answer was saved (answerReply), as a followup.
-func (b *Bot) afterAnswer(ctx context.Context, i *discordgo.InteractionCreate, id int64, side, saved string) {
+// afterAnswer: the private reply after a player's answer was saved (answerReply), as a followup. Batch 51 (bot
+// audit B2): its own context (the handler's may have run out while it waited for b.mu).
+func (b *Bot) afterAnswer(i *discordgo.InteractionCreate, id int64, side, saved string) {
+	ctx, cancel := b.ctx()
+	defer cancel()
 	text, comps := b.answerReply(ctx, id, side, saved)
 	b.followupComps(i, text, comps)
 }
@@ -1268,9 +1331,11 @@ func claimFromSide(side, claim string) string {
 }
 
 // escalate: "Send to mods" on a mismatch.
-func (b *Bot) escalate(ctx context.Context, i *discordgo.InteractionCreate, id int64, side string) {
+func (b *Bot) escalate(i *discordgo.InteractionCreate, id int64, side string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		log.Printf("send to mods %d: %v", id, err)
@@ -1323,7 +1388,7 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	if m.TID != 0 {
 		tier = ""
 	}
-	if b.applyClaim(ctx, i, id, side, ClaimWithTier(ScoreClaim(side, mine, theirs, draws), tier)) {
+	if b.applyClaim(i, id, side, ClaimWithTier(ScoreClaim(side, mine, theirs, draws), tier)) {
 		saved := fmt.Sprintf("Saved: you %d, them %d", mine, theirs)
 		if draws > 0 {
 			saved += ", " + plural(draws, "draw", "draws")
@@ -1331,17 +1396,21 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 		if tier != "" {
 			saved += ", " + TierName(tier)
 		}
-		b.afterAnswer(ctx, i, id, side, saved+".")
+		b.afterAnswer(i, id, side, saved+".")
 	}
 }
 
 // disputeModded: a player disputes a modded-ROM result within its 24 h window; it goes to the mod queues of the
 // players' home servers.
-func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate, id int64) {
+func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
+		log.Printf("dispute %d: %v", id, err)
+		b.followup(i, "Couldn't save that. Try again.") // batch 51 (bot audit B2): was no answer after the ack
 		return
 	}
 	prev := m.Report.State
@@ -1358,12 +1427,17 @@ func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate,
 	b.followup(i, "Sent to the mods. They keep the automatic score or cancel the match.")
 }
 
-// applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded.
-func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id int64, side, claim string) bool {
+// applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded (the
+// player has been told why).
+func (b *Bot) applyClaim(i *discordgo.InteractionCreate, id int64, side, claim string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
+		log.Printf("save report %d: %v", id, err)
+		b.followup(i, "Couldn't save that. Try again.") // batch 51 (bot audit B2): was no answer after the ack
 		return false
 	}
 	prev := m.Report.State
@@ -1637,10 +1711,10 @@ func (b *Bot) tick() {
 
 // tickMatch applies the time rules and reminders to one open session.
 func (b *Bot) tickMatch(id int64, now time.Time) {
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		return
@@ -1688,9 +1762,9 @@ func (b *Bot) tickDisputes(now time.Time) {
 
 // tickAutoWindows removes the Dispute button of modded results whose 24 h window is over.
 func (b *Bot) tickAutoWindows(now time.Time) {
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ms, err := b.store.AutoWindowOpen(ctx)
+	lctx, lcancel := b.ctx()
+	ms, err := b.store.AutoWindowOpen(lctx)
+	lcancel()
 	if err != nil {
 		return
 	}
@@ -1698,12 +1772,20 @@ func (b *Bot) tickAutoWindows(now time.Time) {
 		if m.Report.CanDisputeAuto(now) {
 			continue
 		}
-		b.mu.Lock()
-		m.AutoWindowDone = true
-		if err := b.store.SetMatchFlags(ctx, m); err == nil {
-			b.render(ctx, m)
-		}
-		b.mu.Unlock()
+		b.autoWindowDone(m)
+	}
+}
+
+// autoWindowDone saves and renders one session whose Dispute window is over. Batch 51 (bot audit B2): one
+// context per session, made after b.mu (was: one for the whole list, made before waiting for the lock).
+func (b *Bot) autoWindowDone(m *Match) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m.AutoWindowDone = true
+	if err := b.store.SetMatchFlags(ctx, m); err == nil {
+		b.render(ctx, m)
 	}
 }
 
@@ -1725,19 +1807,33 @@ func (b *Bot) weekly() {
 			continue
 		}
 		key := "weekly_last:" + g.GuildID
-		if last, _ := b.store.Meta(ctx, key); last == today {
+		// Batch 51 (bot audit B4): a failed read skips the round (was: read as "not posted yet", so a DB hiccup
+		// posted the board again); a failed save stops it (logged) instead of reposting every minute elsewhere.
+		last, err := b.store.Meta(ctx, key)
+		if err != nil {
+			log.Printf("weekly post: %v (skipped this round)", err)
+			return
+		}
+		if last == today {
 			continue
 		}
 		text, err := b.boardTextScope(ctx, g.GuildID, g.EffectiveWeeklyScope(), 20)
 		if err != nil {
 			continue
 		}
+		embeds, err := b.weeklyEmbeds17b(ctx, g) // batch 17b: weekly highlights (highlights.go)
+		if err != nil {
+			continue // batch 51 (bot audit R1): who is hidden is unknown; retried next tick
+		}
 		if _, err := b.postMessage(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions(),
-			Embeds: b.weeklyEmbeds17b(ctx, g)}); err != nil { // batch 17b: weekly highlights (highlights.go)
+			Embeds: embeds}); err != nil {
 			log.Printf("weekly post in %s: %v", g.GuildID, err)
 			continue
 		}
-		_ = b.store.SetMeta(ctx, key, today)
+		if err := b.store.SetMeta(ctx, key, today); err != nil {
+			log.Printf("weekly post in %s: save: %v (stopped this round)", g.GuildID, err)
+			return
+		}
 	}
 }
 
@@ -2209,7 +2305,10 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 		log.Printf("season %d results: %v", pend.Season, err)
 		return
 	}
-	shown := b.boardShown(ctx)
+	shown, err := b.boardShown(ctx)
+	if err != nil {
+		return // batch 51 (bot audit R1): who is hidden is unknown; retried after seasonPostRetry
+	}
 	var rs []SeasonResult
 	for _, r := range all {
 		if shown(r.DiscordID) {
@@ -2222,7 +2321,13 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 			continue // no leaderboard channel: nothing to post there (not an error)
 		}
 		key := "season_post:" + g.GuildID
-		if done, _ := b.store.Meta(ctx, key); done == strconv.Itoa(pend.Season) {
+		// Batch 51 (bot audit B4): a failed read skips the round (was: read as "not posted yet": posted twice).
+		done, err := b.store.Meta(ctx, key)
+		if err != nil {
+			log.Printf("season post in %s: %v (skipped this round)", g.GuildID, err)
+			return
+		}
+		if done == strconv.Itoa(pend.Season) {
 			continue
 		}
 		names := map[string]string{}
@@ -2236,7 +2341,9 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 			missing++
 			continue
 		}
-		_ = b.store.SetMeta(ctx, key, strconv.Itoa(pend.Season))
+		if err := b.store.SetMeta(ctx, key, strconv.Itoa(pend.Season)); err != nil {
+			log.Printf("season post in %s: save: %v", g.GuildID, err) // batch 51 (bot audit B4): was ignored
+		}
 	}
 	if missing > 0 && b.now().Sub(pend.Since) < seasonPostGiveUp {
 		return

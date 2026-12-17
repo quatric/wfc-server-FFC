@@ -135,7 +135,7 @@ func TestBatch38BestTimePostgres(t *testing.T) {
 	if line := b2.bestTimeLine(); line != "**Busiest:** 9–11 PM ET (last 7 days)" {
 		t.Fatal(line)
 	}
-	es := b2.weeklyEmbeds17b(ctx, b2.cfg().Guilds[0])
+	es, _ := b2.weeklyEmbeds17b(ctx, b2.cfg().Guilds[0])
 	if len(es) != 1 || !strings.Contains(es[0].Description, "**Busiest:** 9–11 PM ET") {
 		t.Fatal(es)
 	}

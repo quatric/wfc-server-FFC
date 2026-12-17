@@ -839,10 +839,13 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	}
 	b.removeMemberRoles(ctx, user)
 	tomb := NewTombstone()
+	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered
+	// afterwards in the background (rerenderMember: b.mu per session, paced, its own long context).
+	var changed []int64
 	b.mu.Lock()
 	err = b.store.RewriteMember(ctx, user, tomb, true)
 	if err == nil {
-		b.replayAndRender(ctx)
+		changed = b.replay(ctx)
 	}
 	b.mu.Unlock()
 	if err != nil {
@@ -853,7 +856,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
 	b.modLogAll(ctx, "A player used /settings forget_me: profiles unlinked and bot data deleted.")
 	b.editComponentMessage(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.", nil)
-	go safely("re-render after forget_me", func() { b.rerenderMember(tomb) })
+	go safely("re-render after forget_me", func() { b.rerenderMember(tomb, changed) })
 }
 
 // editPace: the pause between two post edits of a bulk re-render (Discord allows ~5 edits per 5 s per channel;
@@ -871,27 +874,22 @@ func (b *Bot) pace() {
 // battle and mod-queue posts of their sessions, and the bracket, pairing and check-in posts of their tournaments,
 // so old posts no longer show their mention or name. One edit per editPace; each session under b.mu like any
 // other render. Posts the bot doesn't keep ids of (the link post, the champion announcement, the mod log) can't
-// be edited; mods delete those by hand when asked.
-func (b *Bot) rerenderMember(id string) {
+// be edited; mods delete those by hand when asked. Batch 51 (bot audit UX-2): also the sessions in changed (the
+// replay's: other players' ratings moved), each once.
+func (b *Bot) rerenderMember(id string, changed []int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
 	ms, err := b.store.MatchesOf(ctx, id)
 	if err != nil {
 		log.Printf("re-render %s: %v", id, err)
-		return
+		ms = nil // the replay's sessions are still re-rendered
 	}
-	edits := 0
+	ids := make([]int64, 0, len(ms)+len(changed))
 	for _, m := range ms {
-		b.mu.Lock()
-		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
-			if posts, _ := b.store.Posts(ctx, m.ID); len(posts) > 0 {
-				b.render(ctx, fresh)
-				edits += len(posts)
-			}
-		}
-		b.mu.Unlock()
-		b.pace()
+		ids = append(ids, m.ID)
 	}
+	ids = append(ids, changed...)
+	edits := b.rerenderSessions(ctx, ids)
 	ts, err := b.store.TournamentsOf(ctx, id)
 	if err != nil {
 		log.Printf("re-render %s tournaments: %v", id, err)
@@ -902,6 +900,47 @@ func (b *Bot) rerenderMember(id string) {
 		b.mu.Unlock()
 	}
 	log.Printf("forget-me: %d post(s) of %d session(s) and %d tournament(s) re-rendered", edits, len(ms), len(ts))
+}
+
+// rerenderSessions edits the posts of sessions ids (each once) and returns the number of edits: each session
+// re-read and rendered under b.mu like any other render, then editPace before the next (batch 51, bot audit UX-2 /
+// M5: was every session at once, unpaced, under one b.mu). The caller gives a long context; b.mu not held.
+func (b *Bot) rerenderSessions(ctx context.Context, ids []int64) int {
+	edits := 0
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		b.mu.Lock()
+		n := 0
+		if fresh, err := b.store.Match(ctx, id); err == nil {
+			if posts, _ := b.store.Posts(ctx, id); len(posts) > 0 {
+				b.render(ctx, fresh)
+				n = len(posts)
+			}
+		}
+		b.mu.Unlock()
+		if n > 0 {
+			edits += n
+			b.pace()
+		}
+	}
+	return edits
+}
+
+// rerenderLater re-renders sessions ids in the background with its own long context (batch 51, bot audit UX-2 /
+// M5); what names the change in the log.
+func (b *Bot) rerenderLater(what string, ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	go safely("re-render after "+what, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		log.Printf("%s: %d post(s) of %d session(s) re-rendered", what, b.rerenderSessions(ctx, ids), len(ids))
+	})
 }
 
 // rerenderTournamentPosts edits tournament t's bracket post and the pairing and check-in posts that show player id.
@@ -973,15 +1012,6 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 	b.dropLinkedRole(ctx, user)      // batch 17a: linkedrole.go
 	b.dropTournamentRoles(ctx, user) // batch 17c: tournament_threads.go
 	b.reloadGuilds(ctx)
-}
-
-// replayAndRender replays ratings and re-renders every session whose numbers changed. Caller holds b.mu.
-func (b *Bot) replayAndRender(ctx context.Context) {
-	for _, id := range b.replay(ctx) {
-		if m, err := b.store.Match(ctx, id); err == nil {
-			b.render(ctx, m)
-		}
-	}
 }
 
 // ---------------------------------------------------------------- /transfer
@@ -1066,12 +1096,16 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
 		return
 	}
+	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered in
+	// the background (rerenderLater: b.mu per session, paced, its own long context).
+	var changed []int64
 	b.mu.Lock()
 	err = b.store.RewriteMember(ctx, oldID, newID, false)
 	if err == nil {
-		b.replayAndRender(ctx)
+		changed = b.replay(ctx)
 	}
 	b.mu.Unlock()
+	b.rerenderLater("transfer", changed)
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
 		b.ownerLog(fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED",
@@ -1322,13 +1356,17 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts
 	b.previewCorrectionTier(i, g, CorrSetScore, id, claim, optString(opts, "tier"))
 }
 
+// SetScoreRefusedText: why /mod match fix-score can't change a match (batch 51, bot audit M6: + the expired ones
+// older than 7 days).
+const SetScoreRefusedText = "That match can't be changed (it was voided or never posted, or it expired more than 7 days ago)."
+
 // applySetScore sets match id's score for mod, acting in guildID (after the preview's Confirm), and returns the
 // answer for the mod. head: a head mod (batch 21: needed when the match is already final). The write only lands
 // while the match is still in the state read here (first decision wins).
 func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim string) string {
-	ctx, cancel := b.ctx()
-	defer cancel()
 	b.mu.Lock()
+	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
+	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		b.mu.Unlock()
@@ -1349,7 +1387,7 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 	}
 	if !m.Report.SetScore(claim, mod, b.now()) {
 		b.mu.Unlock()
-		return "That match can't be changed (it was voided or never posted)."
+		return SetScoreRefusedText
 	}
 	m.DecidedIn = guildID
 	won, err := b.store.SaveReportIf(ctx, m, prev)

@@ -263,15 +263,17 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		claim, adopted = QuickClaimTier(side, pick, other, tier)
 	}
 	b.ackUpdate(i) // the card is updated with the result below
-	if !b.applyClaim(ctx, i, id, side, claim) {
+	if !b.applyClaim(i, id, side, claim) {
 		return
 	}
+	actx, acancel := b.ctx() // Batch 51 (bot audit B2): fresh; ctx may have run out while applyClaim waited for b.mu
+	defer acancel()
 	saved := QuickSavedText(side, pick, claim, adopted, mention(OtherPlayer(m, side)))
 	if t := ClaimTier(claim); t != "" { // batch 44: "Saved: you won, A tier."
 		saved = strings.TrimSuffix(saved, ".") + ", " + TierName(t) + "."
 	}
-	text, comps := b.answerReply(ctx, id, side, saved)
-	if fresh, err := b.store.Match(ctx, id); err == nil && fresh.Report.Open() && claim != ClaimDNF {
+	text, comps := b.answerReply(actx, id, side, saved)
+	if fresh, err := b.store.Match(actx, id); err == nil && fresh.Report.Open() && claim != ClaimDNF {
 		comps = withButton(comps, countsButtonTier(id, ClaimTier(claim)))
 	}
 	if comps == nil {
