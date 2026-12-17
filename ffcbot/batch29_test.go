@@ -68,13 +68,15 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
 		t.Fatal(sentText(c))
 	}
-	// Batch 43: setup is /admin's; a mod is refused there and through an old /mod setup registration alike.
+	// Batch 54: setup is /mod's again (every mod; a player is refused); the old /admin setup says where it moved.
 	for _, sub := range []string{"channels", "create_channels", "consolidate"} {
-		for _, cmd := range []string{"admin", "mod"} {
-			b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), cmd, groupOpt("setup", subOpt(sub))))
-			if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, OwnerAdminText) || !strings.Contains(c[0].Body, `"flags":64`) {
-				t.Fatal(cmd, sub, sentText(c))
-			}
+		b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("setup", subOpt(sub))))
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only mods") || !strings.Contains(c[0].Body, `"flags":64`) {
+			t.Fatal(sub, sentText(c))
+		}
+		b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "admin", groupOpt("setup", subOpt(sub))))
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "This moved to `/mod setup "+sub+"`.") || !strings.Contains(c[0].Body, `"flags":64`) {
+			t.Fatal(sub, sentText(c))
 		}
 	}
 	// The pickers see the old shape: /mod restore resolve ref autocomplete is the restore picker (mods only).

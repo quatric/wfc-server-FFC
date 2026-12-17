@@ -30,7 +30,8 @@ func PlayerFeaturesEmbed() *discordgo.MessageEmbed {
 // How to mod (batch 50, owner: "This is a giant wall of text and some stuff is worded poorly"; the rewrite and the
 // menu approved with "Yes"): a short guide with a "What happened?" menu. Picking a situation shows only its answer,
 // with the menu kept below so another can be picked. Situations, not commands. "Mod dashboard" is always named as
-// the post in #mod (owner: "What dashboard?"). Server and bot matters are the owner's: "@totomam" as plain text.
+// the post in #mod (owner: "What dashboard?"). Game-server matters are the owner's: "@totomam" as plain text (batch
+// 54: the bot's own tools are every mod's, /mod bot and /mod setup).
 // Shown privately, mods only.
 
 // howToModPick: the menu's custom id (mod_dashboard.go routes it with the dashboard's other components).
@@ -63,14 +64,19 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\nError code: `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."},
 	{"link", "Player can't link",
 		"They select **Link my game** (or `/link`) and type their own friend code. Then, within 15 minutes, they add the code the bot gives them in the game and go online.\n\"Linked to another account\"? See **Game linked to the wrong account**."},
+	// Batch 54: mods move games (/mod bot transfer), so these no longer say "ask @totomam".
 	{"wrong", "Game linked to the wrong account",
-		"Mods can't move a game to another Discord account. Ask @totomam: they can."},
+		"It's linked to another Discord account of theirs? Move it with `/mod bot transfer`. See **Move a game to a new account**."},
+	{"move", "Move a game to a new account",
+		"Lost their Discord account or made a new one? `/mod bot transfer old:@old new:@new` moves their games, matches and rating.\n" +
+			"Check first that both accounts are the same person. Then select **Move it**. It shows how to undo it."},
 	{"unlink", "Player wants to unlink",
 		"They can do it themselves: `/settings unlink`.\nLeft the server or lost the account? `/mod unlink-player`."},
 }
 
 // HowToModIntro: the guide's text above the menu.
-const HowToModIntro = "**How to mod**\nPick what happened. Most things also show on the **Mod dashboard** post in #mod, with a button.\nProblems with the server or the bot: ask @totomam."
+const HowToModIntro = "**How to mod**\nPick what happened. Most things also show on the **Mod dashboard** post in #mod, with a button.\n" +
+	"Bot tools: `/mod bot`. This server's channels: `/mod setup`. Problems with the game server: ask @totomam."
 
 // HowToModAnswer: the answer for a menu value (ok=false for an unknown one). dns: the configured DNS ("" = default).
 func HowToModAnswer(value, dns string) (title, text string, ok bool) {

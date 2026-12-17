@@ -49,25 +49,28 @@ func TestBatch38QuietRegulars(t *testing.T) {
 	}
 }
 
-// Batch 43: the regulars count left the mod dashboard (owner-only: /admin regulars).
+// Batch 43: the regulars count left the mod dashboard (batch 54: /mod bot regulars).
 func TestBatch38DashboardRegularsLine(t *testing.T) {
 	if out := DashboardText(DashData{Now: t0}); strings.Contains(out, "Regulars") {
 		t.Fatal(out)
 	}
 }
 
-func TestBatch38RegularsHeadModOnly(t *testing.T) {
+// Batch 54: /mod bot regulars, every mod; a player is refused; the old /admin path says where it moved.
+func TestBatch38RegularsModsOnly(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
-	b.onInteraction(b.s, slash(testOff, member("5151", testModRole), "admin", subOpt("regulars"))) // batch 43: /admin
-	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) || !strings.Contains(out, `"flags":64`) {
+	adm := member("10")
+	adm.Permissions = discordgo.PermissionAdministrator
+	b.onInteraction(b.s, slash(testMain, adm, "admin", subOpt("regulars")))
+	if out := sentText(fd.take()); !strings.Contains(out, "This moved to `/mod bot regulars`.") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("777"), "mod", groupOpt("bot", subOpt("regulars"))))
+	if out := sentText(fd.take()); strings.Contains(out, "Regulars not seen") || !strings.Contains(out, "Only mods") {
+		t.Fatal("a player got the list", out)
 	}
 	if r := fs.take(); len(r) != 0 {
 		t.Fatal(r)
-	}
-	b.onInteraction(b.s, slash(testMain, member("777"), "mod", subOpt("regulars"))) // an old /mod registration: refused too
-	if out := sentText(fd.take()); strings.Contains(out, "Regulars not seen") {
-		t.Fatal("a player got the list", out)
 	}
 }
 
@@ -79,9 +82,7 @@ func TestBatch38RegularsPostgres(t *testing.T) {
 	old := time.Now().AddDate(0, 0, -20)
 	days := fmt.Sprintf(`{"%s":600,"%s":600,"%s":600}`, old.Format("2006-01-02"), old.AddDate(0, 0, 1).Format("2006-01-02"), old.AddDate(0, 0, 2).Format("2006-01-02"))
 	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{"active_s":1800},"days":`+days+`}`)
-	owner := member(testMod, testModRole)
-	owner.Permissions = discordgo.PermissionAdministrator // batch 43: /admin regulars
-	b.onInteraction(b.s, slash(testMain, owner, "admin", subOpt("regulars")))
+	b.onInteraction(b.s, slash(testOff, member("5151", testModRole), "mod", groupOpt("bot", subOpt("regulars")))) // batch 54: a plain mod
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)

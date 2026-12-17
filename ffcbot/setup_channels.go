@@ -215,7 +215,7 @@ func MissingCreatePerms(p ChannelPlan, botPerms int64, guildID, botID, modRole s
 // MissingPermsText: the refusal when the bot lacks permissions.
 func MissingPermsText(missing []string) string {
 	return "I can't create the channels yet: give my role **" + strings.Join(missing, "**, **") + "** in Server Settings > Roles, " +
-		"then run `/admin setup create_channels` again. Nothing was created."
+		"then run `/mod setup create_channels` again. Nothing was created."
 }
 
 // ---------------------------------------------------------------- the current state and the preview
@@ -413,7 +413,7 @@ func (b *Bot) onCreateChannelsButton(i *discordgo.InteractionCreate, g *GuildCon
 	if err != nil {
 		return
 	}
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	if parts[1] != i.Member.User.ID {
@@ -426,7 +426,7 @@ func (b *Bot) onCreateChannelsButton(i *discordgo.InteractionCreate, g *GuildCon
 		return
 	}
 	if b.now().Sub(time.Unix(at, 0)) > createChannelsTTL {
-		b.replaceComponentMessage(i, "This preview has expired. Run `/admin setup create_channels` again. Nothing was created.")
+		b.replaceComponentMessage(i, "This preview has expired. Run `/mod setup create_channels` again. Nothing was created.")
 		return
 	}
 	if _, busy := createBusy.LoadOrStore(g.GuildID, true); busy {
@@ -503,7 +503,7 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 	}
 	if len(failed) > 0 {
 		out = append(out, "Not created (Discord said: "+failReason+"): "+strings.Join(failed, ", ")+
-			". Their settings stay unset; run `/admin setup create_channels` again to create the rest.")
+			". Their settings stay unset; run `/mod setup create_channels` again to create the rest.")
 	}
 	var bad []string
 	for _, s := range createSlots {
@@ -512,16 +512,16 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 		}
 	}
 	if len(bad) > 0 {
-		out = append(out, "Created but not set up (set them with `/admin setup` or remove the channels): "+strings.Join(bad, "; "))
+		out = append(out, "Created but not set up (set them with `/mod setup channels` or remove the channels): "+strings.Join(bad, "; "))
 	}
-	logLine := mention(i.Member.User.ID) + " ran /admin setup create_channels"
+	logLine := mention(i.Member.User.ID) + " ran /mod setup create_channels"
 	if len(created) > 0 {
 		logLine += ": created " + strings.Join(created, ", ")
 	}
 	if len(failed) > 0 {
 		logLine += "; not created: " + strings.Join(failed, ", ")
 	}
-	b.ownerLog(logLine + " in " + g.GuildID + ".") // batch 43: the journal (owner action)
+	b.modLog(ctx, g.GuildID, logLine+".") // batch 54: a mod action (batch 43: the journal)
 	log.Printf("create channels in %s by %s: %d created, %d failed", g.GuildID, i.Member.User.ID, len(created), len(failed))
 	text = strings.Join(out, "\n") + "\n\n" + b.setupSummary(&cur)
 	if lfbLine != "" {

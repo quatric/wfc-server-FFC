@@ -13,7 +13,7 @@ import (
 // link requests and the game server's current links) and stored in the achievements table with INSERT ... ON
 // CONFLICT DO NOTHING, so a run is idempotent and can be repeated any time (hourly from tick, and right before the
 // weekly post). A badge, once earned, is kept: a later void doesn't take it back. Deleted (forgotten) accounts earn
-// none; /forget-me deletes a member's badges, /admin transfer moves them (memberRewriteHooks).
+// none; /forget-me deletes a member's badges, /mod bot transfer moves them (memberRewriteHooks).
 //
 // /profile shows them as emoji + name (standard Unicode emoji: application emojis would need uploading images, not
 // simple). New badges are announced only in the weekly post (highlights.go), never as separate pings. The first run

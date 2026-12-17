@@ -14,7 +14,7 @@ import (
 // Silver 1000, Gold 1100, Platinum 1200) whose min the player's shown rating reaches, once they are established
 // (batch 42, rules42.go: like the leaderboard). Banned and deleted players get none. The roles ("FFC Bronze", ...) are
 // created when missing, never mentionable and never hoisted, and found again by their stored id (tier_roles), never
-// deleted. Checked every tierSyncEvery and right after /settings. `rating_tier:off` (or /forget-me, or /admin transfer
+// deleted. Checked every tierSyncEvery and right after /settings. `rating_tier:off` (or /forget-me, or /mod bot transfer
 // for the old account) removes the role at the next check.
 
 const tierSyncEvery = 15 * time.Minute

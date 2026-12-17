@@ -29,7 +29,7 @@ import (
 // "Nothing needs you right now." when empty; otherwise a count and only the non-empty sections in plain words (Score
 // disagreements, Tournament matches needing a decision, Neither player showed up, Friend-code restore requests,
 // Suspicious matches), one line per item, Decide/Review buttons, the "How to mod" guide. No regulars count (owner:
-// /admin regulars), no "Updated" line, no "didn't answer" line.
+// /mod bot regulars), no "Updated" line, no "didn't answer" line.
 //
 // Edits are debounced: a mod action (anything posted to the mod log) or a new dispute asks for a refresh, which runs
 // dashDebounce later, once for every request in between; a refresh every dashEvery picks up what the bot isn't told

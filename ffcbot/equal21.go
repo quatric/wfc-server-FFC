@@ -27,13 +27,12 @@ import (
 //     the state the mod saw), so the first one wins and a later one is told "Already decided by <mod> in <server>";
 //     the other queue posts are edited to show it, with their buttons disabled. Every decision goes to the mod log
 //     of EVERY approved server (modLogAll, no pings). R-codes: the same first-wins rule (restore_decisions).
-//   - Head mods: /match set-score and /match void of a match that is already FINAL need a head mod (head_mod_role per
-//     server; default the legacy main server's mod role; with neither, Manage Server admins). Settling a live
-//     dispute doesn't.
-//   - The "main" flag is legacy: only the home-server default above and the head-mod default use it.
+//   - Head mods (batch 21-53) are gone (batch 54, owner: "There are no owner and head mods, just mods"): every mod
+//     changes final results; IsHeadMod is CanModerate.
+//   - The "main" flag is legacy: only the home-server default above and /admin's home (admin43.go) use it.
 
 // legacyMain: the server flagged "main" in the config (nil when none). Batch 21: used ONLY for defaults (the home
-// server of players linked before batch 21, the head-mod role when no server sets one).
+// server of players linked before batch 21, the server whose Administrators may use /admin).
 func (b *Bot) legacyMain() *GuildConfig {
 	for _, g := range b.guildList() {
 		if g.Main {
@@ -152,85 +151,24 @@ func CanModerate(g *GuildConfig, member *discordgo.Member) bool {
 	return g != nil && IsMod(g, member)
 }
 
-// HeadModRoles: the head-mod role of each server (batch 21): every head_mod_role set in the config; when no server
-// sets one, the legacy main server's mod role. Empty = no head-mod role anywhere (then Manage Server admins are head
-// mods, IsHeadMod).
-func HeadModRoles(guilds []GuildConfig) map[string]string {
-	out := map[string]string{}
-	for _, g := range guilds {
-		if g.HeadModRole != "" {
-			out[g.GuildID] = g.HeadModRole
-		}
-	}
-	if len(out) > 0 {
-		return out
-	}
-	for _, g := range guilds {
-		if g.Main && g.ModRole != "" {
-			out[g.GuildID] = g.ModRole
-		}
-	}
-	return out
+// IsHeadMod (batch 54, owner 2026-12-17: "There are no owner and head mods, just mods"): the head-mod tier is gone;
+// every check that asked for a head mod now asks for a mod of the server the action is in (CanModerate). The old
+// head_mod_role config field is still read (old configs load) but no longer used. guilds and rolesIn are unused,
+// kept so the callers stay as they were. A mod still never decides or changes their own match or pair (PlayedIn).
+func IsHeadMod(_ []GuildConfig, g *GuildConfig, member *discordgo.Member, _ func(guild string) ([]string, bool)) bool {
+	return g != nil && member != nil && member.User != nil && CanModerate(g, member)
 }
 
-// IsHeadMod: member (acting in server g) is a head mod: they hold a head-mod role in g (or are Administrator there
-// while g has one), or in another approved server (rolesIn(guild) = their roles there, ok=false when unknown). With
-// no head-mod role anywhere: Manage Server (or Administrator) in g.
-func IsHeadMod(guilds []GuildConfig, g *GuildConfig, member *discordgo.Member, rolesIn func(guild string) ([]string, bool)) bool {
-	if g == nil || member == nil || member.User == nil {
-		return false
-	}
-	roles := HeadModRoles(guilds)
-	if len(roles) == 0 {
-		return CanSetup(member)
-	}
-	if role, ok := roles[g.GuildID]; ok {
-		if member.Permissions&discordgo.PermissionAdministrator != 0 {
-			return true
-		}
-		for _, r := range member.Roles {
-			if r == role {
-				return true
-			}
-		}
-	}
-	for gid, role := range roles {
-		if gid == g.GuildID || rolesIn == nil {
-			continue
-		}
-		rs, ok := rolesIn(gid)
-		if !ok {
-			continue
-		}
-		for _, r := range rs {
-			if r == role {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// isHeadMod: IsHeadMod with the member's roles in the other servers read from Discord.
+// isHeadMod: IsHeadMod (batch 54: CanModerate).
 func (b *Bot) isHeadMod(g *GuildConfig, member *discordgo.Member) bool {
-	return IsHeadMod(b.guildList(), g, member, func(guild string) ([]string, bool) {
-		if b.s == nil {
-			return nil, false
-		}
-		m, err := b.s.GuildMember(guild, member.User.ID)
-		if err != nil || m == nil {
-			return nil, false
-		}
-		return m.Roles, true
-	})
+	return IsHeadMod(nil, g, member, nil)
 }
 
-// HeadModActionText: the refusal for the actions only head mods may take (red team 2026-12-14, owner-approved
-// batch 36): /mod unlink-player on someone else, /match create, /match set-score and void on another server's
-// tournament set, /admin export, /admin error-edit; batch 38: every /mod restore resolve, /admin regulars.
+// HeadModActionText: the refusal for the actions that asked for a head mod (red team 2026-12-14, batch 36/38);
+// batch 54: those checks are the mod check (IsHeadMod), so only a non-mod sees it.
 const HeadModActionText = "Only mods can do that." // batch 53 (owner: there are no head mods, just mods)
 
-// requireHeadMod: true when member is a head mod; otherwise answers HeadModActionText privately and returns false.
+// requireHeadMod: true when member is a mod (batch 54: no head mods); otherwise answers HeadModActionText privately and returns false.
 func (b *Bot) requireHeadMod(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if b.isHeadMod(g, i.Member) {
 		return true
@@ -239,9 +177,8 @@ func (b *Bot) requireHeadMod(i *discordgo.InteractionCreate, g *GuildConfig) boo
 	return false
 }
 
-// headModDeferred is requireHeadMod after a private defer (batch 52, bot audit B17/M3): the check reads the
-// member's roles in the other servers from Discord, which can take longer than Discord's 3 s, so the command
-// defers first and the refusal is an edit of the deferred answer.
+// headModDeferred is requireHeadMod after a private defer (batch 52, bot audit B17/M3): the refusal is an edit of the
+// deferred answer (batch 54: the check no longer reads Discord, but the callers defer first anyway).
 func (b *Bot) headModDeferred(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if b.isHeadMod(g, i.Member) {
 		return true
@@ -251,8 +188,9 @@ func (b *Bot) headModDeferred(i *discordgo.InteractionCreate, g *GuildConfig) bo
 }
 
 // otherServersSet (batch 36, red team): match m belongs to a set of a tournament run by another server than
-// guildID. A plain mod manages their own server's tournaments only; a head mod any. A tournament that can't be read
-// counts as another server's (refused rather than allowed).
+// guildID. Batch 36 let a plain mod manage their own server's tournaments only and a head mod any; batch 54: every
+// mod is what was a head mod, so the callers' "!head &&" never refuses a mod. A tournament that can't be read counts
+// as another server's.
 func (b *Bot) otherServersSet(ctx context.Context, m *Match, guildID string) bool {
 	if m.TID == 0 {
 		return false
@@ -261,7 +199,7 @@ func (b *Bot) otherServersSet(ctx context.Context, m *Match, guildID string) boo
 	return err != nil || t == nil || t.GuildID != guildID
 }
 
-// HeadModOnlyText: why a mod who isn't a head mod can't change a final result.
+// HeadModOnlyText: why someone who isn't a mod can't change a final result (batch 54: no head mods).
 const HeadModOnlyText = "That match is already final. Only mods can change it." // batch 53 (wording audit M30; owner: no head mods)
 
 // serverLabel: a server's name for mod texts ("another server" when the gateway doesn't know it).

@@ -149,12 +149,27 @@ func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 	}
 }
 
+// setupChangesMods (batch 54): the setup options change who is a mod (mod_role, or the old head_mod_role).
+func setupChangesMods(opts []*discordgo.ApplicationCommandInteractionDataOption) bool {
+	for _, o := range opts {
+		if o != nil && (o.Name == "mod_role" || o.Name == "head_mod_role") {
+			return true
+		}
+	}
+	return false
+}
+
 // notApprovedText (batch 52, bot audit M13/UX-16): a long setup run whose server was dropped from the config.
 const notApprovedText = "This server isn't approved any more."
 
-// cmdSetup: server admins (Manage Server) set this server's channels and mod role; stored in the bot database.
+// cmdSetup: /mod setup (batch 54: every mod; batch 43 had it /admin) sets this server's channels; stored in the bot
+// database. Who is a mod (mod_role, and the old head_mod_role) stays the owner's: /admin mod-role (admin43.go).
 func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) {
+		return
+	}
+	if setupChangesMods(opts) && !b.isOwnerAdmin(g, i.Member) {
+		b.replyEphemeral(i, ModRoleOwnerText) // nothing else in the same command is applied
 		return
 	}
 	if c, _ := optBool(opts, "consolidate"); c { // batch 29: consolidate.go
@@ -238,7 +253,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
-	b.ownerLog(mention(i.Member.User.ID) + " changed the FFC BOT settings of " + g.GuildID + " with /admin setup.")
+	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" changed this server's FFC BOT settings.") // batch 54: a mod action
 	b.editReply(i, text)
 }
 
@@ -295,10 +310,10 @@ func SetupText(g GuildConfig) string {
 func SetupWarnings(g GuildConfig) string {
 	var out []string
 	if g.ModQueueChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod queue channel: score disagreements of players at home here go to other servers. Set it with `/admin setup channels modqueue_channel:`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod queue channel: score disagreements of players at home here go to other servers. Set it with `/mod setup channels modqueue_channel:`.")
 	}
 	if g.LogChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel: mod actions and bot alerts only go to the bot's journal. Set it with `/admin setup channels log_channel:`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel: mod actions and bot alerts only go to the bot's journal. Set it with `/mod setup channels log_channel:`.")
 	}
 	if len(out) == 0 {
 		return ""

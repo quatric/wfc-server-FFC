@@ -644,7 +644,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	b, rd, _, s := bot17b(t)
 	ctx := context.Background()
 	mod := member(testMod, testModRole)
-	mod.Permissions = discordgo.PermissionAdministrator // batch 43: /admin error-edit is the owner's (main-server Administrator)
+	// Batch 54: /mod bot error-edit, every mod (batch 43 had it the owner's).
 	// Seeded once from the Go table, idempotent.
 	b.errorCodesTick()
 	if err := s.SeedErrorCodes(ctx, ErrorTable); err != nil {
@@ -655,21 +655,20 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 		t.Fatal(len(rows), len(ErrorTable))
 	}
 	// A regular member can't edit.
-	b.onInteraction(b.s, slash(testMain, member("1"), "admin", subOpt("error-edit", intOpt("code", 86420))))
-	if out := sentText(rd.take()); !strings.Contains(out, OwnerAdminText) || strings.Contains(out, "errmod:") {
+	b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("error-edit", intOpt("code", 86420)))))
+	if out := sentText(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, "errmod:") {
 		t.Fatal(out)
 	}
 	// A mod gets the form of the row /error shows (86420 has its own row; 86421 is in 86000-86999).
-	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("error-edit", intOpt("code", 86421))))
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("error-edit", intOpt("code", 86421)))))
 	if out := sentText(rd.take()); !strings.Contains(out, "errmod:86000:86999") || !strings.Contains(out, "whole range") {
 		t.Fatal(out)
 	}
-	j := captureJournal(t)
 	b.onInteraction(b.s, errForm(testMain, mod, "errmod:86420:86420", map[string]string{"title": "Opponent unreachable",
 		"steps": "Both of you restart the game. See {restore_url} if 60000."}))
 	calls := rd.take()
-	// Batch 43 (owner): an owner action: the journal, not the mod log.
-	if logs := modLogPosts(calls); len(logs) != 0 || !strings.Contains(j.String(), "owner action: <@"+testMod+"> edited the /help error text of 86420") {
+	// Batch 54: a mod action again: the mod log (batch 43: the journal).
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "edited the /help error text of 86420") {
 		t.Fatal(sentText(calls))
 	}
 	if !strings.Contains(sentText(calls), "Opponent unreachable") {
@@ -681,7 +680,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	if out := sentText(rd.take()); !strings.Contains(out, "Error 86420: Opponent unreachable") || !strings.Contains(out, DefaultRestoreURL) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("error-list")))
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("error-list"))))
 	if out := sentText(rd.take()); !strings.Contains(out, "`86420` Opponent unreachable · edited by") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}

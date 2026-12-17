@@ -263,6 +263,7 @@ func TestRestoreReviewsList(t *testing.T) {
 
 func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`) // batch 54: the own-restore check
 	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
 	mod := member(testMod, testModRole)
 
@@ -287,7 +288,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	fd.take()
 
 	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1000000001:"+testMod)))
-	reqs := fs.take()
+	reqs := withoutCheckReads(fs.take())
 	if len(reqs) != 1 || !strings.HasPrefix(reqs[0], "POST /api/ffc/bot/restore_review ") {
 		t.Fatal(reqs)
 	}

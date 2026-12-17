@@ -388,13 +388,12 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	b, fd, fs, s := dbBot(t)
 	ctx := context.Background()
 	mod := member(testMod, testModRole)
-	mod.Permissions = discordgo.PermissionAdministrator                  // batch 43: /admin transfer, the owner's
-	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`) // the new account has no profile
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`) // the new account has no profile; batch 54: a plain mod
 	fs.answers["/api/ffc/bot/transfer"] = answer(200, `{"moved":1}`)
 	m := &Match{ID: 3, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
 	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
 	_, _ = s.InsertMatch(ctx, m)
-	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("transfer", userOpt("old", "111"), userOpt("new", "333"))))
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "111"), userOpt("new", "333")))))
 	out := sentText(fd.take())
 	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "can be undone") {
 		t.Fatal(out)
@@ -405,33 +404,31 @@ func TestTransferConfirmPostgres(t *testing.T) {
 		}
 	}
 	other := member("777", testModRole)
-	other.Permissions = discordgo.PermissionAdministrator
 	b.onInteraction(b.s, button(testMain, other, transferPrefix+"111:333:"+testMod))
 	if out := sentText(fd.take()); !strings.Contains(out, "isn't yours") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, button(testMain, member("778", testModRole), transferPrefix+"111:333:"+testMod)) // batch 43: a mod
-	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
+	b.onInteraction(b.s, button(testMain, member("778"), transferPrefix+"111:333:"+testMod)) // batch 54: a player
+	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
 		t.Fatal(out)
 	}
-	j := captureJournal(t)
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"111:333:"+testMod))
 	calls := fd.take()
-	// Batch 43 (owner): the transfer and its undo line go to the journal, not the mod log.
-	if logs := modLogPosts(calls); len(logs) != 0 || !strings.Contains(j.String(), "/admin transfer old:333 new:111") ||
-		!strings.Contains(sentText(calls), "/admin transfer old:333 new:111") {
+	// Batch 54: a mod action: the transfer and its undo line go to the mod log (batch 43: the journal).
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "/mod bot transfer old:333 new:111") ||
+		!strings.Contains(sentText(calls), "/mod bot transfer old:333 new:111") {
 		t.Fatal(sentText(calls))
 	}
 	if got, _ := s.Match(ctx, 3); got.A != "333" {
 		t.Fatal(got.A)
 	}
 	// Onto an account that already has matches: no simple undo.
-	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("transfer", userOpt("old", "222"), userOpt("new", "333"))))
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "222"), userOpt("new", "333")))))
 	if out := sentText(fd.take()); !strings.Contains(out, "already has profiles or matches") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))
-	if logs := modLogPosts(fd.take()); len(logs) != 0 || !strings.Contains(j.String(), "No simple undo") {
+	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") {
 		t.Fatal(logs)
 	}
 }

@@ -13,7 +13,8 @@ import (
 // Batch 43 (owner @totomam: "Let's overhaul the mod section ... Ease of use and understanding is key"; "Leave server
 // stuff here between you and me, mods are only for moderation and basic troubleshooting").
 
-// /admin: Administrator only in Discord, the moved subcommands, within Discord's limits; /mod keeps moderation only.
+// /admin: Administrator only in Discord. Batch 54 (owner: "Mods should be able to do just about anything related to
+// the discord bot"): only export and mod-role are left; the bot tools are /mod bot and /mod setup.
 func TestBatch43AdminCommand(t *testing.T) {
 	var admin, mod *discordgo.ApplicationCommand
 	for _, c := range commands {
@@ -35,21 +36,19 @@ func TestBatch43AdminCommand(t *testing.T) {
 		return out
 	}
 	a, m := names(admin.Options), names(mod.Options)
-	for _, n := range []string{"export", "error-edit", "error-list", "stats", "transfer", "regulars", "setup"} {
-		if a[n] == nil {
-			t.Errorf("/admin lacks %s", n)
-		}
-		if m[n] != nil {
-			t.Errorf("/mod still has %s", n)
-		}
+	if len(a) != 2 || a["export"] == nil || a["mod-role"] == nil {
+		t.Fatal("/admin:", len(a))
 	}
-	if s := a["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
-		t.Fatal("setup group")
-	}
-	for _, n := range []string{"match", "restore", "tournament", "rating", "tier-set", "tier-remove", "tier-image", "unlink-player"} {
+	for _, n := range []string{"match", "restore", "tournament", "rating", "tier-set", "tier-remove", "tier-image", "unlink-player", "bot", "setup"} {
 		if m[n] == nil {
 			t.Errorf("/mod lacks %s", n)
 		}
+	}
+	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
+		t.Fatal("setup group")
+	}
+	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 5 {
+		t.Fatal("bot group")
 	}
 	if len(admin.Options) > 25 || len(mod.Options) > 25 {
 		t.Fatal("over 25")
@@ -89,50 +88,28 @@ func TestBatch43IsOwnerAdmin(t *testing.T) {
 	}
 }
 
-// Every moved handler refuses a mod, even when reached without /admin (an old /mod registration, a button, a form).
+// Batch 54: export stays the owner's, even when reached without /admin (an old /mod registration); /admin is refused
+// before anything reads it, autocomplete included.
 func TestBatch43AdminHandlersRefuseMods(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	g := b.guild(testMain)
-	mod := member(testMod, testModRole)
-	head := member("4343", testModRole) // the main server's mod role = head mod by default
-	for name, run := range map[string]func(i *discordgo.InteractionCreate){
-		"export":   func(i *discordgo.InteractionCreate) { b.cmdExport(i, g) },
-		"stats":    func(i *discordgo.InteractionCreate) { b.cmdStats(i, g) },
-		"regulars": func(i *discordgo.InteractionCreate) { b.cmdRegulars(i, g) },
-		"transfer": func(i *discordgo.InteractionCreate) {
-			b.cmdTransfer(i, g, []*discordgo.ApplicationCommandInteractionDataOption{userOpt("old", "1"), userOpt("new", "2")})
-		},
-		"xfer button": func(i *discordgo.InteractionCreate) {
-			b.onTransferConfirm(i, g, transferPrefix+"1:2:"+i.Member.User.ID)
-		},
-		"error-list": func(i *discordgo.InteractionCreate) { b.onErrorCommand(i, g, "error-list", nil) },
-		"error-edit": func(i *discordgo.InteractionCreate) {
-			b.onErrorCommand(i, g, "error-edit", []*discordgo.ApplicationCommandInteractionDataOption{intOpt("code", 60000)})
-		},
-		"error form": func(i *discordgo.InteractionCreate) {
-			b.onErrorModal(i, g, discordgo.ModalSubmitInteractionData{CustomID: errModalPrefix + "60000:60000"})
-		},
-		"setup": func(i *discordgo.InteractionCreate) { b.cmdSetup(i, g, nil) },
-		"consolidate": func(i *discordgo.InteractionCreate) {
-			b.onConsolidateButton(i, g, consolidatePrefix+"go:"+i.Member.User.ID+":1")
-		},
-		"create chans": func(i *discordgo.InteractionCreate) {
-			b.onCreateChannelsButton(i, g, createChannelsPrefix+"go:"+i.Member.User.ID+":1")
-		},
-	} {
-		for _, m := range []*discordgo.Member{mod, head, member("1")} {
-			run(slash(testMain, m, "mod"))
-			calls := fd.take()
-			if len(calls) != 1 || !strings.Contains(calls[0].Body, OwnerAdminText) || !strings.Contains(calls[0].Body, `"flags":64`) {
-				t.Fatalf("%s by %s: %s", name, m.User.ID, sentText(calls))
-			}
+	for _, m := range []*discordgo.Member{member(testMod, testModRole), member("1")} {
+		b.cmdExport(slash(testMain, m, "mod"), g)
+		calls := fd.take()
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, OwnerAdminText) || !strings.Contains(calls[0].Body, `"flags":64`) {
+			t.Fatalf("export by %s: %s", m.User.ID, sentText(calls))
 		}
 	}
 	if r := fs.take(); len(r) != 0 {
 		t.Fatal("the game server was asked:", r)
 	}
-	// Through onInteraction: /admin is refused before anything reads it, autocomplete included.
-	b.onInteraction(b.s, slash(testMain, mod, "admin", groupOpt("setup", subOpt("channels"))))
+	mod := member(testMod, testModRole)
+	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("export")))
+	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("mod-role", &discordgo.ApplicationCommandInteractionDataOption{Name: "role",
+		Type: discordgo.ApplicationCommandOptionRole, Value: "r"})))
 	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
 		t.Fatal(out)
 	}
@@ -144,7 +121,8 @@ func TestBatch43AdminHandlersRefuseMods(t *testing.T) {
 	}
 }
 
-// /admin reaches the old handlers: an admin's /admin stats is answered by the stats handler (here: no database).
+// /admin reaches the old handlers (batch 54: export, and mod-role as the old /setup mod_role); the moved ones answer
+// where they are now.
 func TestBatch43AdminRoutes(t *testing.T) {
 	for _, c := range []struct {
 		in   discordgo.ApplicationCommandInteractionData
@@ -152,17 +130,30 @@ func TestBatch43AdminRoutes(t *testing.T) {
 		sub  string
 	}{
 		{discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("export")}}, "mod", "export"},
-		{discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("error-edit", intOpt("code", 1))}}, "mod", "error-edit"},
-		{discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{groupOpt("setup", subOpt("consolidate"))}}, "setup", "consolidate"},
-		{discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))}}, "setup", "links_channel"},
+		{discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("mod-role",
+			&discordgo.ApplicationCommandInteractionDataOption{Name: "role", Type: discordgo.ApplicationCommandOptionRole, Value: "r"})}}, "setup", "mod_role"},
 	} {
 		d, ok := unwrapAdmin(c.in)
 		if !ok || d.Name != c.name || len(d.Options) == 0 || d.Options[0].Name != c.sub {
 			t.Fatalf("%+v -> %+v %v", c.in, d, ok)
 		}
 	}
-	if _, ok := unwrapAdmin(discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("tier-set")}}); ok {
-		t.Fatal("/admin tier-set is not an /admin subcommand")
+	for _, sub := range []string{"tier-set", "stats", "transfer", "regulars", "error-edit", "error-list"} {
+		if _, ok := unwrapAdmin(discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt(sub)}}); ok {
+			t.Fatalf("/admin %s is not an /admin subcommand", sub)
+		}
+	}
+	for in, want := range map[*discordgo.ApplicationCommandInteractionDataOption]string{
+		subOpt("stats"):                          "This moved to `/mod bot stats`.",
+		subOpt("transfer"):                       "This moved to `/mod bot transfer`.",
+		subOpt("error-edit"):                     "This moved to `/mod bot error-edit`.",
+		groupOpt("setup", subOpt("consolidate")): "This moved to `/mod setup consolidate`.",
+		groupOpt("setup", subOpt("channels")):    "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",
+		subOpt("export"):                         "",
+	} {
+		if got := adminMovedText(discordgo.ApplicationCommandInteractionData{Name: "admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{in}}); got != want {
+			t.Fatalf("%s: %q", in.Name, got)
+		}
 	}
 }
 

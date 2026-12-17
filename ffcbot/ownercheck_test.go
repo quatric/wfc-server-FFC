@@ -16,7 +16,8 @@ import (
 func withoutCheckReads(reqs []string) []string {
 	var out []string
 	for _, r := range reqs {
-		if !strings.HasPrefix(r, "GET /api/ffc/bot/owner_checks") {
+		// Batch 54: the own-restore check reads the mod's profiles too.
+		if !strings.HasPrefix(r, "GET /api/ffc/bot/owner_checks") && !strings.HasPrefix(r, "GET /api/ffc/bot/profiles") {
 			out = append(out, r)
 		}
 	}
@@ -152,6 +153,7 @@ func TestRestoreCheckExpires(t *testing.T) {
 
 func TestRestoreReviewsShowChecks(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`) // batch 54: the own-restore check
 	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, reviewsJSON)
 	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[
 		{"check_id":9,"kind":"restore","discord_id":"111","profile_id":1000000001,"ref":"R-12","state":"connected","login_count":2,"presented_old":true},

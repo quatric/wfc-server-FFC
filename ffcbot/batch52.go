@@ -19,7 +19,7 @@ func goneChannel(err error) bool {
 }
 
 // forgetChannelIfGone clears the stored channel key when err says the channel is gone, so the post isn't tried
-// again every minute for ever; logged once. An admin sets the channel again with /admin setup.
+// again every minute for ever; logged once. An admin sets the channel again with /mod setup.
 func (b *Bot) forgetChannelIfGone(ctx context.Context, store kv, key string, err error) {
 	if store == nil || !goneChannel(err) {
 		return
@@ -29,7 +29,7 @@ func (b *Bot) forgetChannelIfGone(ctx context.Context, store kv, key string, err
 		return
 	}
 	b.stickyChannelsChanged()
-	log.Printf("%s: the channel was deleted; the bot stops posting there until it is set again with /admin setup", key)
+	log.Printf("%s: the channel was deleted; the bot stops posting there until it is set again with /mod setup", key)
 }
 
 // forgetGoneChannel is forgetChannelIfGone with the bot database.
@@ -42,7 +42,7 @@ func (b *Bot) forgetGoneChannel(ctx context.Context, key string, err error) {
 
 func init() {
 	// Batch 52 (bot audit M18): /forget-me also takes the id out of the columns that name someone as a MOD (who
-	// allowed a pair, who decided a restore or a match, who last ran /admin setup) and drops a leftover tournament
+	// allowed a pair, who decided a restore or a match, who last ran /mod setup) and drops a leftover tournament
 	// role row; they show the stand-in id instead. A transfer leaves them (they record what that mod did).
 	memberRewriteHooks = append(memberRewriteHooks, func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
 		if !forget {

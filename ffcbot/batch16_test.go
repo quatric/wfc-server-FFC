@@ -228,10 +228,7 @@ func TestCommandList(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	group := func(name string) []*discordgo.ApplicationCommandOption {
-		cmd := "mod"
-		if name == "setup" { // batch 43
-			cmd = "admin"
-		}
+		cmd := "mod" // batch 54: setup is /mod's again
 		for _, o := range byName[cmd].Options {
 			if o.Name == name {
 				if o.Type != discordgo.ApplicationCommandOptionSubCommandGroup {
@@ -244,8 +241,8 @@ func TestCommandList(t *testing.T) {
 		return nil
 	}
 	for n, want := range map[string]string{
-		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament", // batch 43: moderation only
-		"admin":      "export,stats,transfer,regulars,error-edit,error-list,setup",
+		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot", // batch 54: + setup, bot
+		"admin":      "export,mod-role",                                                                         // batch 54: only the owner's
 		"tournament": "join,leave,drop,bracket", "profile": "player,versus", "help": "topic,error",
 		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rank_role"} {
 		if got := subs(byName[n].Options); got != want {
@@ -254,13 +251,15 @@ func TestCommandList(t *testing.T) {
 	}
 	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
 		"tournament": "create,start,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
-		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair"} { // batch 48
+		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair", // batch 48
+		"bot":    "stats,regulars,error-edit,error-list,transfer"} {                // batch 54
 		if got := subs(group(g)); got != want {
 			t.Fatalf("/mod %s: %s, want %s", g, got, want)
 		}
 	}
-	// /mod setup channels: every old /setup option except create_channels (its own subcommand now).
-	if got := subs(group("setup")[0].Options); got != "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,mod_role,weekly_scope,"+
+	// /mod setup channels: every old /setup option except create_channels (its own subcommand now) and mod_role (batch
+	// 54: the owner's, /admin mod-role).
+	if got := subs(group("setup")[0].Options); got != "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,weekly_scope,"+
 		"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name" {
 		t.Fatal(got)
 	}
@@ -303,11 +302,13 @@ func TestCommandList(t *testing.T) {
 			t.Fatal(sentText(calls))
 		}
 	}
-	// Batch 43: the owner's tools refuse everyone else, as /admin or through an old /mod registration.
-	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, member("1"), "mod", subOpt("stats")),
-		slash(testOff, member("1"), "mod", subOpt("export")),
-		slash(testMain, member("1"), "admin", subOpt("stats")),
+	// Batch 54: the bot tools refuse players (as /mod bot or an old /mod registration); export stays the owner's; an
+	// old /admin path of a moved tool says where it is now.
+	for i, want := range map[*discordgo.InteractionCreate]string{
+		slash(testMain, member("1"), "mod", subOpt("stats")):                  "Only mods",
+		slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("stats"))): "Only mods",
+		slash(testOff, member("1"), "mod", subOpt("export")):                  OwnerAdminText,
+		slash(testMain, member("1"), "admin", subOpt("stats")):                "This moved to `/mod bot stats`.",
 	} {
 		b.onInteraction(b.s, i)
 		var calls []discordCall
@@ -316,7 +317,7 @@ func TestCommandList(t *testing.T) {
 				calls = append(calls, c)
 			}
 		}
-		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, OwnerAdminText) {
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, want) {
 			t.Fatal(sentText(calls))
 		}
 	}

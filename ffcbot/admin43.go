@@ -6,41 +6,86 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// /admin (batch 43, owner @totomam: "Leave server stuff here between you and me, mods are only for moderation and
-// basic troubleshooting"). The server and bot tools moved out of /mod:
+// /admin (batch 43; batch 54). Batch 54 (owner 2026-12-17: "Mods should be able to do just about anything related to
+// the discord bot"; "There are no owner and head mods, just mods"): the bot tools moved to /mod (zmod_groups.go):
 //
-//	/admin export | stats | transfer | regulars | error-edit | error-list
-//	/admin setup channels | create_channels | consolidate
+//	/mod bot stats | regulars | error-edit | error-list | transfer
+//	/mod setup channels | create_channels | consolidate
+//
+// Two things stay with the owner under /admin:
+//
+//	/admin export     the full data dump (everyone's ratings and matches)
+//	/admin mod-role   who is a mod (the old setup channels mod_role option)
 //
 // Discord shows /admin only to members with Administrator (DefaultMemberPermissions); that is only what Discord
 // SHOWS, so the bot checks again (isOwnerAdmin): Administrator in the main server, or that server's owner. The main
 // server is the legacy "main" guild of the config (config.go pickMain; with none flagged, the first configured
-// guild). The /admin interaction is checked before anything reads it (adminGate), and every moved handler checks
-// again (requireOwnerAdmin), so an old /mod registration can't reach them either.
+// guild). The /admin interaction is checked before anything reads it (adminGate), and the handlers check again
+// (requireOwnerAdmin for export; cmdSetup refuses a mod_role change), so an old /mod registration can't reach them.
 //
-// The handlers are the old ones: unwrapAdmin turns "/admin <sub>" into "/mod <sub>" and "/admin setup <sub>" into the
-// old /setup, the same way zmod_groups.go unwraps the /mod groups.
+// The handlers are the old ones: unwrapAdmin turns "/admin export" into "/mod export" and "/admin mod-role" into the
+// old /setup with mod_role, the same way zmod_groups.go unwraps the /mod groups. An old /admin path of a moved tool
+// (an old registration) answers where it is now (adminMovedText).
 
 var permAdminOnly int64 = discordgo.PermissionAdministrator
 
 var adminCommand = &discordgo.ApplicationCommand{
-	Name: "admin", Description: "Owner: server setup, exports, stats and bot texts", DefaultMemberPermissions: &permAdminOnly,
+	Name: "admin", Description: "Owner: who is a mod, and the full data export", DefaultMemberPermissions: &permAdminOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "Download all ratings and matches as CSV files"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "stats", Description: "What the bot did in the last 7 days"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "transfer", Description: "Move a player's games and history to a new Discord account",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: adminSubModRole, Description: "Set this server's mod role (who is a mod)",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
-				{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
+				{Type: discordgo.ApplicationCommandOptionRole, Name: "role", Description: "The mod role", Required: true},
 			}},
 	},
 }
 
-// adminSubs: the /admin subcommands that run as "/mod <sub>" (every one but the setup group).
-var adminSubs = map[string]bool{"export": true, "stats": true, "transfer": true, "regulars": true, "error-edit": true, "error-list": true}
+// adminSubModRole: /admin mod-role (batch 54).
+const adminSubModRole = "mod-role"
+
+// adminSubs: the /admin subcommands that run as "/mod <sub>".
+var adminSubs = map[string]bool{"export": true}
+
+// adminMovedSubs (batch 54): the old /admin subcommands now under /mod bot.
+var adminMovedSubs = map[string]bool{"stats": true, "transfer": true, "regulars": true, "error-edit": true, "error-list": true}
 
 // OwnerAdminText: the refusal for /admin and its buttons.
 const OwnerAdminText = "Only the FFC owner (or an admin of the main server) can use /admin."
+
+// ModRoleOwnerText (batch 54): the refusal of a mod_role (or old head_mod_role) change by anyone but the owner.
+const ModRoleOwnerText = "Only @totomam can change who is a mod."
+
+// adminMovedText (batch 54): the answer to an old /admin path of a tool that moved to /mod ("" = not moved).
+func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
+	if d.Name != adminCommand.Name || len(d.Options) != 1 {
+		return ""
+	}
+	o := d.Options[0]
+	switch {
+	case o.Type == discordgo.ApplicationCommandOptionSubCommand && adminMovedSubs[o.Name]:
+		return "This moved to `/mod bot " + o.Name + "`."
+	case o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && o.Name == "setup":
+		sub := setupSubChannels
+		if len(o.Options) == 1 {
+			sub = o.Options[0].Name
+		}
+		text := "This moved to `/mod setup " + sub + "`."
+		if sub == setupSubChannels {
+			text += " The mod role: `/admin mod-role`."
+		}
+		return text
+	}
+	return ""
+}
+
+// requireBotMod (batch 54): true when the member is a mod (CanModerate) of server g; otherwise answers privately.
+func (b *Bot) requireBotMod(i *discordgo.InteractionCreate, g *GuildConfig) bool {
+	if CanModerate(g, i.Member) {
+		return true
+	}
+	b.replyEphemeral(i, onlyModsText(g))
+	return false
+}
 
 // adminHome: the server whose Administrators may use /admin: the legacy main server, else the first configured one.
 func (b *Bot) adminHome() *GuildConfig {
@@ -101,9 +146,9 @@ func (b *Bot) adminIn(guild, user string) bool {
 	return false
 }
 
-// ownerLog: an /admin action (export, transfer, error-edit, setup) for the journal only (batch 43, owner: "Leave
-// server stuff here between you and me"); it was a mod-log line. Moderation actions stay in the mod log. The
-// dashboard still refreshes, as after a mod-log line.
+// ownerLog: an /admin action (export) for the journal only (batch 43, owner: "Leave server stuff here between you
+// and me"). Batch 54: the tools that moved to /mod (transfer, error-edit, setup) are mod actions again and go to the
+// mod log. The dashboard still refreshes, as after a mod-log line.
 func (b *Bot) ownerLog(text string) {
 	log.Printf("owner action: %s", text)
 	b.pokeDashboard()
@@ -124,7 +169,18 @@ func (b *Bot) adminGate(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if i.Type != discordgo.InteractionApplicationCommand && i.Type != discordgo.InteractionApplicationCommandAutocomplete {
 		return false
 	}
-	if i.ApplicationCommandData().Name != adminCommand.Name || b.isOwnerAdmin(g, i.Member) {
+	if i.ApplicationCommandData().Name != adminCommand.Name {
+		return false
+	}
+	if moved := adminMovedText(i.ApplicationCommandData()); moved != "" { // batch 54: an old registration
+		if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
+			b.respondChoices(i, nil)
+		} else {
+			b.replyEphemeral(i, moved)
+		}
+		return true
+	}
+	if b.isOwnerAdmin(g, i.Member) {
 		return false
 	}
 	log.Printf("/admin refused for %s in %s", i.Member.User.ID, i.GuildID)
@@ -136,16 +192,23 @@ func (b *Bot) adminGate(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	return true
 }
 
-// unwrapAdmin: for "/admin ..." the data the old command had (ok = it was /admin): "/mod <sub>" or the old /setup.
+// unwrapAdmin: for "/admin ..." the data the old command had (ok = it was /admin): "/mod export", or the old /setup
+// with only mod_role for "/admin mod-role".
 func unwrapAdmin(d discordgo.ApplicationCommandInteractionData) (discordgo.ApplicationCommandInteractionData, bool) {
 	if d.Name != adminCommand.Name || len(d.Options) != 1 {
 		return d, false
 	}
 	switch o := d.Options[0]; {
-	case o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && o.Name == "setup":
+	case o.Type == discordgo.ApplicationCommandOptionSubCommand && o.Name == adminSubModRole:
 		nd := d
-		nd.Name = "mod"
-		return unwrapModGroup(nd) // the setup group unwraps as it did under /mod (zmod_groups.go)
+		nd.Name = "setup"
+		nd.Options = nil
+		for _, x := range o.Options {
+			if x.Name == "role" {
+				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: "mod_role", Type: discordgo.ApplicationCommandOptionRole, Value: x.Value}}
+			}
+		}
+		return nd, true
 	case o.Type == discordgo.ApplicationCommandOptionSubCommand && adminSubs[o.Name]:
 		nd := d
 		nd.Name = "mod"

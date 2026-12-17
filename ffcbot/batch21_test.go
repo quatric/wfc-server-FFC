@@ -11,55 +11,29 @@ import (
 // Batch 21 unit tests: head mods, the already-decided answer, the mod-queue post of a decided dispute and the
 // 24 h window (equal servers with home servers; the PostTargets and ModQueueGuilds tests are in tournament_test.go).
 
-func TestHeadModRoles(t *testing.T) {
-	guilds := []GuildConfig{{GuildID: "s1", Main: true, ModRole: "mods1"}, {GuildID: "s2", ModRole: "mods2"}}
-	if r := HeadModRoles(guilds); len(r) != 1 || r["s1"] != "mods1" {
-		t.Fatal("default: the legacy main server's mod role", r)
-	}
-	guilds[1].HeadModRole = "heads2"
-	if r := HeadModRoles(guilds); len(r) != 1 || r["s2"] != "heads2" {
-		t.Fatal("a configured head_mod_role replaces the default", r)
-	}
-	if r := HeadModRoles([]GuildConfig{{GuildID: "s1", ModRole: "m"}, {GuildID: "s2"}}); len(r) != 0 {
-		t.Fatal("no main flag, no head_mod_role: none", r)
-	}
-}
-
+// Batch 54 (owner: "There are no owner and head mods, just mods"): IsHeadMod is the mod check of the server the
+// action is in; a configured head_mod_role changes nothing.
 func TestIsHeadMod(t *testing.T) {
-	guilds := []GuildConfig{{GuildID: "s1", Main: true, ModRole: "mods1"}, {GuildID: "s2", ModRole: "mods2"}}
+	guilds := []GuildConfig{{GuildID: "s1", Main: true, ModRole: "mods1"}, {GuildID: "s2", ModRole: "mods2", HeadModRole: "heads"}}
 	s1, s2 := &guilds[0], &guilds[1]
-	roles := map[string][]string{}
-	in := func(g string) ([]string, bool) { r, ok := roles[g]; return r, ok }
 	who := func(rs ...string) *discordgo.Member {
 		return &discordgo.Member{User: &discordgo.User{ID: "u"}, Roles: rs}
 	}
-	// Default (no head_mod_role): the legacy main server's mods are head mods, wherever they act.
-	if !IsHeadMod(guilds, s1, who("mods1"), in) || IsHeadMod(guilds, s2, who("mods2"), in) {
-		t.Fatal("default head mods")
-	}
-	roles["s1"] = []string{"mods1"}
-	if !IsHeadMod(guilds, s2, who("mods2"), in) {
-		t.Fatal("a main-server mod acting in another server")
-	}
-	delete(roles, "s1")
-	admin := &discordgo.Member{User: &discordgo.User{ID: "a"}, Permissions: discordgo.PermissionAdministrator}
-	if !IsHeadMod(guilds, s1, admin, in) || IsHeadMod(guilds, s2, admin, in) {
-		t.Fatal("Administrator counts only in a server with a head-mod role")
-	}
-	// Configured head_mod_role: only that role.
-	guilds[1].HeadModRole = "heads"
-	if IsHeadMod(guilds, s1, who("mods1"), in) || !IsHeadMod(guilds, s2, who("heads"), in) {
-		t.Fatal("configured role")
-	}
-	roles["s2"] = []string{"heads"}
-	if !IsHeadMod(guilds, s1, who(), in) {
-		t.Fatal("head role held in another approved server")
-	}
-	// No head-mod role anywhere: Manage Server admins.
-	none := []GuildConfig{{GuildID: "s1", ModRole: "m"}, {GuildID: "s2"}}
-	manager := &discordgo.Member{User: &discordgo.User{ID: "m"}, Permissions: discordgo.PermissionManageGuild}
-	if !IsHeadMod(none, &none[1], manager, nil) || IsHeadMod(none, &none[0], who("m"), nil) || IsHeadMod(none, nil, manager, nil) {
-		t.Fatal("fallback: Manage Server")
+	for _, c := range []struct {
+		g    *GuildConfig
+		m    *discordgo.Member
+		want bool
+	}{
+		{s1, who("mods1"), true}, {s2, who("mods2"), true}, // every server's mods
+		{s2, who("mods1"), false}, {s1, who("mods2"), false}, // the server the action is in
+		{s2, who("heads"), false}, // the old head_mod_role is unused
+		{s2, &discordgo.Member{User: &discordgo.User{ID: "a"}, Permissions: discordgo.PermissionAdministrator}, true},
+		{s1, &discordgo.Member{User: &discordgo.User{ID: "m"}, Permissions: discordgo.PermissionManageGuild}, false},
+		{nil, who("mods1"), false}, {s1, who(), false},
+	} {
+		if got := IsHeadMod(guilds, c.g, c.m, nil); got != c.want || got != (c.g != nil && CanModerate(c.g, c.m)) {
+			t.Fatalf("%+v: %v", c, got)
+		}
 	}
 }
 

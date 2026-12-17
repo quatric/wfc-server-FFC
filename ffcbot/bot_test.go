@@ -680,7 +680,6 @@ func TestConfig(t *testing.T) {
 	for _, bad := range []string{
 		strings.Replace(good, `"announce_links":true`, `"announce_links":true,"main_invite_url":"https://evil.example/x"`, 1),
 		strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","weekly_scope":"world"`, 1),
-		strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","head_mod_role":"x"`, 1),
 	} {
 		os.WriteFile(p, []byte(bad), 0o600) //nolint:errcheck
 		if _, err := LoadConfig(p); err == nil {
@@ -691,10 +690,14 @@ func TestConfig(t *testing.T) {
 	if c, err := LoadConfig(p); err != nil || c.MainInviteURL != "https://discord.gg/abc" {
 		t.Fatal(err)
 	}
-	// Batch 21: head_mod_role per server (a role id).
+	// Batch 21: head_mod_role per server (a role id). Batch 54: no head mods; the old field still loads, any value.
 	os.WriteFile(p, []byte(strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","head_mod_role":"1579260848072032418"`, 1)), 0o600) //nolint:errcheck
 	if c, err := LoadConfig(p); err != nil || c.Guilds[0].HeadModRole != "1579260848072032418" {
 		t.Fatal(err)
+	}
+	os.WriteFile(p, []byte(strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","head_mod_role":"x"`, 1)), 0o600) //nolint:errcheck
+	if _, err := LoadConfig(p); err != nil {
+		t.Fatal("old head_mod_role refused:", err)
 	}
 	os.WriteFile(p, []byte(good), 0o600) //nolint:errcheck
 	bad := strings.Replace(good, "http://127.0.0.1", "https://example.com", 1)

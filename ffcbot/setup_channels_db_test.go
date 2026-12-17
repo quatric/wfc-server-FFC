@@ -185,7 +185,6 @@ func waitMeta18(t *testing.T, s *Store, key string) {
 // battle settings share the battle channel, only the asking admin can confirm, the settings are assigned through
 // /mod setup's own code, the panel and the dashboard posted, one mod-log line, no pings.
 func TestCreateChannelsMainPostgres(t *testing.T) {
-	j := captureJournal(t) // batch 43: owner actions are journal lines
 	b, fg, _, s := bot18(t)
 	ctx := context.Background()
 	if err := s.SetMeta(ctx, "lfb_channel:"+testMain, "oldlfb"); err != nil { // already set: left alone
@@ -212,7 +211,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("9"), goID))
-	if out := sentText(fg.take()); !strings.Contains(out, OwnerAdminText) { // batch 43
+	if out := sentText(fg.take()); !strings.Contains(out, "Only mods") { // batch 54: a player (every mod may)
 		t.Fatal(out)
 	}
 	if len(fg.made()) != 0 {
@@ -265,7 +264,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 			logs++
 		}
 	}
-	if logs != 0 || !strings.Contains(j.String(), "ran /admin setup create_channels") { // batch 43: the journal only
+	if logs != 1 { // batch 54: a mod action, one mod-log line (batch 43: the journal)
 		t.Fatal("mod log", sentText(calls))
 	}
 	for _, c := range calls {
@@ -331,7 +330,7 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 		}
 	}
 	waitMeta18(t, s, "dashboard_msg:"+testOff)
-	if strings.Contains(sentText(callsTo(calls, "POST", "/channels/offlog/messages")), "create_channels") { // batch 43: the journal only
+	if !strings.Contains(sentText(calls), "ran /mod setup create_channels") { // batch 54: a mod-log line (batch 43: the journal)
 		t.Fatal(sentText(calls))
 	}
 }
@@ -376,7 +375,6 @@ func TestCreateChannelsMissingPermsPostgres(t *testing.T) {
 
 // A failure halfway: what was created is assigned and listed, the rest stays unset; the next run creates the rest.
 func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
-	j := captureJournal(t) // batch 43: owner actions are journal lines
 	b, fg, _, s := bot18(t)
 	ctx := context.Background()
 	fg.fail["mod"] = true
@@ -406,7 +404,7 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 	if v, _ := s.Meta(ctx, "dashboard_channel:"+testMain); v != "" {
 		t.Fatal("dashboard points at a channel that wasn't created:", v)
 	}
-	if strings.Contains(sentText(callsTo(calls, "POST", "/channels/modlog/messages")), "not created") || !strings.Contains(j.String(), "not created") { // batch 43
+	if !strings.Contains(sentText(callsTo(calls, "POST", "/channels/modlog/messages")), "not created") { // batch 54: the mod log
 		t.Fatal(sentText(calls))
 	}
 	delete(fg.fail, "mod")

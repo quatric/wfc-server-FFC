@@ -14,7 +14,7 @@ import (
 
 // Batch 38 item 8 (owner-approved, data-ideas insight "Regulars not seen 5+ days"): a regular is a linked player
 // (Discord account) with playtime on 3+ different server days (the game server's playtime rows, as for XP); one not
-// seen for 5+ days is "gone quiet". The mod dashboard shows the count only. `/admin regulars` (the owner, private)
+// seen for 5+ days is "gone quiet". The mod dashboard shows the count only. `/mod bot regulars` (mods, private)
 // lists them with the day they were last seen, so mods can nudge them in the server. The bot never DMs them.
 //
 // Read from the game server (one playtime call per linked player) at most once per regularsEvery; the last answer is
@@ -24,7 +24,7 @@ const (
 	RegularMinDays = 3
 	QuietDays      = 5
 	regularsEvery  = time.Hour
-	regularsShown  = 24 // names in /admin regulars (3 lines of 8)
+	regularsShown  = 24 // names in /mod bot regulars (3 lines of 8)
 )
 
 // QuietRegular: a regular not seen for QuietDays+ days.
@@ -115,7 +115,7 @@ func (b *Bot) quietRegulars(ctx context.Context) ([]QuietRegular, bool) {
 	return q, true
 }
 
-// RegularsText: the private /admin regulars answer (at most 5 lines).
+// RegularsText: the private /mod bot regulars answer (at most 5 lines).
 func RegularsText(q []QuietRegular) string {
 	if len(q) == 0 {
 		return fmt.Sprintf("**Regulars not seen %d+ days: 0**\nEvery player with %d+ days of play was on in the last %d days.", QuietDays, RegularMinDays, QuietDays)
@@ -152,11 +152,11 @@ func RegularsText(q []QuietRegular) string {
 var regularsSubcommand = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "regulars",
 	Description: "Regulars not seen for 5+ days, with their last day (private)"}
 
-func init() { adminCommand.Options = append(adminCommand.Options, regularsSubcommand) } // batch 43: /admin regulars
+// regularsSubcommand is /mod bot regulars (batch 54, zmod_groups.go).
 
-// cmdRegulars: /admin regulars (batch 43: the owner; was head mods; private; never pings).
+// cmdRegulars: /mod bot regulars (batch 54: every mod; batch 43 had it /admin; private; never pings).
 func (b *Bot) cmdRegulars(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	b.defer_(i, true)

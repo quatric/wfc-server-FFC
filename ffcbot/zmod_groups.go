@@ -8,12 +8,13 @@ import "github.com/bwmarrin/discordgo"
 //	/mod match create|set-score|void          (was /match)
 //	/mod restore list|resolve|dismiss|undo|check (was /restore)
 //	/mod tournament create|start|...          (was /tournament-admin)
-//	/admin setup channels|create_channels|consolidate (was /setup; consolidate is new, setup_channels.go; batch 43:
-//	                                          /admin setup, admin43.go)
+//	/mod setup channels|create_channels|consolidate (was /setup; consolidate is new, setup_channels.go; batch 43:
+//	                                          /admin setup; batch 54: /mod again, without mod_role, admin43.go)
+//	/mod bot stats|regulars|error-edit|error-list|transfer (batch 54: were /admin <sub>; they run as "/mod <sub>")
 //
 // next to the existing /mod subcommands. Discord allows 25 subcommands and groups per command and 25 per group; the
 // default member permission stays Manage Messages, and the bot's own checks stay the real gate (CanModerate,
-// CanRunTournament, and CanSetup = Manage Server for every setup subcommand).
+// CanRunTournament; batch 54: CanModerate for the bot and setup groups too, and only the owner changes mod_role).
 //
 // unwrapModGroup turns an interaction of a group back into the shape the old command had (name and options), before
 // anything else reads it, so the handlers, the cooldowns and the autocomplete keys (pickers.go "restore resolve ref")
@@ -24,9 +25,40 @@ import "github.com/bwmarrin/discordgo"
 // the "z" name.
 
 // modGroupOld: a group's name and the old command it stands for.
-var modGroupOld = map[string]string{"match": "match", "restore": "restore", "tournament": "tournament-admin", "setup": "setup"}
+var modGroupOld = map[string]string{"match": "match", "restore": "restore", "tournament": "tournament-admin", "setup": "setup",
+	modGroupBot: "mod"} // batch 54: /mod bot <sub> runs as the old /mod <sub>
 
-// setupSubcommands: /admin setup's subcommands (the old /setup options, create_channels:True and the new consolidate).
+// modGroupBot: /mod bot (batch 54): the bot tools that were /admin's.
+const modGroupBot = "bot"
+
+// botSubcommands (batch 54): /mod bot's subcommands, in order (errorSubcommands17b: error-edit and error-list).
+func botSubcommands() []*discordgo.ApplicationCommandOption {
+	out := []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "stats", Description: "What the bot did in the last 7 days"},
+		regularsSubcommand,
+	}
+	out = append(out, errorSubcommands17b...)
+	return append(out, &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "transfer",
+		Description: "Move a player's games and history to a new Discord account",
+		Options: []*discordgo.ApplicationCommandOption{
+			{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
+			{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
+		}})
+}
+
+// setupChannelOptions (batch 54): /mod setup channels' options: the old /setup options without mod_role (who is a mod
+// is the owner's: /admin mod-role).
+func setupChannelOptions() []*discordgo.ApplicationCommandOption {
+	var out []*discordgo.ApplicationCommandOption
+	for _, o := range setupCommand.Options {
+		if o.Name != "mod_role" && o.Name != "head_mod_role" {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// setupSubcommands: /mod setup's subcommands (the old /setup options, create_channels:True and the new consolidate).
 const (
 	setupSubChannels    = "channels"
 	setupSubCreate      = "create_channels"
@@ -40,7 +72,7 @@ func init() {
 	}
 	setupSubs := []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubChannels,
-			Description: "Set this server's channels, mod role, panel and boards", Options: setupCommand.Options},
+			Description: "Set this server's channels, panel and boards", Options: setupChannelOptions()},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubCreate,
 			Description: "Create #start-here, #battles and #mod (preview first)"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubConsolidate,
@@ -50,9 +82,10 @@ func init() {
 		group("match", "Fix a score, cancel a match, or enter one the server missed", matchCommand.Options),
 		group("restore", "Friend-code restore requests (a player's new save)", restoreCommand.Options),
 		group("tournament", "Run this server's tournament", tournamentAdminCommand.Options),
+		// Batch 54 (owner: "Mods should be able to do just about anything related to the discord bot"): were /admin's.
+		group("setup", "This server's bot channels and settings", setupSubs),
+		group(modGroupBot, "Bot stats, regulars, error texts, move a player's games", botSubcommands()),
 	)
-	// Batch 43: setup is the owner's (/admin setup, admin43.go).
-	adminCommand.Options = append(adminCommand.Options, group("setup", "This server's channels and settings", setupSubs))
 }
 
 // unwrapModGroup: for "/mod <group> <sub> ..." the data the old command had; ok = it was a group.
@@ -87,7 +120,7 @@ func unwrapInteraction(i *discordgo.InteractionCreate) {
 	if i.Type != discordgo.InteractionApplicationCommand && i.Type != discordgo.InteractionApplicationCommandAutocomplete {
 		return
 	}
-	if nd, ok := unwrapAdmin(i.ApplicationCommandData()); ok { // batch 43: admin43.go
+	if nd, ok := unwrapAdmin(i.ApplicationCommandData()); ok { // batch 43: admin43.go (batch 54: export, mod-role)
 		i.Data = nd
 		return
 	}

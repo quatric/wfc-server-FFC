@@ -17,7 +17,6 @@ import (
 var ccxID = regexp.MustCompile(`ccx:(go|no):[0-9]+:[0-9]+`)
 
 func TestBatch29ConsolidatePostgres(t *testing.T) {
-	j := captureJournal(t) // batch 43: owner actions are journal lines
 	b, fg, _, s := bot18(t)
 	ctx := context.Background()
 	// The old layout: every setting on its own channel (battle "battles" and log "modlog" come from the config).
@@ -33,11 +32,11 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 		}
 	}
 	// Members can't; the preview is private and lists the moves and the old channels.
-	b.onInteraction(b.s, slash(testMain, member("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
-	if out := sentText(fg.take()); !strings.Contains(out, OwnerAdminText) {
+	b.onInteraction(b.s, slash(testMain, member("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
+	if out := sentText(fg.take()); !strings.Contains(out, "Only mods") { // batch 54: every mod
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
+	b.onInteraction(b.s, slash(testMain, admin("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
 	calls := fg.take()
 	out := unesc29(sentText(calls))
 	for _, w := range []string{`"flags":64`, "Move this server to 3 channels?", "#start-here", "#battles", "#mod", "<#LB>",
@@ -101,8 +100,8 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 			t.Fatal("a channel was deleted:", c.Path)
 		}
 	}
-	if strings.Contains(sentText(callsTo(calls, "POST", "/channels/"+mod+"/messages")), "consolidate") || !strings.Contains(j.String(), "ran /admin setup consolidate") {
-		t.Fatal("batch 43: the journal, not the mod log in #mod", sentText(calls))
+	if !strings.Contains(sentText(callsTo(calls, "POST", "/channels/"+mod+"/messages")), "ran /mod setup consolidate") {
+		t.Fatal("batch 54: a mod action, in the mod log (now #mod)", sentText(calls))
 	}
 	for _, c := range calls {
 		if c.Method == "POST" && strings.HasSuffix(c.Path, "/messages") {
@@ -117,7 +116,7 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 		`"},{"id":"` + mod + `","name":"mod","type":0,"parent_id":"` + fg.byName("FFC BOT").ID + `"}]`
 	// Batch 52 (bot audit UX-11): a reused #mod that everyone can see is refused, nothing changed.
 	fg.take()
-	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
+	b.onInteraction(b.s, slash(testMain, admin("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
 	goID = ""
 	for _, id := range ccxID.FindAllString(sentText(fg.take()), -1) {
 		if strings.HasPrefix(id, "ccx:go:") {
@@ -131,7 +130,7 @@ func TestBatch29ConsolidatePostgres(t *testing.T) {
 	fg.channels = strings.Replace(fg.channels, `"name":"mod","type":0,`,
 		`"name":"mod","type":0,"permission_overwrites":[{"id":"`+testMain+`","type":0,"allow":"0","deny":"1024"}],`, 1)
 	fg.take()
-	b.onInteraction(b.s, slash(testMain, admin("9"), "admin", groupOpt("setup", subOpt("consolidate"))))
+	b.onInteraction(b.s, slash(testMain, admin("9"), "mod", groupOpt("setup", subOpt("consolidate"))))
 	goID = ""
 	for _, id := range ccxID.FindAllString(sentText(fg.take()), -1) {
 		if strings.HasPrefix(id, "ccx:go:") {

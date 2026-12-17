@@ -12,11 +12,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// /admin setup consolidate (batch 29, owner: "I like all your suggestions, but keep code and tierlist"): a server set
+// /mod setup consolidate (batch 29; batch 54: /mod again, owner: "I like all your suggestions, but keep code and tierlist"): a server set
 // up with the old nine channels moves to the three of the new layout (setup_channels.go createSlots):
 //   - Preview first (private, Move / Cancel for the asking admin, createChannelsTTL): which settings move where.
 //   - Move: the channels #start-here, #battles and #mod in the "FFC BOT" category are reused when they exist, else
-//     created with the same permissions as /admin setup create_channels; every setting is pointed at them (overwriting
+//     created with the same permissions as /mod setup create_channels; every setting is pointed at them (overwriting
 //     the old values); the Get-started panel, the looking-for-battle board and the mod dashboard are posted there
 //     (their old copies removed); the separate status embed and the live leaderboard are turned off (the panel shows
 //     the status and has a Leaderboard button). The answer lists the old channels the admin can now delete: the
@@ -85,7 +85,7 @@ func (b *Bot) consolidateState(ctx context.Context, g *GuildConfig) map[string]s
 	return cur
 }
 
-// cmdConsolidate: /admin setup consolidate (Manage Server already checked): the preview.
+// cmdConsolidate: /mod setup consolidate (the mod check already done): the preview.
 func (b *Bot) cmdConsolidate(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true) // Batch 52 (bot audit UX-5): about 8 meta reads come before the preview
 	ctx, cancel := b.ctx()
@@ -110,7 +110,7 @@ func (b *Bot) onConsolidateButton(i *discordgo.InteractionCreate, g *GuildConfig
 	if err != nil {
 		return
 	}
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	if parts[1] != i.Member.User.ID {
@@ -123,7 +123,7 @@ func (b *Bot) onConsolidateButton(i *discordgo.InteractionCreate, g *GuildConfig
 		return
 	}
 	if b.now().Sub(time.Unix(at, 0)) > createChannelsTTL {
-		b.replaceComponentMessage(i, "This preview has expired. Run `/admin setup consolidate` again. Nothing was changed.")
+		b.replaceComponentMessage(i, "This preview has expired. Run `/mod setup consolidate` again. Nothing was changed.")
 		return
 	}
 	if _, busy := createBusy.LoadOrStore(g.GuildID, true); busy {
@@ -228,19 +228,19 @@ func (b *Bot) consolidate(i *discordgo.InteractionCreate, g *GuildConfig) string
 		}
 	}
 	if len(bad) > 0 {
-		out = append(out, "Not moved (set them with `/admin setup channels`): "+strings.Join(bad, "; "))
+		out = append(out, "Not moved (set them with `/mod setup channels`): "+strings.Join(bad, "; "))
 	}
 	if len(old) > 0 {
 		out = append(out, "You can delete the old channels now: "+channelList(old)+". I never delete channels.")
 	}
-	b.ownerLog(mention(i.Member.User.ID) + " ran /admin setup consolidate in " + g.GuildID + ": the bot now uses " +
+	b.modLog(ctx, g.GuildID, mention(i.Member.User.ID)+" ran /mod setup consolidate: the bot now uses "+ // batch 54: a mod action
 		fmt.Sprintf("<#%s>, <#%s> and <#%s>.", ids["start-here"], ids["battles"], ids["mod"]))
 	log.Printf("consolidate in %s by %s: %d old channel(s) listed", g.GuildID, i.Member.User.ID, len(old))
 	return strings.Join(out, "\n") + "\n\n" + b.setupSummary(&cur)
 }
 
 // repointAll: every setting to its new channel, overwriting the old value (the database settings in one save, then
-// the panel, the board and the dashboard through their /admin setup code, which removes the old copies).
+// the panel, the board and the dashboard through their setup code, which removes the old copies).
 func (b *Bot) repointAll(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig, assign map[string]string) map[string]string {
 	bad := map[string]string{}
 	set := GuildSettings{GuildID: g.GuildID, LinksChannel: assign["links_channel"], BattleChannel: assign["battle_channel"],

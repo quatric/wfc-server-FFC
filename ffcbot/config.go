@@ -102,8 +102,8 @@ const (
 // approved server where either player is a member and ping each player only in their home server; mods of any
 // approved server settle disputes and run /match, /mod and /restore (the first decision wins); every server keeps
 // its own leaderboard view, level roles and tournaments. "main" is optional and legacy: it only supplies defaults
-// (the home server of players linked before batch 21 whose server is unknown, and the head-mod role when no server
-// sets head_mod_role). "trusted" is the older key for it.
+// (the home server of players linked before batch 21 whose server is unknown, and the server whose Administrators
+// may use /admin). "trusted" is the older key for it.
 type GuildConfig struct {
 	GuildID            string `json:"guild_id"`
 	Main               bool   `json:"main,omitempty"`    // legacy (batch 21): only for defaults (see above)
@@ -115,13 +115,13 @@ type GuildConfig struct {
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
 	// LogChannel: the mod log (every mod action of every server, season rollovers, bans; batch 43: no longer the bot's
-	// start or health alerts, which are journal-only). Optional; /admin setup can set it.
+	// start or health alerts, which are journal-only). Optional; /mod setup can set it.
 	LogChannel string `json:"log_channel,omitempty"`
 	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
 	// members). Empty = global (batch 21: the same default everywhere). /setup can override it.
 	WeeklyScope string `json:"weekly_scope,omitempty"`
-	// HeadModRole (batch 21): members with this role (or Administrator) in this server are head mods: only they
-	// change a result that is already final (/match set-score, /match void). Optional; see Config.HeadModRoles.
+	// HeadModRole (batch 21): was the head-mod role. Batch 54 (owner: "There are no owner and head mods, just mods"):
+	// read so old configs still load (any value), never used.
 	HeadModRole string `json:"head_mod_role,omitempty"`
 	GuildUX            // linked_role (config_batch17a.go)
 }
@@ -198,8 +198,7 @@ func (c *Config) Validate() error {
 		}
 		for name, v := range map[string]string{"links_channel": g.LinksChannel, "battle_channel": g.BattleChannel,
 			"leaderboard_channel": g.LeaderboardChannel, "modqueue_channel": g.ModQueueChannel,
-			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel,
-			"head_mod_role": g.HeadModRole} {
+			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel} { // batch 54: head_mod_role unchecked (unused)
 			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
 			}

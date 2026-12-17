@@ -76,12 +76,14 @@ func TestHowToModGuide(t *testing.T) {
 		"select **Decide score**", "select **Review**", "`/mod match fix-score`", "`/mod match enter`", "`/mod restore check`", "`/mod rating allow-pair`",
 		"`/mod rating same-person`", "`/mod rating cancel-pair`", "`/mod match cancel`",
 		"`/mod tier-set`", "`/mod tier-remove`", "`/mod tier-image`", "`/mod unlink-player`", "DNS (066.042.113.101)", "`/help error:<code>`",
-		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Problems with the server or the bot"} {
+		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Problems with the game server",
+		"`/mod bot transfer old:@old new:@new`", "select **Move it**", "`/mod bot`", "`/mod setup`"} { // batch 54
 		if !strings.Contains(d, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, bad := range []string{"/admin", "<@", "export", "stats", "transfer", "regulars", "error-edit", "setup", "R-code", "head mod"} {
+	// Batch 54: the bot tools are every mod's (/mod bot, /mod setup); only the owner's stay out.
+	for _, bad := range []string{"/admin", "<@", "export", "mod-role", "mod_role", "R-code", "head mod", "can't move"} {
 		if strings.Contains(strings.ToLower(d), bad) { // batch 53 (owner): no head mods at all
 			t.Errorf("owner or jargon %q in the guide", bad)
 		}
@@ -94,7 +96,7 @@ func TestHowToModGuide(t *testing.T) {
 	if strings.Count(h, "\n") > 8 || !strings.Contains(h, "**How to mod**") || !strings.Contains(h, "`/mod match fix-score`") {
 		t.Fatal(h)
 	}
-	for _, bad := range []string{"/admin", "setup", "export", "transfer", "regulars", "error-edit", "Manage Server", "<@"} {
+	for _, bad := range []string{"/admin", "export", "mod_role", "Manage Server", "<@"} { // batch 54: setup and transfer are /mod's
 		if strings.Contains(h, bad) {
 			t.Errorf("/help mods mentions %q", bad)
 		}

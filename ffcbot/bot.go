@@ -147,8 +147,8 @@ var commands = []*discordgo.ApplicationCommand{
 	adminCommand,
 }
 
-// setupCommand: the old /setup's options; since batch 29 they are /admin setup channels (commands29.go builds the
-// group). Kept as a command value so the batches that add options (hooks17b.go) still append here.
+// setupCommand: the old /setup's options; since batch 29 they are /mod setup channels (batch 54; mod_role is
+// /admin mod-role; zmod_groups.go builds the group). Kept as a command value so the batches that add options (hooks17b.go) still append here.
 var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where the public link messages go", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
@@ -167,11 +167,11 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 		modDashboardOption,  // batch 17c: mod_dashboard.go
 	}}
 
-// modCommand: moderation only (batch 43, owner: "mods are only for moderation and basic troubleshooting"): match
-// fixes, restores, tournaments, the rating allow-list, the tier list and unlinking a player on request. Server and bot
-// internals moved to /admin (admin43.go).
+// modCommand: match fixes, restores, tournaments, the rating allow-list, the tier list and unlinking a player on
+// request; batch 54 (owner: "Mods should be able to do just about anything related to the discord bot"): also the bot
+// tools (/mod bot) and this server's setup (/mod setup), which batch 43 had moved to /admin (zmod_groups.go).
 var modCommand = &discordgo.ApplicationCommand{
-	Name: "mod", Description: "Mods: fix matches, restores, tournaments, tier list", DefaultMemberPermissions: &permModOnly,
+	Name: "mod", Description: "Mods: matches, restores, tournaments, tier list, bot and setup", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings unlink)",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -181,20 +181,20 @@ var modCommand = &discordgo.ApplicationCommand{
 	},
 }
 
-// cmdMod: /mod <sub> and the /admin subcommands that reach it (admin43.go unwraps /admin into this shape). Each
-// handler checks its own gate: CanModerate for the mod ones, isOwnerAdmin for the /admin ones.
+// cmdMod: /mod <sub>, /mod bot <sub> and /admin export (zmod_groups.go and admin43.go unwrap them into this shape).
+// Each handler checks its own gate: CanModerate, and isOwnerAdmin for export (batch 54).
 func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
 	sub, opts := subOpts(d)
 	switch sub {
 	case "unlink-player":
 		b.cmdUnlinkPlayer(i, g, opts)
-	case "transfer": // batch 43: /admin transfer
+	case "transfer": // batch 54: /mod bot transfer (batch 43: /admin)
 		b.cmdTransfer(i, g, opts)
-	case "export": // batch 43: /admin export
+	case "export": // batch 43: /admin export (the owner's)
 		b.cmdExport(i, g)
-	case "stats": // batch 43: /admin stats
+	case "stats": // batch 54: /mod bot stats (batch 43: /admin)
 		b.cmdStats(i, g)
-	case "regulars": // batch 38: batch38_regulars.go; batch 43: /admin regulars
+	case "regulars": // batch 38: batch38_regulars.go; batch 54: /mod bot regulars
 		b.cmdRegulars(i, g)
 	case "tier-set", "tier-remove": // batch 22: tierlist.go
 		b.cmdTierMod(i, g, sub, opts)
@@ -334,7 +334,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 	}()
 	b.countInteraction(i)  // batch 38: counts only (batch38_usage.go)
-	if b.adminGate(i, g) { // batch 43: /admin only for the owner (admin43.go)
+	if b.adminGate(i, g) { // batch 43: /admin only for the owner (admin43.go); batch 54: moved paths answered there
 		return
 	}
 	unwrapInteraction(i)  // batch 29: /mod <group> ... reads as the old command (zmod_groups.go); batch 43: /admin too
@@ -498,7 +498,7 @@ func (b *Bot) answerAfterPanic(i *discordgo.InteractionCreate) {
 var linkErrors = map[string]string{
 	"bad_friend_code":         "That isn't a valid friend code. Type your own 12 digits from the game, like 123456 789012.",
 	"unknown_profile":         "This server hasn't seen that friend code online yet. Connect once (`/help` → **Connection help**), then try again.",
-	"linked_to_other_account": "That game is already linked to another Discord account. If it's yours, tell @totomam: they can move it.",
+	"linked_to_other_account": "That game is already linked to another Discord account. If it's yours, ask a mod: they can move it.", // batch 54: /mod bot transfer
 	"too_many_requests":       "You already have 3 codes waiting. Add one of them in the game, or try again in 15 minutes.",
 	"no_free_challenge":       "Linking is down right now. Please tell @totomam.",
 	"bad_discord_id":          "Linking is down right now. Please tell @totomam.",
@@ -828,9 +828,9 @@ func (b *Bot) boardNames(ctx context.Context, guildID string, board []*PlayerRat
 	return names, igns
 }
 
-// cmdStats: mods of any approved server (the counts cover every server); each bot event in the last 7 days.
+// cmdStats: /mod bot stats: mods of any approved server (the counts cover every server); each bot event in the last 7 days.
 func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	ctx, cancel := b.ctx()

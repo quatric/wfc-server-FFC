@@ -260,9 +260,8 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 			return
 		}
 		b.defer_(i, true) // the ownership checks come from the game server
-		// Batch 52 (bot audit M3): the head-mod check runs after the defer (it makes REST lookups in the other
-		// servers, which could miss Discord's 3 s).
-		if !b.headModDeferred(i, g) { // batch 38: every resolve is head mods only
+		// Batch 52 (bot audit M3): the mod check runs after the defer; batch 54: the mod check (no head mods).
+		if !b.headModDeferred(i, g) {
 			return
 		}
 		ctx, cancel := b.ctx()
@@ -456,13 +455,37 @@ func (b *Bot) releaseRestore(_ context.Context, ref int64, kind, mod string) {
 	}
 }
 
-// ownRestoreRefusal: batch 36 (red team) kept plain mods from resolving their OWN restore; batch 38 (owner-approved,
-// flagged by the builder since batch 21): every resolve is head mods only (the command, its Confirm button and the
-// dashboard's "Resolve onto" path). Dismiss, undo, list and check stay open to every mod. "" = go ahead; else the
-// answer for the mod. cs, ref and pid are no longer needed for the decision (kept for the callers).
-func (b *Bot) ownRestoreRefusal(_ context.Context, g *GuildConfig, member *discordgo.Member, _ []OwnerCheck, _ int64, _ uint32) string {
-	if b.isHeadMod(g, member) {
-		return ""
+// ownRestoreRefusal: batch 36 (red team) kept plain mods from resolving their OWN restore; batch 38 (owner-approved):
+// every resolve was head mods only (the command, its Confirm button and the dashboard's "Resolve onto" path). Batch
+// 54 (owner: "There are no owner and head mods, just mods"): every mod resolves, but never their own restore (as a mod
+// never decides their own match, PlayedIn): a check of the R-code names them as the player, or the target profile is
+// linked to their account. Dismiss, undo, list and check stay open to every mod. "" = go ahead; else the answer.
+// cs: the R-code's checks (nil = read them here).
+func (b *Bot) ownRestoreRefusal(ctx context.Context, g *GuildConfig, member *discordgo.Member, cs []OwnerCheck, ref int64, pid uint32) string {
+	if !b.isHeadMod(g, member) {
+		return HeadModActionText
 	}
-	return HeadModActionText
+	mod := member.User.ID
+	if cs == nil {
+		cs, _ = b.reviewChecks(ctx, []int64{ref})
+	}
+	for _, c := range cs {
+		if c.Ref == refText(ref) && c.DiscordID == mod {
+			return OwnRestoreText
+		}
+	}
+	ps, err := b.api.Profiles(ctx, mod)
+	if err != nil {
+		log.Printf("restore resolve %s: profiles of mod %s: %v", refText(ref), mod, err)
+		return "The game server didn't answer. Nothing changed."
+	}
+	for _, p := range ps {
+		if p.ProfileID == pid {
+			return OwnRestoreText
+		}
+	}
+	return ""
 }
+
+// OwnRestoreText (batch 54): why a mod can't resolve their own restore.
+const OwnRestoreText = "That's your own restore, so another mod has to decide it."

@@ -478,7 +478,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
-	case HelpMods: // batch 43 (owner): moderation and helping players only; server and bot matters are /admin's
+	case HelpMods: // batch 54 (owner: "Mods should be able to do just about anything related to the discord bot")
 		// Batch 53 (wording audit W112; owner: no head mods): the buttons' real names; no "head mods".
 		return strings.Join([]string{"**For mods**",
 			"• Everything that needs you is on the Mod dashboard post in #mod. Its **How to mod** button explains each case.",
@@ -487,7 +487,9 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• `/mod restore`: lost friend codes; `check` lets a player prove which save is theirs.",
 			"• `/mod tournament`: run this server's tournament. `/mod rating`: siblings on one console or Wi-Fi, one player with two accounts, cancel a pair's matches.",
 			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod unlink-player`: unlink a player's game.",
-			"• Every mod action goes to the mod log. Server or bot problems: ask @totomam."}, "\n")
+			// Batch 54: the bot tools are every mod's.
+			"• `/mod bot transfer`: move a player's games to a new Discord account. `/mod bot`: stats, error texts. `/mod setup`: this server's channels.",
+			"• Every mod action goes to the mod log. Game server problems: ask @totomam."}, "\n")
 	}
 	return ""
 }
@@ -1077,21 +1079,28 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 
 // ---------------------------------------------------------------- /transfer
 
-// /admin transfer (batch 16, owner): a confirm button first (only the mod who asked can press it), then the move, a
-// mod-log line with how to undo it. The undo is the same command the other way round, and it is only clean when
-// the new account had nothing before (no linked profile, no match): then moving everything back restores exactly
-// the old state. Otherwise an undo would also take the new account's own earlier profiles and matches, so the log
-// says to ask an admin instead.
+// /mod bot transfer (batch 16, owner; batch 54: every mod, was /admin): a confirm button first (only the mod who
+// asked can press it), then the move, a mod-log line with how to undo it. The undo is the same command the other
+// way round, and it is only clean when the new account had nothing before (no linked profile, no match): then moving
+// everything back restores exactly the old state. Otherwise an undo would also take the new account's own earlier
+// profiles and matches, so the log says to ask @totomam instead.
 
 const transferPrefix = "xfer:"
 
+// OwnTransferText (batch 54): a mod moving their own account (to or from it); like their own match, another mod does it.
+const OwnTransferText = "That's your own account, so another mod has to move it."
+
 func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	oldU, newU := optUser(b.s, opts, "old"), optUser(b.s, opts, "new")
 	if oldU == nil || newU == nil || oldU.ID == newU.ID {
 		b.replyEphemeral(i, "Pick two different accounts.")
+		return
+	}
+	if PlayedIn(i.Member.User.ID, oldU.ID, newU.ID) { // batch 54: a mod never moves to or from their own account
+		b.replyEphemeral(i, OwnTransferText)
 		return
 	}
 	b.defer_(i, true)
@@ -1106,7 +1115,7 @@ func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	undo := "It can be undone with the same command the other way round (" + mention(newU.ID) + " has no profile or match yet)."
 	if !clean {
 		undo = iconPrefix("ui_warn") + "Note: " + mention(newU.ID) + " already has profiles or matches: after this they are mixed, and an undo would move those too " +
-			"(ask an admin to sort it out by hand)."
+			"(ask @totomam to sort it out by hand)."
 	}
 	b.editReplyComps(i, fmt.Sprintf("**Move everything of %s to %s?** Their linked profiles, matches, tournament entries, settings "+
 		"and season results move; ratings are recalculated.\n%s", mention(oldU.ID), mention(newU.ID), undo),
@@ -1128,7 +1137,7 @@ func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
 	return n == 0 && err == nil, err
 }
 
-// onTransferConfirm: the confirm button of /admin transfer, "xfer:<old>:<new>:<mod>".
+// onTransferConfirm: the confirm button of /mod bot transfer, "xfer:<old>:<new>:<mod>".
 // transferRunning: "old:new" of the transfers running now (batch 52, bot audit UX-4).
 var transferRunning sync.Map
 
@@ -1139,11 +1148,15 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		return
 	}
 	oldID, newID, mod := parts[0], parts[1], parts[2]
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	if mod != i.Member.User.ID {
 		b.replyEphemeral(i, "That button isn't yours.")
+		return
+	}
+	if PlayedIn(mod, oldID, newID) { // batch 54
+		b.replyEphemeral(i, OwnTransferText)
 		return
 	}
 	// Batch 52 (bot audit UX-4): the button goes at once (as forget_me's), and one transfer per old:new runs at a
@@ -1181,7 +1194,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	b.rerenderLater("transfer", changed)
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
-		b.ownerLog(fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED",
+		b.modLogAll(ctx, fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED",
 			mention(mod), mention(oldID), moved, mention(newID)))
 		b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
 		return
@@ -1196,12 +1209,13 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	}
 	b.removeMemberRoles(ctx, oldID)
 	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
-	undo := fmt.Sprintf("Undo: `/admin transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
+	undo := fmt.Sprintf("Undo: `/mod bot transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
 	if !clean {
-		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask an admin.", mention(newID))
+		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask @totomam.", mention(newID))
 	}
-	b.ownerLog(fmt.Sprintf("%s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved, mention(newID),
-		b.serverLabel(g.GuildID), undo))
+	// Batch 54: a mod action, so the mod log (was the journal).
+	b.modLogAll(ctx, fmt.Sprintf("%s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved,
+		mention(newID), b.serverLabel(g.GuildID), undo))
 	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated. %s",
 		moved, mention(oldID), mention(newID), undo))
 }
@@ -1273,7 +1287,7 @@ func ExportTierCSV(ratings map[string]*PlayerRating) []byte {
 }
 
 func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go); batch 54: still the owner's (everyone's data)
 		return
 	}
 	b.defer_(i, true)

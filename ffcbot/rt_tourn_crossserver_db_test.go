@@ -10,7 +10,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// rtHeadRole: b17cBot with a head-mod role in the main server, so the main server's mod role is a plain mod's.
+// rtHeadRole: b17cBot with the old head-mod role in the main server (batch 54: ignored; every mod is what head
+// mods were).
 func rtHeadRole(t *testing.T, b *Bot) {
 	t.Helper()
 	cfg := *b.cfg()
@@ -21,8 +22,8 @@ func rtHeadRole(t *testing.T, b *Bot) {
 
 // RT (tournaments): a mod of server X (testMain) cannot touch server Y's (testOff) tournament through
 // /tournament-admin set-result, but /match create in X between Y's two players attaches to Y's open set
-// (tournamentForSession scans every server's running tournaments) and decides it. Batch 36: /match create is a
-// head mod's.
+// (tournamentForSession scans every server's running tournaments) and decides it. Batch 36: /match create was a
+// head mod's; batch 54 (owner: "There are no owner and head mods, just mods"): every mod's, so a mod of X may.
 func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	rtHeadRole(t, b)
@@ -42,18 +43,16 @@ func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 	}
 	// The bypass: /match create in X with Y's two players.
 	b.onInteraction(b.s, slash(testMain, xmod, "match", subOpt("create", userOpt("a", m0.A), userOpt("b", m0.B), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := sent17(rd.take()); !strings.Contains(out, HeadModActionText) {
+	if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) {
 		t.Error(out)
 	}
-	ms, _ = s.TMatches(ctx, tr.ID)
-	if ms[0].State == TMDone {
-		t.Fatalf("BUG: a mod of %s decided %s's tournament set #1 via /match create: winner %s %d-%d (decided by %q)",
-			testMain, testOff, ms[0].Winner, ms[0].AWins, ms[0].BWins, ms[0].DecidedBy)
+	if ms, _ = s.TMatches(ctx, tr.ID); ms[0].State != TMDone {
+		t.Fatal("batch 54: a mod of another server enters the set's match:", ms[0].State)
 	}
 }
 
-// Batch 36 (red team): /match set-score and void of a session attached to another server's tournament set need a
-// head mod (the preview and the Confirm); a plain mod of the tournament's own server may still manage it.
+// Batch 36 (red team): /match set-score and void of a session attached to another server's tournament set needed a
+// head mod; batch 54: every mod (any approved server) gets the preview; a player is refused.
 func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	rtHeadRole(t, b)
@@ -75,19 +74,23 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 		subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0)),
 		subOpt("void", intOpt("match", 961)),
 	} {
+		b.onInteraction(b.s, slash(testMain, member("557"), "match", sub))
+		if out := sent17(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, b17Prefix+"cf:") {
+			t.Errorf("FINDING: %s by a player: %s", sub.Name, out)
+		}
 		b.onInteraction(b.s, slash(testMain, xmod, "match", sub))
-		if out := sent17(rd.take()); !strings.Contains(out, HeadModActionText) || strings.Contains(out, b17Prefix+"cf:") {
-			t.Errorf("FINDING: %s from another server: %s", sub.Name, out)
+		if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) || !strings.Contains(out, b17Prefix+"cf:") {
+			t.Errorf("batch 54: %s from another server's mod: %s", sub.Name, out)
 		}
 	}
-	// A Confirm made up by hand: refused too.
-	id := CorrectionButtons(CorrSetScore, "555", 961, sc(2, 0, 0), time.Now())[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
-	b.onInteraction(b.s, button(testMain, xmod, id))
-	if out := sent17(rd.take()); !strings.Contains(out, HeadModActionText) {
+	// A Confirm made up by hand by a player: refused.
+	id := CorrectionButtons(CorrSetScore, "557", 961, sc(2, 0, 0), time.Now())[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
+	b.onInteraction(b.s, button(testMain, member("557"), id))
+	if out := sent17(rd.take()); !strings.Contains(out, "Only mods") {
 		t.Error("the Confirm:", out)
 	}
 	if m, _ := s.Match(ctx, 961); m.Report.State == StateFinal {
-		t.Fatal("FINDING: a plain mod of another server decided a tournament set's session")
+		t.Fatal("FINDING: a player decided a tournament set's session")
 	}
 	// The tournament's own server: the preview.
 	b.onInteraction(b.s, slash(testOff, ymod, "match", subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0))))

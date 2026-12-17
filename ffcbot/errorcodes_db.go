@@ -16,10 +16,10 @@ import (
 // already there (a mod's edit) are never overwritten, rows added to the Go table later are added. /error and the
 // "Explain FFC error" menu read the database copy (cached for errorCacheFor); while the database doesn't answer, or
 // holds no rows, they use the Go table.
-//   - /admin error-edit code:<n> (mods of any approved server, batch 21): a form with the title and the steps of the row /error shows for
+//   - /mod bot error-edit code:<n> (mods of any approved server, batch 21): a form with the title and the steps of the row /error shows for
 //     that code (a range row changes for the whole range); a code no row covers gets a new single-code row. The
 //     restore page stays the placeholder {restore_url}. Saved with the editor and time; every mod log gets a line.
-//   - /admin error-list (mods of any approved server, batch 21): every row, privately, with who edited it.
+//   - /mod bot error-list (mods of any approved server, batch 21): every row, privately, with who edited it.
 // The DNS flag and the source note are not editable (developers keep them in the Go table).
 
 const (
@@ -119,9 +119,9 @@ func (b *Bot) forgetErrorCache() {
 	b.b17.mu.Unlock()
 }
 
-// onErrorCommand: /admin error-edit and /admin error-list.
+// onErrorCommand: /mod bot error-edit and /mod bot error-list (batch 54; were /admin).
 func (b *Bot) onErrorCommand(i *discordgo.InteractionCreate, g *GuildConfig, sub string, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	if sub == "error-list" {
@@ -192,7 +192,7 @@ func ErrorModal(r ErrorRow) *discordgo.InteractionResponseData {
 
 // onErrorModal: the edit form came back.
 func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ModalSubmitInteractionData) {
-	if !b.requireOwnerAdmin(i, g) { // batch 43: /admin (admin43.go)
+	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(d.CustomID, errModalPrefix), ":")
@@ -219,12 +219,12 @@ func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 	}
 	b.forgetErrorCache()
 	log.Printf("mod %s edited error %s", i.Member.User.ID, rangeText(from, to))
-	b.ownerLog(fmt.Sprintf("%s edited the /help error text of %s: %s", mention(i.Member.User.ID), rangeText(from, to), escapeName(title)))
+	b.modLogAll(ctx, fmt.Sprintf("%s edited the /help error text of %s: %s", mention(i.Member.User.ID), rangeText(from, to), escapeName(title))) // batch 54: a mod action
 	cfg := b.cfg()
 	b.replyEphemeral(i, truncRunes("Saved. /help error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
 }
 
-// ErrorListText: /admin error-list.
+// ErrorListText: /mod bot error-list.
 func ErrorListText(rows []ErrorRow) string {
 	var lines []string
 	for _, r := range rows {
@@ -237,5 +237,5 @@ func ErrorListText(rows []ErrorRow) string {
 	if len(lines) == 0 {
 		return "The error table is empty (the built-in one is in use)."
 	}
-	return truncRunes("**/help error table** (`/admin error-edit code:<n>` to change one)\n"+strings.Join(lines, "\n"), 1990)
+	return truncRunes("**/help error table** (`/mod bot error-edit code:<n>` to change one)\n"+strings.Join(lines, "\n"), 1990)
 }

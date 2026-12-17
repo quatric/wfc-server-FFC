@@ -362,92 +362,83 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	}
 }
 
-// /match set-score and /match void of a FINAL match need a head mod; settling a live dispute doesn't.
+// /match set-score and /match void of a FINAL match needed a head mod (batch 21); batch 54 (owner: "There are no
+// owner and head mods, just mods"): every mod of any approved server, the old head_mod_role ignored; a player (or a
+// stale Confirm of someone who isn't a mod any more) is refused.
 func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	b, g, _, s := b21Bot(t)
 	ctx := context.Background()
-	m := &Match{ID: 921, A: "111", B: "222", StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now().Add(-50 * time.Minute), DurationS: 600}
-	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
-	_, _ = s.InsertMatch(ctx, m)
-	m.Report.SetScore(sc(2, 1, 0), "players", time.Now().Add(-40*time.Minute))
-	_ = s.SaveReport(ctx, m)
+	final := func(id int64) {
+		m := &Match{ID: id, A: "111", B: "222", StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now().Add(-50 * time.Minute), DurationS: 600}
+		m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+		_, _ = s.InsertMatch(ctx, m)
+		m.Report.SetScore(sc(2, 1, 0), "players", time.Now().Add(-40*time.Minute))
+		_ = s.SaveReport(ctx, m)
+	}
+	final(921)
 	d := &Match{ID: 922, A: "111", B: "333", StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now().Add(-50 * time.Minute), DurationS: 600}
 	d.Report = Report{EndedAt: d.EndedAt, State: StatePending}
 	_, _ = s.InsertMatch(ctx, d)
 	d.Report = Report{EndedAt: d.EndedAt, State: StateDisputed, ClaimA: sc(2, 0, 0), ClaimB: sc(0, 2, 0), DisputedAt: time.Now().Add(-30 * time.Minute)}
 	_ = s.SaveReport(ctx, d)
 	g.take()
-	offMod := member("501", testModRole)
-	// Default head mods: the legacy main server's mod role. An offshoot mod can't change the final match ...
-	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("void", intOpt("match", 921))))
-	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) || strings.Contains(out, "x17:cf:") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("set-score", intOpt("match", 921), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) {
-		t.Fatal(out)
-	}
-	// ... but settles the live dispute (preview, Confirm), logged in every server.
-	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("set-score", intOpt("match", 922), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	calls := g.calls21()
-	cf := ""
-	for _, id := range customIDs(calls) {
-		if strings.HasPrefix(id, "x17:cf:") {
-			cf = id
+	confirmOf := func() string {
+		for _, id := range customIDs(g.calls21()) {
+			if strings.HasPrefix(id, "x17:cf:") {
+				return id
+			}
 		}
+		return ""
 	}
+	// A player can't.
+	b.onInteraction(b.s, slash(testOff, member("500"), "match", subOpt("void", intOpt("match", 921))))
+	if out := g.out21(); !strings.Contains(out, "Only mods") || strings.Contains(out, "x17:cf:") {
+		t.Fatal(out)
+	}
+	offMod := member("501", testModRole)
+	// An offshoot mod changes the final match (preview, Confirm), decided in the offshoot ...
+	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("void", intOpt("match", 921))))
+	cf := confirmOf()
 	if cf == "" {
-		t.Fatal("no preview for a live dispute:", sentText(calls))
+		t.Fatal("an offshoot mod got no preview")
 	}
 	b.onInteraction(b.s, button(testOff, offMod, cf))
-	calls = g.calls21()
+	if got, _ := s.Match(ctx, 921); got.Report.State != StateVoid || got.DecidedIn != testOff {
+		t.Fatalf("%+v", got.Report)
+	}
+	g.take()
+	// ... and settles the live dispute, logged in every server.
+	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("set-score", intOpt("match", 922), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	if cf = confirmOf(); cf == "" {
+		t.Fatal("no preview for a live dispute")
+	}
+	b.onInteraction(b.s, button(testOff, offMod, cf))
+	calls := g.calls21()
 	if got, _ := s.Match(ctx, 922); got.Report.State != StateFinal || got.DecidedIn != testOff {
 		t.Fatalf("%+v", got.Report)
 	}
 	if len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 || len(callsTo(calls, "POST", "/channels/offlog/messages")) != 1 {
 		t.Fatal("set-score logged everywhere:", sentText(calls))
 	}
-	// A main-server mod (head mod by default) acting from the offshoot: their main-server roles count.
-	g.roles[testMain+":502"] = []string{testModRole}
-	b.onInteraction(b.s, slash(testOff, member("502", testModRole), "match", subOpt("void", intOpt("match", 921))))
-	calls = g.calls21()
-	cf = ""
-	for _, id := range customIDs(calls) {
-		if strings.HasPrefix(id, "x17:cf:") {
-			cf = id
-		}
-	}
-	if cf == "" {
-		t.Fatal("head mod got no preview:", sentText(calls))
-	}
-	// Confirm: the head mod's void lands, decided in the offshoot.
-	b.onInteraction(b.s, button(testOff, member("502", testModRole), cf))
-	if got, _ := s.Match(ctx, 921); got.Report.State != StateVoid || got.DecidedIn != testOff {
-		t.Fatalf("%+v", got.Report)
-	}
-	g.take()
-	// A configured head_mod_role replaces the default: now only that role (or Administrator where it is set).
+	// A configured head_mod_role changes nothing: the mod role still does it.
 	cfg := *b.cfg()
 	cfg.Guilds = append([]GuildConfig(nil), cfg.Guilds...)
 	cfg.Guilds[1].HeadModRole = "heads"
 	b.cfgp.Store(&cfg)
-	m3 := &Match{ID: 923, A: "111", B: "222", StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now().Add(-50 * time.Minute), DurationS: 600}
-	m3.Report = Report{EndedAt: m3.EndedAt, State: StatePending}
-	_, _ = s.InsertMatch(ctx, m3)
-	m3.Report.SetScore(sc(1, 0, 0), "players", time.Now().Add(-40*time.Minute))
-	_ = s.SaveReport(ctx, m3)
+	final(923)
+	g.take()
 	b.onInteraction(b.s, slash(testOff, member("502", testModRole), "match", subOpt("void", intOpt("match", 923))))
-	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) {
-		t.Fatal("the main mod role is no longer a head-mod role:", out)
-	}
-	b.onInteraction(b.s, slash(testOff, member("503", testModRole, "heads"), "match", subOpt("void", intOpt("match", 923))))
-	if out := g.out21(); !strings.Contains(out, "x17:cf:v:503:") {
+	if out := g.out21(); !strings.Contains(out, "x17:cf:v:502:") {
 		t.Fatal(out)
 	}
-	// A stale Confirm by someone who isn't a head mod (any more) is refused at Confirm.
-	stale := fmt.Sprintf("x17:cf:v:501:%d:923:-", time.Now().Unix())
-	b.onInteraction(b.s, button(testOff, offMod, stale))
-	if out := g.out21(); !strings.Contains(out, HeadModOnlyText) {
+	b.onInteraction(b.s, slash(testOff, member("503", "heads"), "match", subOpt("void", intOpt("match", 923))))
+	if out := g.out21(); strings.Contains(out, "x17:cf:") {
+		t.Fatal("the old head role alone:", out)
+	}
+	// A stale Confirm by someone who isn't a mod (any more) is refused at Confirm.
+	stale := fmt.Sprintf("x17:cf:v:504:%d:923:-", time.Now().Unix())
+	b.onInteraction(b.s, button(testOff, member("504"), stale))
+	if out := g.out21(); !strings.Contains(out, "Only mods") {
 		t.Fatal(out)
 	}
 	if got, _ := s.Match(ctx, 923); got.Report.State != StateFinal {
