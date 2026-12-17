@@ -118,13 +118,14 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool)
 
 // CorrectionButtons: Confirm / Cancel ("x17:cf:<kind>:<mod>:<unix>:<id>:<claim>", "x17:cx:<mod>").
 func CorrectionButtons(kind, mod string, id int64, claim string, now time.Time) []discordgo.MessageComponent {
-	style, label := discordgo.PrimaryButton, "Confirm"
+	// Batch 50 (wording audit P1): no "Cancel" button next to cancelling a match; the labels say what happens.
+	style, label, keep := discordgo.PrimaryButton, "Yes, change it", "Don't change it"
 	if kind == CorrVoid {
-		style, label, claim = discordgo.DangerButton, "Confirm void", "-"
+		style, label, keep, claim = discordgo.DangerButton, "Yes, cancel the match", "Keep the match", "-"
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: label, Style: style, CustomID: fmt.Sprintf("%scf:%s:%s:%d:%d:%s", b17Prefix, kind, mod, now.Unix(), id, claim)},
-		discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
+		discordgo.Button{Label: keep, Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
 	}}}
 }
 
@@ -231,7 +232,7 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 			return
 		}
 		b.ackUpdate(i)
-		b.replaceComponentMessage(i, "Cancelled: nothing changed.")
+		b.replaceComponentMessage(i, "Nothing changed.") // batch 50: "Cancelled" read as the match being cancelled
 		return
 	}
 	kind, mod, at, id, claim, ok := parseCorrection(customID)

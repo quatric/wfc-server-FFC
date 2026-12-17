@@ -16,8 +16,22 @@ func (b *Bot) onB17Button(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.onCorrectionButton(i, g, customID)
 	case strings.HasPrefix(rest, "sj:"), strings.HasPrefix(rest, "sl:"):
 		b.onSignupButton(i, g, rest)
-	case rest == "di" || rest == "df" || strings.HasPrefix(rest, "dd:") || strings.HasPrefix(rest, "ds:") || strings.HasPrefix(rest, "dt:") || strings.HasPrefix(rest, "ta:") ||
-		strings.HasPrefix(rest, "dr:") || strings.HasPrefix(rest, "rr:") || strings.HasPrefix(rest, "rd:"): // batch 43: rd = "Not theirs"
+	case isDashboardID(rest):
 		b.onDashboardButton(i, g, rest)
 	}
+}
+
+// isDashboardID: a Mod dashboard component (after the x17: prefix). Batch 50: "dh" = the How to mod menu (bot audit
+// UX-1: it wasn't routed, so every pick failed).
+func isDashboardID(rest string) bool {
+	switch rest {
+	case "di", "df", "dh":
+		return true
+	}
+	for _, p := range []string{"dd:", "ds:", "dt:", "ta:", "dr:", "rr:", "rd:"} { // batch 43: rd = "Not theirs"
+		if strings.HasPrefix(rest, p) {
+			return true
+		}
+	}
+	return false
 }

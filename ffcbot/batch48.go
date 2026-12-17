@@ -245,9 +245,9 @@ func VoidPairPreview(a, b string, ms []*Match) string {
 // voidPairButtons: Confirm / Cancel, through the correction buttons (kind CorrVoidPair; claim = "a-b").
 func voidPairButtons(mod, a, b string, now time.Time) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Confirm void", Style: discordgo.DangerButton,
+		discordgo.Button{Label: "Yes, cancel them", Style: discordgo.DangerButton, // batch 50 (wording audit P1)
 			CustomID: fmt.Sprintf("%scf:%s:%s:%d:0:%s-%s", b17Prefix, CorrVoidPair, mod, now.Unix(), a, b)},
-		discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
+		discordgo.Button{Label: "Keep them", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
 	}}}
 }
 

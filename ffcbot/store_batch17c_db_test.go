@@ -161,7 +161,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	}
 	// Cancel: nothing changes, the buttons go.
 	b.onInteraction(b.s, button(testMain, mod, ids[1]))
-	if out := sent17(fd.take()); !strings.Contains(out, "Cancelled: nothing changed.") || !strings.Contains(out, `"components":[]`) {
+	if out := sent17(fd.take()); !strings.Contains(out, "Nothing changed.") || !strings.Contains(out, `"components":[]`) {
 		t.Fatal(out)
 	}
 	// Confirm voids and replays.

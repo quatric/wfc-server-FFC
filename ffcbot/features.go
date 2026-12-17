@@ -469,7 +469,7 @@ func HelpTopic(_ *GuildConfig, topic string) string {
 		return DataPolicyText() // batch 17c: data_policy.go
 	case HelpMods: // batch 43 (owner): moderation and helping players only; server and bot matters are /admin's
 		return strings.Join([]string{"**For mods**",
-			"• Everything that needs you is on the mod dashboard. Its **How to mod** button explains each case.",
+			"• Everything that needs you is on the **Mod dashboard** post in #mod. Its **How to mod** button explains each case.",
 			"• Score disagreements: select **Decide**. The first mod to decide wins; another mod decides your own matches.",
 			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed (head mods: `enter`, matches that already counted).",
 			"• `/mod restore`: friend-code restore requests; `check` lets a player prove which save is theirs (head mods give the code back).",

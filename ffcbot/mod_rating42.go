@@ -70,6 +70,10 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 		b.replyEphemeral(i, "Pick two different players.")
 		return
 	}
+	if PlayedIn(i.Member.User.ID, pa, pb) { // batch 50 (bot audit M1): never about a mod's own pair
+		b.replyEphemeral(i, "That's your own pair, so another mod has to do this.")
+		return
+	}
 	switch opts[0].Name { // batch 48 (batch48.go)
 	case ratingSameSub, ratingNotSameSub:
 		b.cmdSamePerson(i, g, opts[0].Name, pa, pb)
