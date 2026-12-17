@@ -450,10 +450,10 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
-			"• Select **I want to battle** on the looking-for-battle board. Your friend code shows for 30 minutes, or until you select **Stop looking** or play.",
+			"• Select **I want to battle** on the looking-for-battle board. Your friend code shows for 30 minutes (or 1 or 2 hours), or until you select **Stop looking** or play.",
 			"• Then pick a tier (or **Other…** to type one). Select **I want to battle** again to change it.",
 			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• After a match, select **Ask for a rematch** on its post.",
+			"• **Challenge** someone: Apps → **Challenge to a battle** on a member, the board or `/profile`. After a match: **Ask for a rematch**.",
 			"• `/code` posts your friend code so others can add you."}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
@@ -861,6 +861,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		}
 	}
 	b.removeMemberRoles(ctx, user)
+	b.dropChallengePosts(ctx, user) // batch 60 (P8): find60.go
 	tomb := NewTombstone()
 	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered
 	// afterwards in the background (rerenderMember: b.mu per session, paced, its own long context).

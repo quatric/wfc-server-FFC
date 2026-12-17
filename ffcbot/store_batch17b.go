@@ -105,7 +105,8 @@ type LFBEntry struct {
 	Tier       string // batch 22: what they want to battle ("" = any tier)
 }
 
-// SetLFB adds or refreshes a member's entry (a refresh keeps "since", restarts the time and sets the tier).
+// SetLFB adds or refreshes a member's entry (a refresh keeps "since", restarts the time and sets the tier; batch 60:
+// a refresh never shortens a longer stay picked with the stay buttons, find60.go).
 // fresh=true when they weren't looking before (an expired entry not yet swept counts as gone), so the board may ping.
 func (s *Store) SetLFB(ctx context.Context, e LFBEntry) (fresh bool, err error) {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM lfb_entries WHERE discord_id = $1 AND expires_at <= $2`, e.DiscordID, e.Since); err != nil {
@@ -114,7 +115,7 @@ func (s *Store) SetLFB(ctx context.Context, e LFBEntry) (fresh bool, err error) 
 	err = s.pool.QueryRow(ctx, `INSERT INTO lfb_entries (discord_id, profile_id, name, friend_code, since, expires_at, tier)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (discord_id) DO UPDATE SET profile_id = EXCLUDED.profile_id, name = EXCLUDED.name,
-			friend_code = EXCLUDED.friend_code, expires_at = EXCLUDED.expires_at, tier = EXCLUDED.tier
+			friend_code = EXCLUDED.friend_code, expires_at = GREATEST(lfb_entries.expires_at, EXCLUDED.expires_at), tier = EXCLUDED.tier
 		RETURNING (xmax = 0)`, e.DiscordID, int64(e.ProfileID), e.Name, e.FriendCode, e.Since, e.ExpiresAt, e.Tier).Scan(&fresh)
 	return fresh, err
 }

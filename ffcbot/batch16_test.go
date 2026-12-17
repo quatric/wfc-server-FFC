@@ -227,7 +227,11 @@ func TestCommandList(t *testing.T) {
 		*c.DefaultMemberPermissions != discordgo.PermissionManageMessages {
 		t.Fatal("the mods' message menu is missing or not hidden")
 	}
-	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b)+1+1 { // batch 17b: + the two context menus; batch 43: + /admin; batch 57: + the mods' menu; batch 58: + Fix this match
+	// Batch 60 (P8): + the members' Apps menu "Challenge to a battle", for everyone (not hidden).
+	if c := byName[ChallengeMenu]; c == nil || c.Type != discordgo.UserApplicationCommand || c.DefaultMemberPermissions != nil {
+		t.Fatal("the challenge menu is missing or hidden")
+	}
+	if len(byName) != len(players)+len(mods)+1+len(contextMenus17b)+1+1+1 { // batch 17b: + the two context menus; batch 43: + /admin; batch 57: + the mods' menu; batch 58: + Fix this match; batch 60: + Challenge to a battle
 		t.Fatalf("unexpected commands: %d", len(byName))
 	}
 	subs := func(os []*discordgo.ApplicationCommandOption) string {

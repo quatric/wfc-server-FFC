@@ -324,8 +324,8 @@ func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
 		log.Printf("sticky: lfb entries: %v", err)
 		return
 	}
-	text, pings := b.lfbText(g, es, online), b.cfg().LFBPings(g)
-	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: LFBButtons(pings),
+	text, comps, key := b.lfbView(ctx, g, es, online) // batch 60: find60.go
+	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: comps,
 		AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: lfb board post in %s: %v", r.guildID, err)
@@ -340,7 +340,7 @@ func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
 	if st.shown == nil {
 		st.shown = map[string]string{}
 	}
-	st.shown[r.guildID] = lfbKey(text, pings)
+	st.shown[r.guildID] = key
 	st.mu.Unlock()
 	b.stickyDelete(ctx, r.channel, r.msgID)
 }

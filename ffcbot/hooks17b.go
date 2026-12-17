@@ -101,6 +101,9 @@ func (b *Bot) route17b(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 func (b *Bot) tick17b() {
 	b.errorCodesTick()
 	b.lfbTick()
+	cctx, ccancel := b.ctx()
+	b.challengeTick(cctx) // batch 60 (P8): challenges that ran out (find60.go)
+	ccancel()
 	b.tierTick()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -81,6 +81,9 @@ func (b *Bot) onContextMenu(i *discordgo.InteractionCreate, g *GuildConfig) bool
 	case FixMatchMenu: // batch 58 (M20): fix58.go
 		b.onFixMenu(i, g, d.TargetID)
 		return true
+	case ChallengeMenu: // batch 60 (P8): find60.go
+		b.onChallengeMenu(i, g, d.TargetID)
+		return true
 	case ExplainErrorMenu:
 		content := ""
 		if d.Resolved != nil && d.Resolved.Messages[d.TargetID] != nil {

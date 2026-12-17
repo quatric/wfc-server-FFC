@@ -239,9 +239,13 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 				comps = historyButton(target, 1)
 			}
 		}
-		if len(parts) > 0 {
-			b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
+		// Batch 60 (P8): [Challenge Tyra] (the challenge card checks everything when selected).
+		name := b.displayName(g.GuildID, target)
+		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{ChallengePlayerButton(target, name)}})
+		if len(parts) == 0 {
+			parts = append(parts, "Want a battle with **"+escapeName(name)+"**?")
 		}
+		b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
 	} else {
 		// Batch 56 (U2, U19): the public card has My matches (N); the rated matches left today, the matches waiting
 		// for your score and your last matches are one private reply (they were public under the card).

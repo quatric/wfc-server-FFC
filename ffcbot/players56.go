@@ -277,7 +277,8 @@ func (b *Bot) showBoardPrivately(i *discordgo.InteractionCreate, g *GuildConfig)
 		b.editReply(i, "Couldn't read the board. Try again in a minute.")
 		return
 	}
-	b.editReplyComps(i, b.lfbText(g, es, online), LFBButtons(b.cfg().LFBPings(g)))
+	text, comps, _ := b.lfbView(ctx, g, es, online) // batch 60: with the challenge select (find60.go)
+	b.editReplyComps(i, text, comps)
 }
 
 // ---------------------------------------------------------------- battle pings on/off (U28)
@@ -306,8 +307,8 @@ func (b *Bot) setBattlePings(i *discordgo.InteractionCreate, g *GuildConfig, wan
 	}
 	role := b.lfbRole(ctx, g.GuildID, true)
 	if role == "" {
-		b.editReplyComps(i, "Battle pings aren't working right now. The mods have been told.", nil) // batch 53 (wording audit W76)
-		b.modLog(ctx, g.GuildID, iconPrefix("ui_warn")+"Battle pings: the bot couldn't set up the battle-ping role here (it needs **Manage Roles**).")
+		b.editReplyComps(i, PingsBrokenText, nil) // batch 53 (wording audit W76); batch 60: one mod-log line in 6 hours
+		b.pingWarn(ctx, g.GuildID, "Battle pings: the bot couldn't set up the battle-ping role here (it needs **Manage Roles**).")
 		return
 	}
 	has := false
@@ -327,8 +328,8 @@ func (b *Bot) setBattlePings(i *discordgo.InteractionCreate, g *GuildConfig, wan
 		}
 		if err != nil {
 			log.Printf("lfb ping role toggle in %s: %v", g.GuildID, err)
-			b.editReplyComps(i, "Battle pings aren't working right now. The mods have been told.", nil)
-			b.modLog(ctx, g.GuildID, iconPrefix("ui_warn")+"Battle pings: the bot couldn't give or take the battle-ping role (its own role must be above it).")
+			b.editReplyComps(i, PingsBrokenText, nil)
+			b.pingWarn(ctx, g.GuildID, "Battle pings: the bot couldn't give or take the battle-ping role (its own role must be above it).")
 			return
 		}
 	}
@@ -370,18 +371,19 @@ func newCodeButton(user, fc string) discordgo.MessageComponent {
 	return discordgo.Button{Label: "New code", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "lk:n:" + user + ":" + fcDigits(fc)}
 }
 
-// LinkedNextButtons: what next after linking (P46): [Find a battle] [How battles work]. Anyone may select them
+// LinkedNextButtons: what next after linking (P46): [Find a battle] [Challenge someone] (batch 60) [How battles work]. Anyone may select them
 // (each answer is the presser's own, privately), so they also go under the public link post.
 func LinkedNextButtons() []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: "Find a battle", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:lfb"},
+		ChallengeSomeoneButton(), // batch 60 (P46, P8): find60.go
 		discordgo.Button{Label: "How battles work", Style: discordgo.SecondaryButton, CustomID: uxPrefix + helpBtnKind + ":" + HelpBattles},
 	}}}
 }
 
 // LinkedText: the private "linked" answer (name = the game's in-game name).
 func LinkedText(name string) string {
-	return iconPrefix("ui_check") + "**" + escapeName(name) + "** is linked to you.\nNext: find a battle, then report who won."
+	return iconPrefix("ui_check") + "**" + escapeName(name) + "** is linked to you.\nNext: find a battle or challenge someone, then report who won."
 }
 
 // LinkWaitingText: a pending link code, with the time left.

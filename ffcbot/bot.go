@@ -68,6 +68,7 @@ type Bot struct {
 	dash   dashState   // batch 17c: the mod dashboard (mod_dashboard.go)
 	b58    b58State    // batch 58: the waiting "Add a match" cards (fix58.go)
 	b59    b59State    // batch 59: the waiting tournament create / edit cards and nudge times (tourn59.go)
+	b60    b60State    // batch 60: one challenge sent at a time (find60.go)
 	sticky stickyState // batch 19: the panel and boards stay at the bottom (sticky.go)
 
 	cdn *http.Client // batch 23: downloads of a mod's tier-list image (tierimage.go); nil = a client with a timeout
@@ -471,6 +472,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onB58Component(i, g, id) // batch 58: fix58.go
 		case strings.HasPrefix(id, b59Prefix):
 			b.onB59Component(i, g, id) // batch 59: tourn59.go
+		case strings.HasPrefix(id, b60Prefix):
+			b.onB60Component(i, g, id) // batch 60: find60.go
 		case id == dnsSelectID: // batch 27: dns.go
 			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
@@ -1859,6 +1862,9 @@ func (b *Bot) tickMatch(id int64, now time.Time) {
 		m.Reminder, m.ReminderNamed = due, true
 		if err := b.store.SetMatchFlags(ctx, m); err == nil {
 			b.render(ctx, m)
+			if due == ReminderWindow {
+				b.scoreReminderPing(ctx, m) // batch 60 (P3): one ping, only the player who hasn't answered (find60.go)
+			}
 		}
 	}
 }
