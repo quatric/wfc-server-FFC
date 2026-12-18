@@ -122,6 +122,7 @@ func TestFFCPatchSlotsServe(t *testing.T) {
 				t.Fatal("footer missing")
 			}
 			noFooter := strings.Replace(body, footer, "", 1)
+			noFooter = withoutPatcherLinks(noFooter) // batch 66: the three approved patcher links only
 			for _, bad := range []string{"<script", "http://", "https://", "<img", "<link", "<iframe"} {
 				if strings.Contains(noFooter, bad) {
 					t.Fatal("has", bad)

@@ -78,6 +78,7 @@ func TestFFCPatchServes(t *testing.T) {
 		}
 	}
 	noFooter := strings.Replace(body, sourceFooterHTML(), "", 1)
+	noFooter = withoutPatcherLinks(noFooter) // batch 66: the three approved patcher links only
 	if noFooter == body {
 		t.Fatal("no source footer")
 	}
@@ -200,5 +201,22 @@ func TestFFCPatchFunnelCounts(t *testing.T) {
 	want := []string{"patch page 10.0.0.7", "patch ffc_online.xdelta 10.0.0.7"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("counted %q, want %q", got, want)
+	}
+}
+
+// withoutPatcherLinks removes the approved patcher links (batch 66, owner: "link a patch app ... for android, iPhone,
+// and pc"), so the no-outside-address check still catches anything else.
+func withoutPatcherLinks(body string) string {
+	for _, u := range ffcPatcherURLs {
+		body = strings.ReplaceAll(body, `href="`+u+`"`, "")
+	}
+	return body
+}
+
+func TestFFCPatcherLinks(t *testing.T) {
+	for _, u := range ffcPatcherURLs {
+		if !strings.HasPrefix(u, "https://") {
+			t.Fatal(u)
+		}
 	}
 }

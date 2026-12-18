@@ -228,11 +228,11 @@ The patch adds modded battles (you choose modded or original rules before each b
 <p>Your own copy of Fossil Fighters: Champions (USA) as an unmodified .nds file. This is a patch, not a game: it does
 nothing without your own copy.</p>
 <h2>PC (Windows, macOS, Linux)</h2>
-<ul><li>Use an xdelta patcher such as Delta Patcher: original file = your .nds, patch = the file above, then Apply.</li>
+<ul><li>Use an xdelta patcher such as <a href="https://github.com/marco-calautti/DeltaPatcher/releases" target="_blank" rel="noopener noreferrer">Delta Patcher</a>: original file = your .nds, patch = the file above, then Apply.</li>
 <li>Or on the command line: <code>xdelta3 -d -s original.nds patch.xdelta patched.nds</code></li></ul>
 <h2>Phone</h2>
-<ul><li>Android: UniPatcher (ROM = your .nds, patch = the file above).</li>
-<li>Any phone or tablet browser: Rom Patcher JS (choose your .nds and the patch, then Apply patch).</li></ul>
+<ul><li>Android: <a href="https://play.google.com/store/apps/details?id=org.emunix.unipatcher" target="_blank" rel="noopener noreferrer">UniPatcher</a> from Google Play (ROM = your .nds, patch = the file above).</li>
+<li>iPhone and iPad (or any browser): <a href="https://www.marcrobledo.com/RomPatcher.js/" target="_blank" rel="noopener noreferrer">Rom Patcher JS</a> in Safari, no app needed (choose your .nds and the patch, then Apply patch).</li></ul>
 <h2>Console</h2>
 <p>A game card can't be patched. Patch your .nds on a PC or phone first, then copy the patched file to your
 flashcart or to the SD card used by TWiLight Menu++ (DSi or 3DS) and set the DNS on the console.</p>

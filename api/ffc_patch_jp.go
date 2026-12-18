@@ -55,6 +55,7 @@ a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;bac
 		b.WriteString(html.EscapeString(p.notes))
 		b.WriteString("</pre></div>\n")
 	}
+	// Batch 66 (owner): each device's patcher is a link (Delta Patcher, UniPatcher, Rom Patcher JS).
 	// Batch 65 (owner: a Japanese review of this page: no repeats with the release box, 未改造 throughout, shorter and
 	// friendlier lines with a lead word per bullet, the DNS address in the setup step, a hint when it won't connect).
 	// The DS menu names stay exactly as the DS shows them (「DNS自動取得」→「いいえ」) so players can find them.
@@ -65,8 +66,9 @@ a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;bac
 	}
 	b.WriteString(`</p>
 <h2>パッチの当て方</h2>
-<ul><li><b>パソコン：</b>xdelta UI や Delta Patcher で、元の ROM とダウンロードしたパッチを選んで適用します。</li>
-<li><b>スマホ・タブレット：</b>ブラウザで Rom Patcher JS を開き、元の ROM とパッチを選んで「Apply patch」を押します。</li>
+<ul><li><b>パソコン：</b><a href="https://github.com/marco-calautti/DeltaPatcher/releases" target="_blank" rel="noopener noreferrer">Delta Patcher</a> や xdelta UI で、元の ROM とダウンロードしたパッチを選んで適用します。</li>
+<li><b>Android：</b>Google Play の <a href="https://play.google.com/store/apps/details?id=org.emunix.unipatcher" target="_blank" rel="noopener noreferrer">UniPatcher</a> で、元の ROM とパッチを選んで適用します。</li>
+<li><b>iPhone・iPad：</b>アプリは不要です。Safari で <a href="https://www.marcrobledo.com/RomPatcher.js/" target="_blank" rel="noopener noreferrer">Rom Patcher JS</a> を開き、元の ROM とパッチを選んで「Apply patch」を押します。</li>
 <li><b>コマンドライン：</b><code>xdelta3 -d -s original.nds patch.xdelta patched.nds</code></li></ul>
 <p class="mut">※チェックサムのエラーが出る場合は、別バージョンか、すでに改造済みの ROM の可能性があります。</p>
 <h2>遊び方</h2>
@@ -84,6 +86,14 @@ a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;bac
 </body></html>
 `)
 	return b.String()
+}
+
+// ffcPatcherURLs: the only outside addresses the patch pages link (batch 66): Delta Patcher (PC), UniPatcher
+// (Android, Google Play), Rom Patcher JS (iPhone/iPad and any browser). Links only; nothing is loaded from them.
+var ffcPatcherURLs = []string{
+	"https://github.com/marco-calautti/DeltaPatcher/releases",
+	"https://play.google.com/store/apps/details?id=org.emunix.unipatcher",
+	"https://www.marcrobledo.com/RomPatcher.js/",
 }
 
 // ffcNotesDNS: the server address from a notes.txt line naming the DNS ("プライマリー DNS：66.42.113.101"); "" if none.
