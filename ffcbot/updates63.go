@@ -27,6 +27,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 **Playing**
 • Battles between linked players post by themselves. Just select **Agree**, or **Report score** if it's off.
 • Playing on the modded ROM? Your scores fill in on their own.
+• Playing the Japanese version? The cross-play patch at **66.42.113.101/ffc/jp** lets you battle English players too.
 • Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
 • Want a specific opponent? Hold their name, then **Apps → Challenge to a battle**.
 • Forgot to report? **My matches** shows anything still waiting on you, and the bot sends one reminder.

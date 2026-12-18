@@ -32,3 +32,10 @@ func TestBatch63UpdatesChannelConfig(t *testing.T) {
 		t.Fatal("bad updates_channel accepted")
 	}
 }
+
+// Batch 64: the feature card names the Japanese cross-play patch.
+func TestBatch64CrossPlayLine(t *testing.T) {
+	if d := featureListEmbed().Description; !strings.Contains(d, "Playing the Japanese version? The cross-play patch at **66.42.113.101/ffc/jp** lets you battle English players too.") || len(d) > 4096 {
+		t.Fatal(len(d))
+	}
+}
