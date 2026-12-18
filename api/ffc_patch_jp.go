@@ -2,6 +2,7 @@ package api
 
 import (
 	"html"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -34,7 +35,7 @@ code,pre{font:12px/1.4 ui-monospace,monospace;word-break:break-all;white-space:p
 a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;background:var(--acc);color:#fff;text-decoration:none}
 </style></head><body>
 <h1>スーパーカセキホリダー 日米クロスプレイパッチ</h1>
-<p>このパッチを当てると、「ともだちと Wi-Fi たいせん」と「だれとでも Wi-Fi たいせん」で、海外版（北米版「Fossil Fighters: Champions」）のプレイヤーとも対戦できるようになります。日本版のプレイヤーとも、これまでどおり対戦できます。</p>
+<p>このパッチを当てると、「ともだちと Wi-Fi たいせん」や「だれとでも Wi-Fi たいせん」で、海外版（北米版「Fossil Fighters: Champions」）のプレイヤーとも対戦できるようになります。もちろん、これまでどおり日本版どうしの対戦も楽しめます。</p>
 <div class="box">
 <div>ファイル：<code>`)
 	b.WriteString(html.EscapeString(p.name))
@@ -54,27 +55,51 @@ a.btn{display:inline-block;margin-top:6px;padding:8px 16px;border-radius:6px;bac
 		b.WriteString(html.EscapeString(p.notes))
 		b.WriteString("</pre></div>\n")
 	}
+	// Batch 65 (owner: a Japanese review of this page: no repeats with the release box, 未改造 throughout, shorter and
+	// friendlier lines with a lead word per bullet, the DNS address in the setup step, a hint when it won't connect).
+	// The DS menu names stay exactly as the DS shows them (「DNS自動取得」→「いいえ」) so players can find them.
 	b.WriteString(`<h2>必要なもの</h2>
-<p>ご自身でお持ちの「スーパーカセキホリダー」Rev 1（ゲームコード VDEJ）から吸い出した、改造していない ROM（.nds ファイル）が必要です。このパッチにゲーム本体は含まれていないため、パッチだけでは遊べません。`)
+<p>ご自身のソフトから吸い出した、未改造の「スーパーカセキホリダー」Rev 1（ゲームコード VDEJ の .nds ファイル）をご用意ください。パッチ単体では遊べません（ゲーム本体は同梱されていません）。`)
 	if hasNotes {
-		b.WriteString(`元の ROM の SHA-1 は、上のリリース情報で確認できます。`)
+		b.WriteString(`吸い出したあとは、上のリリース情報の SHA-1 と一致するか確認しておくと安心です。`)
 	}
 	b.WriteString(`</p>
 <h2>パッチの当て方</h2>
-<ul><li>パソコン：xdelta UI や Delta Patcher を使い、元のファイルに元の ROM、パッチにダウンロードしたファイルを選んで適用します。</li>
-<li>スマートフォン・タブレット：ブラウザで Rom Patcher JS を開き、元の ROM とパッチを選んで「Apply patch」（パッチを適用）を押します。</li>
-<li>コマンドライン：<code>xdelta3 -d -s original.nds patch.xdelta patched.nds</code></li></ul>
-<p class="mut">チェックサムのエラーが出る場合は、元の ROM が別のバージョンか、すでに改造されている可能性があります。</p>
+<ul><li><b>パソコン：</b>xdelta UI や Delta Patcher で、元の ROM とダウンロードしたパッチを選んで適用します。</li>
+<li><b>スマホ・タブレット：</b>ブラウザで Rom Patcher JS を開き、元の ROM とパッチを選んで「Apply patch」を押します。</li>
+<li><b>コマンドライン：</b><code>xdelta3 -d -s original.nds patch.xdelta patched.nds</code></li></ul>
+<p class="mut">※チェックサムのエラーが出る場合は、別バージョンか、すでに改造済みの ROM の可能性があります。</p>
 <h2>遊び方</h2>
-<ul><li>必ず DS モードで起動してください。エミュレーターでは DSi モードを選ばないでください。</li>
-<li>DS・DSi・3DS 本体で遊ぶ場合は、パッチを当てたファイルをフラッシュカートに入れて起動してください。市販のゲームカードにはパッチを当てられません。</li>
-<li>「Wi-Fiコネクション設定」で接続先の「DNS自動取得」を「いいえ」にし、「プライマリーDNS」にこのサーバーのアドレスを入力してから接続してください。アドレスは上のリリース情報に記載しています。</li>
-<li>海外のプレイヤーの名前は、日本版で表示できる文字数に合わせて短縮して表示されます。</li>
-<li>エラーが出たときは、<a href="/ffc/errors">エラーコード一覧</a>（英語）をご覧ください。</li></ul>
+<ul><li><b>起動モード：</b>必ず DS モードで起動してください（エミュレーターでも DSi モードには対応していません）。</li>
+<li><b>実機で遊ぶ場合：</b>パッチを当てた ROM をフラッシュカートに入れて起動してください（市販のゲームカードには直接当てられません）。</li>
+<li><b>DNS 設定：</b>「Wi-Fiコネクション設定」で「DNS自動取得」を「いいえ」にし、「プライマリーDNS」に `)
+	if dns := ffcNotesDNS(p.notes); dns != "" {
+		b.WriteString(`<code>` + html.EscapeString(dns) + `</code>`)
+	} else {
+		b.WriteString(`このサーバーのアドレス`)
+	}
+	b.WriteString(` を入力してください。</li>
+<li><b>名前の表示：</b>海外のプレイヤーの名前は、日本版で表示できる文字数に合わせて短縮されます。</li>
+<li><b>困ったときは：</b>つながらない場合は、DNS の入力と DS モードで起動しているかを確認してください。エラーコードは<a href="/ffc/errors">エラーコード一覧</a>（英語）で調べられます。</li></ul>
 </body></html>
 `)
 	return b.String()
 }
+
+// ffcNotesDNS: the server address from a notes.txt line naming the DNS ("プライマリー DNS：66.42.113.101"); "" if none.
+func ffcNotesDNS(notes string) string {
+	for _, line := range strings.Split(notes, "\n") {
+		if !strings.Contains(strings.ToUpper(line), "DNS") {
+			continue
+		}
+		if m := reNotesIPv4.FindString(line); m != "" {
+			return m
+		}
+	}
+	return ""
+}
+
+var reNotesIPv4 = regexp.MustCompile(`\b\d{1,3}(\.\d{1,3}){3}\b`)
 
 // ffcCommaInt writes n with thousands separators (352,470), as Japanese pages show byte counts.
 func ffcCommaInt(n int64) string {

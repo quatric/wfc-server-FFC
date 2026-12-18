@@ -250,10 +250,10 @@ func TestFFCPatchJPPageContent(t *testing.T) {
 	dir := ffcPatchSlotTestDir(t, ffcPatchJP)
 	os.WriteFile(filepath.Join(dir, "ffc_xplay_jp.xdelta"), []byte("VCD\xd6 jp"), 0o644)
 	body := slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
-	for _, want := range []string{"スーパーカセキホリダー", "「ともだちと Wi-Fi たいせん」と「だれとでも Wi-Fi たいせん」", "海外版",
-		"日本版のプレイヤーとも、これまでどおり", "北米版", "プライマリーDNS", "Rev 1", "VDEJ", "Rom Patcher JS", "xdelta UI", "Delta Patcher", "DS モード",
-		"DSi モードを選ばないで", "フラッシュカート", "短縮して表示", "アドレスは上のリリース情報に記載しています。",
-		`href="/ffc/errors"`, "パッチをダウンロード"} {
+	for _, want := range []string{"スーパーカセキホリダー", "「ともだちと Wi-Fi たいせん」や「だれとでも Wi-Fi たいせん」", "海外版",
+		"日本版どうしの対戦も楽しめます", "北米版", "「DNS自動取得」を「いいえ」", "「プライマリーDNS」に このサーバーのアドレス を入力", "Rev 1", "VDEJ", "未改造",
+		"Rom Patcher JS", "xdelta UI", "Delta Patcher", "DS モード", "DSi モードには対応していません", "フラッシュカート", "短縮されます",
+		"つながらない場合は", `href="/ffc/errors"`, "パッチをダウンロード", "<b>パソコン：</b>", "<b>起動モード：</b>"} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
@@ -261,9 +261,10 @@ func TestFFCPatchJPPageContent(t *testing.T) {
 	if strings.Contains(body, "<pre>") || strings.Contains(body, "SHA-1") {
 		t.Fatal("notes box / SHA-1 hint shown without notes.txt")
 	}
-	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("元ROM SHA-1: 0123abcd"), 0o644)
+	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("パッチ前の SHA-1：0123abcd\nプライマリー DNS：66.42.113.101\n"), 0o644)
 	body = slotPage(ffcPatchJP, "GET", "/ffc/jp").Body.String()
-	for _, want := range []string{`<div class="mut">リリース情報</div>`, "元ROM SHA-1: 0123abcd", "SHA-1 は、上のリリース情報"} {
+	for _, want := range []string{`<div class="mut">リリース情報</div>`, "パッチ前の SHA-1：0123abcd", "上のリリース情報の SHA-1 と一致するか",
+		"「プライマリーDNS」に <code>66.42.113.101</code> を入力"} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
@@ -289,6 +290,16 @@ func TestFFCCommaInt(t *testing.T) {
 	for n, w := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 352470: "352,470", 16777216: "16,777,216"} {
 		if g := ffcCommaInt(n); g != w {
 			t.Errorf("%d: %s", n, g)
+		}
+	}
+}
+
+// Batch 65: the DNS address is read from the notes' DNS line only.
+func TestFFCNotesDNS(t *testing.T) {
+	for notes, want := range map[string]string{"プライマリー DNS：66.42.113.101": "66.42.113.101", "接続先（プライマリーDNS）：1.2.3.4\n": "1.2.3.4",
+		"SHA-1：66.42.113.101": "", "": ""} {
+		if got := ffcNotesDNS(notes); got != want {
+			t.Fatal(notes, got)
 		}
 	}
 }
