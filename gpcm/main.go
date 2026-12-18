@@ -1,6 +1,7 @@
 package gpcm
 
 import (
+	"bytes"
 	"encoding/gob"
 	"os"
 	"strings"
@@ -198,26 +199,34 @@ func HandlePacket(index uint64, data []byte) {
 		}
 	}()
 
-	// Enforce maximum buffer size
-	length := len(session.ReadBuffer) + len(data)
-	if length > 0x4000 {
-		logging.Error(session.ModuleName, "Buffer overflow")
-		return
-	}
-
 	session.ReadBuffer = append(session.ReadBuffer, data...)
 
-	// Packets can be received in fragments, so make sure we're at the end of a packet
-	if string(session.ReadBuffer[max(0, length-7):length]) != `\final\` {
+	// Packets can be received in fragments, and the frontend hands them over in 1 KiB reads, so a read
+	// rarely ends exactly on a message end when the client sends many commands at once (a DS game
+	// re-sends one addbuddy per saved friend at every login: ~66 bytes each, 255 friends = ~17 KB).
+	// Handle every complete message now and keep only the unfinished tail, so the limit below applies
+	// to one unfinished message instead of to the whole burst.
+	end := bytes.LastIndex(session.ReadBuffer, []byte(`\final\`))
+	if end < 0 {
+		// Enforce maximum buffer size
+		if len(session.ReadBuffer) > 0x4000 {
+			logging.Error(session.ModuleName, "Buffer overflow")
+			session.ReadBuffer = []byte{}
+			session.replyError(ErrParse)
+		}
 		return
 	}
+	end += len(`\final\`)
+	length := end
+	packet := session.ReadBuffer[:end]
+	session.ReadBuffer = append([]byte{}, session.ReadBuffer[end:]...)
 
 	builder := strings.Builder{}
 	builder.Grow(length)
 
 	// Copy one rune at a time to enforce ASCII (rather than UTF-8)
 	for i := 0; i < length; i++ {
-		if session.ReadBuffer[i] == 0 {
+		if packet[i] == 0 {
 			logging.Error(session.ModuleName, "Null byte in packet")
 			logging.Error(session.ModuleName, "Raw data:", string(data))
 			session.replyError(ErrParse)
@@ -225,11 +234,10 @@ func HandlePacket(index uint64, data []byte) {
 			return
 		}
 
-		builder.WriteRune(rune(session.ReadBuffer[i]))
+		builder.WriteRune(rune(packet[i]))
 	}
 
 	message := builder.String()
-	session.ReadBuffer = []byte{}
 
 	commands, err := common.ParseGameSpyMessage(message)
 	if err != nil {

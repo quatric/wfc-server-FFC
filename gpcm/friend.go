@@ -61,6 +61,10 @@ func (g *GameSpySession) getAuthorizedFriendIndex(profileId uint32) int {
 }
 
 const (
+	// Most friends one session may list. The friend list lives only in memory for the session (the
+	// client re-sends it at every login), so this bounds memory and the per-command search cost.
+	maxFriendListLen = 512
+
 	// addFriendMessage = "\r\n\r\n|signed|00000000000000000000000000000000"
 
 	// Message used by DS games and some Wii games
@@ -102,8 +106,14 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 		return
 	}
 
-	// TODO: Add a limit
 	if !g.isFriendAdded(uint32(newProfileId)) {
+		if len(g.FriendList) >= maxFriendListLen {
+			// DS games keep at most 255 friends in a save (Fossil Fighters: Champions, even modded), so
+			// this only stops a client from growing the list without end. Not an error to the client:
+			// DWC ignores addbuddy errors anyway.
+			logging.Warn(g.ModuleName, "Friend list full, ignoring add of", aurora.Cyan(strNewProfileId))
+			return
+		}
 		g.FriendList = append(g.FriendList, uint32(newProfileId))
 	}
 
