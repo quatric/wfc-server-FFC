@@ -72,6 +72,13 @@ type Config struct {
 	// with stock US and stock JP games; stock US and stock JP still never meet (xplay.go). Off unless set;
 	// independent of Enabled.
 	XplayJP bool `json:"xplay_jp"`
+
+	// RelayCrossRegion (batch 67, owner 2026-12-18): when a match pairs two different FFC regions (US VDEE and JP
+	// VDEJ), broker it through the server as a relay so the two stock consoles can play without either one being
+	// patched, and transcode the team packet between the two layouts (the relay/transcoder itself is added later,
+	// from the decomp design doc + JP ROM map). Off until that lands. Same-region matches stay direct P2P. This flag
+	// only gates WHICH matches relay; it delivers no code to any console.
+	RelayCrossRegion bool `json:"relay_cross_region"`
 }
 
 // Suggested on-values for the friend-match keys (FFC.md).
