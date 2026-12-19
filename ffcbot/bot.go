@@ -2377,7 +2377,11 @@ func CodeText(ps []Profile, ign string) (string, bool) {
 	}
 	var lines []string
 	for _, p := range sel {
-		lines = append(lines, fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode)))
+		line := fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode))
+		if ov := otherVersionLine(p); ov != "" { // batch 74: the other version's code, for cross-region friends
+			line += "\n" + ov
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n"), true
 }
