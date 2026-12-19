@@ -42,6 +42,12 @@ type legStats struct {
 	msgsIn      int
 	bytesIn     int
 	connected   time.Time
+	// Batch 76: timelines (ms since start), so lag spikes and drops can be placed in the battle.
+	rttAt     []float64 // when each rttMs sample was taken
+	resentAt  []float64 // when the relay resent a message to this console
+	firstMsg  time.Time // first game message from this console
+	lastMsg   time.Time // last message from this console
+	lastHeard time.Time // last datagram of any kind (keepalives too): who went silent first
 }
 
 // recEvent is one message a console sent, as the relay received it (before transcoding).
@@ -55,17 +61,18 @@ type recEvent struct {
 }
 
 type recorder struct {
-	start     time.Time
-	pids      [2]uint32
-	regs      [2]xplay.Region
-	legs      [2]legStats
-	procUs    []float64 // datagram arrival -> forwarded message handed to the peer, microseconds
-	events    []recEvent
-	bytes     int
-	dropped   int // messages not kept because of recMaxBytes
-	connected bool
-	done      bool
-	last      time.Time // last message from either console: the match's end (eviction comes later)
+	start      time.Time
+	pids       [2]uint32
+	regs       [2]xplay.Region
+	legs       [2]legStats
+	procUs     []float64 // datagram arrival -> forwarded message handed to the peer, microseconds
+	events     []recEvent
+	bytes      int
+	dropped    int // messages not kept because of recMaxBytes
+	connected  bool
+	done       bool
+	sameRegion bool      // batch 76: relayed only to be recorded (relay_all)
+	last       time.Time // last message from either console: the match's end (eviction comes later)
 }
 
 func newRecorder(p *pair) *recorder {
@@ -94,6 +101,11 @@ func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now
 		return
 	}
 	rc.last = now
+	g := &rc.legs[idx]
+	if g.firstMsg.IsZero() {
+		g.firstMsg = now
+	}
+	g.lastMsg = now
 	rc.legs[idx].msgsIn++
 	rc.legs[idx].bytesIn += len(msg)
 	if rc.bytes+len(msg) > recMaxBytes {
@@ -104,6 +116,40 @@ func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now
 	rc.events = append(rc.events, recEvent{
 		T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, raw: msg,
 	})
+}
+
+// ms is t as milliseconds since the match was registered (0 when t is unset).
+func (rc *recorder) ms(t time.Time) float64 {
+	if t.IsZero() {
+		return 0
+	}
+	return float64(t.Sub(rc.start).Microseconds()) / 1000
+}
+
+func (rc *recorder) rtt(idx int, v float64, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	if len(rc.legs[idx].rttMs) < recMaxSamples {
+		rc.legs[idx].rttMs = append(rc.legs[idx].rttMs, v)
+		rc.legs[idx].rttAt = append(rc.legs[idx].rttAt, rc.ms(now))
+	}
+}
+
+func (rc *recorder) resent(idx int, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	rc.legs[idx].retransmits++
+	if len(rc.legs[idx].resentAt) < recMaxSamples {
+		rc.legs[idx].resentAt = append(rc.legs[idx].resentAt, rc.ms(now))
+	}
+}
+
+func (rc *recorder) heard(idx int, now time.Time) {
+	if rc != nil && idx >= 0 && idx <= 1 {
+		rc.legs[idx].lastHeard = now
+	}
 }
 
 func pct(s []float64, p float64) float64 {
@@ -143,6 +189,10 @@ type LegSummary struct {
 	GapsIn       int     `json:"gaps_in"`
 	MessagesIn   int     `json:"messages_in"`
 	BytesIn      int     `json:"bytes_in"`
+	ConnectedMs  float64 `json:"connected_ms"`  // console finished the handshake (ms since the match was registered)
+	FirstMsgMs   float64 `json:"first_msg_ms"`  // first message
+	LastMsgMs    float64 `json:"last_msg_ms"`   // last message
+	LastHeardMs  float64 `json:"last_heard_ms"` // last datagram of any kind
 }
 
 // Summary is the header line of a match record (and the basis of the log line).
@@ -155,6 +205,8 @@ type Summary struct {
 	ProcMaxUs  float64       `json:"relay_proc_max_us"`
 	OneWayMs   float64       `json:"relayed_one_way_typical_ms"` // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
 	OneWayMin  float64       `json:"relayed_one_way_best_ms"`    // same from the minimum RTTs
+	SameRegion bool          `json:"same_region"`                // relayed only for recording (relay_all)
+	FirstGone  int           `json:"first_silent_leg"`           // the leg whose console went silent first (-1 unknown)
 	Events     int           `json:"events"`
 	Dropped    int           `json:"events_not_kept"`
 	RecordFile string        `json:"-"`
@@ -174,7 +226,16 @@ func (rc *recorder) summary(end time.Time) Summary {
 		g := rc.legs[i]
 		s.Legs[i] = LegSummary{PID: rc.pids[i], Region: regionName(rc.regs[i]), RTTSamples: len(g.rttMs),
 			RTTMinMs: minOf(g.rttMs), RTTP50Ms: pct(g.rttMs, .5), RTTP95Ms: pct(g.rttMs, .95), RTTMaxMs: pct(g.rttMs, 1),
-			Retransmits: g.retransmits, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn}
+			Retransmits: g.retransmits, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn,
+			ConnectedMs: rc.ms(g.connected), FirstMsgMs: rc.ms(g.firstMsg), LastMsgMs: rc.ms(g.lastMsg), LastHeardMs: rc.ms(g.lastHeard)}
+	}
+	s.SameRegion = rc.sameRegion
+	s.FirstGone = -1
+	if a, b := rc.legs[0].lastHeard, rc.legs[1].lastHeard; !a.IsZero() && !b.IsZero() && !a.Equal(b) {
+		s.FirstGone = 0
+		if b.Before(a) {
+			s.FirstGone = 1
+		}
 	}
 	s.OneWayMs = (s.Legs[0].RTTP50Ms+s.Legs[1].RTTP50Ms)/2 + s.ProcP50Us/1000
 	s.OneWayMin = (s.Legs[0].RTTMinMs+s.Legs[1].RTTMinMs)/2 + s.ProcP50Us/1000
@@ -203,12 +264,36 @@ func (rc *recorder) finish(end time.Time) {
 	if RecordDir == "" {
 		return
 	}
-	if err := writeRecord(RecordDir, s, rc.events); err != nil {
+	if err := writeRecord(RecordDir, s, rc.events, rc.timelines()); err != nil {
 		logging.Error("RELAY", "writing match record:", err)
 	}
 }
 
-func writeRecord(dir string, s Summary, events []recEvent) error {
+// timeline is one per-leg series written after the events: {"leg":0,"series":"rtt_ms","points":[[t,v],...]}.
+type timeline struct {
+	Leg    int          `json:"leg"`
+	Series string       `json:"series"`
+	Points [][2]float64 `json:"points"`
+}
+
+func (rc *recorder) timelines() []timeline {
+	var out []timeline
+	for i := 0; i < 2; i++ {
+		g := rc.legs[i]
+		rt := timeline{Leg: i, Series: "rtt_ms"}
+		for k := range g.rttMs {
+			rt.Points = append(rt.Points, [2]float64{g.rttAt[k], g.rttMs[k]})
+		}
+		rs := timeline{Leg: i, Series: "resent"}
+		for _, t := range g.resentAt {
+			rs.Points = append(rs.Points, [2]float64{t, 1})
+		}
+		out = append(out, rt, rs)
+	}
+	return out
+}
+
+func writeRecord(dir string, s Summary, events []recEvent, tls []timeline) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
@@ -228,6 +313,9 @@ func writeRecord(dir string, s Summary, events []recEvent) error {
 		e := events[i]
 		e.Hex, e.raw = hex.EncodeToString(e.raw), nil
 		err = enc.Encode(e)
+	}
+	for i := 0; err == nil && i < len(tls); i++ {
+		err = enc.Encode(tls[i])
 	}
 	if err == nil {
 		err = bw.Flush()

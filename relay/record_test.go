@@ -78,13 +78,28 @@ func TestRelayRecordsMatch(t *testing.T) {
 	if s.OneWayMs <= 0 || s.ProcP50Us <= 0 {
 		t.Fatalf("no latency figures: %+v", s)
 	}
+	if s.SameRegion || s.Legs[0].ConnectedMs <= 0 || s.Legs[1].LastMsgMs < s.Legs[1].FirstMsgMs || s.Legs[0].LastHeardMs <= 0 {
+		t.Fatalf("batch 76 fields: %+v", s)
+	}
 	var evs []recEvent
+	var tls []timeline
 	for sc.Scan() {
+		if strings.Contains(sc.Text(), `"series"`) {
+			var tl timeline
+			if err := json.Unmarshal(sc.Bytes(), &tl); err != nil {
+				t.Fatal(err)
+			}
+			tls = append(tls, tl)
+			continue
+		}
 		var e recEvent
 		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
 			t.Fatal(err)
 		}
 		evs = append(evs, e)
+	}
+	if len(tls) != 4 || tls[0].Series != "rtt_ms" || len(tls[0].Points) != s.Legs[0].RTTSamples {
+		t.Fatalf("timelines %+v", tls)
 	}
 	var sawUS, sawJP bool
 	for _, e := range evs {

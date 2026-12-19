@@ -86,6 +86,13 @@ type Config struct {
 	// relayed, so a cross-region pair can be tried on specific consoles before a global rollout. Empty = every
 	// cross-region pair relays. Read live, so it (and relay_cross_region) can be changed with no restart.
 	RelayTestProfiles []uint32 `json:"relay_test_profiles"`
+
+	// RelayAll (batch 76, owner 2026-12-19: "run everyone through the relay and collect as much data as
+	// possible"): also relay same-region FFC matches (US-US, JP-JP), so every battle is measured and recorded.
+	// Needs relay_cross_region on too (that stays the master switch: off = nothing relays). Same-region relayed
+	// traffic is forwarded untouched. Read live. The relay's own safety switch turns it off by itself for 30
+	// minutes after 3 relayed matches in a row fail to connect (relay.SameRegionAllowed).
+	RelayAll bool `json:"relay_all"`
 }
 
 // Suggested on-values for the friend-match keys (FFC.md).

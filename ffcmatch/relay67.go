@@ -33,9 +33,15 @@ func RelayWanted(codeA, codeB string) bool {
 // allowlist: when relay_test_profiles is set, ONLY matches where both profile ids are in that list relay, so
 // a cross-region pair can be validated on chosen consoles before global rollout (empty list = all
 // cross-region pairs). Read live (every ~5s), so the allowlist and the on/off flag both change with no restart.
+//
+// Batch 76: with relay_all on, a same-region FFC pair (both codes known) relays too, for measurement and
+// recording. The caller (natneg) also checks the relay's safety switch for same-region pairs.
 func RelayAllowedForPair(codeA, codeB string, pidA, pidB uint32) bool {
 	c := GetConfig()
-	if !c.RelayCrossRegion || !CrossRegionCodes(codeA, codeB) {
+	if !c.RelayCrossRegion {
+		return false
+	}
+	if !CrossRegionCodes(codeA, codeB) && !(c.RelayAll && knownFFCRegion(codeA) && knownFFCRegion(codeB)) {
 		return false
 	}
 	if len(c.RelayTestProfiles) == 0 {
