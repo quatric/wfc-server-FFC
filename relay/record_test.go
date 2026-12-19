@@ -143,9 +143,20 @@ func TestRecordCapsAndPrune(t *testing.T) {
 	for _, n := range []string{"20261201-000000_1_2.jsonl.gz", "20261202-000000_1_2.jsonl.gz", "20261203-000000_1_2.jsonl.gz"} {
 		_ = os.WriteFile(filepath.Join(dir, n), make([]byte, 100), 0o600)
 	}
-	pruneRecords(dir, 250)
+	pruneRecords(dir, 250, recMaxAge, time.Now())
 	left, _ := filepath.Glob(filepath.Join(dir, "*.jsonl.gz"))
 	if len(left) != 2 || strings.Contains(strings.Join(left, ","), "20261201") {
 		t.Fatalf("prune left %v", left)
+	}
+	// Age: a record older than 90 days goes even when the directory is small.
+	oldT := time.Now().Add(-91 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(dir, "20261202-000000_1_2.jsonl.gz"), oldT, oldT)
+	pruneRecords(dir, 1<<30, recMaxAge, time.Now())
+	left, _ = filepath.Glob(filepath.Join(dir, "*.jsonl.gz"))
+	if len(left) != 1 || !strings.Contains(left[0], "20261203") {
+		t.Fatalf("age prune left %v", left)
+	}
+	if recMaxBytes > 4<<20 || recMaxAge != 90*24*time.Hour {
+		t.Fatal("caps loosened")
 	}
 }

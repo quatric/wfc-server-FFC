@@ -28,9 +28,10 @@ var RecordDir = "logs/relay"
 
 // Caps keep one match (or a hostile peer on the public port) from using unbounded memory or disk.
 var (
-	recMaxBytes   = 32 << 20 // raw message bytes kept per match; beyond this only counts are kept
-	recMaxSamples = 20000    // timing samples kept per series
+	recMaxBytes   = 4 << 20 // raw message bytes kept per match (held raw, hex only when written); beyond this only counts
+	recMaxSamples = 20000   // timing samples kept per series
 	recDirMax     = int64(2 << 30)
+	recMaxAge     = 90 * 24 * time.Hour // records hold names, nicknames and full battle logs: deleted after 90 days
 )
 
 type legStats struct {
@@ -50,6 +51,7 @@ type recEvent struct {
 	Rel  bool    `json:"rel"`  // reliable (DWC) or unreliable
 	Kind uint16  `json:"kind"` // DWC kind: 1 game data, 2-4 DWC matching
 	Hex  string  `json:"hex"`
+	raw  []byte  // held raw in memory; Hex is filled only when the record is written
 }
 
 type recorder struct {
@@ -100,7 +102,7 @@ func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now
 	}
 	rc.bytes += len(msg)
 	rc.events = append(rc.events, recEvent{
-		T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, Hex: hex.EncodeToString(msg),
+		T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, raw: msg,
 	})
 }
 
@@ -223,7 +225,9 @@ func writeRecord(dir string, s Summary, events []recEvent) error {
 		Summary Summary `json:"summary"`
 	}{s})
 	for i := 0; err == nil && i < len(events); i++ {
-		err = enc.Encode(events[i])
+		e := events[i]
+		e.Hex, e.raw = hex.EncodeToString(e.raw), nil
+		err = enc.Encode(e)
 	}
 	if err == nil {
 		err = bw.Flush()
@@ -241,12 +245,12 @@ func writeRecord(dir string, s Summary, events []recEvent) error {
 	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
 		return err
 	}
-	pruneRecords(dir, recDirMax)
+	pruneRecords(dir, recDirMax, recMaxAge, time.Now())
 	return nil
 }
 
-// pruneRecords deletes the oldest records while the directory is over max bytes.
-func pruneRecords(dir string, max int64) {
+// pruneRecords deletes records older than maxAge, then the oldest while the directory is over max bytes.
+func pruneRecords(dir string, max int64, maxAge time.Duration, now time.Time) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -263,6 +267,10 @@ func pruneRecords(dir string, max int64) {
 		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) > maxAge {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
 			continue
 		}
 		fs = append(fs, fi{e.Name(), info.Size()})
