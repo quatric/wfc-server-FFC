@@ -183,7 +183,8 @@ the same home connection.</li>
 while a ban on that profile is still running); event records and the restore page too.</li>
 <li>Scrambled network codes: deleted after 30 days.</li>
 <li>Full battle records: kept on the server for 90 days, and copied to a private archive that only the server
-team can open, where they are kept.</li>
+team can open, where they are kept until you ask us to remove them: ask a mod on our Discord and we delete your
+battle records from the server and the archive.</li>
 <li>Friend codes, names, battle reports, device IDs and ownership checks: kept.</li>
 {{COUNTRY_KEPT}}<li>Never a precise location.</li>
 <li>Server log files are kept for about 30 days.</li>

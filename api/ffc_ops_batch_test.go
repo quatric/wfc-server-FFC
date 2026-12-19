@@ -69,7 +69,7 @@ func TestFFCInfoPages(t *testing.T) {
 		if rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("X-Frame-Options") != "DENY" {
 			t.Fatal(path, "missing security headers")
 		}
-		if path == "/ffc/privacy" && (!strings.Contains(body, "Scrambled network codes: deleted after 30 days.") || !strings.Contains(body, "Full battle records: kept on the server for 90 days") || !strings.Contains(body, "same home connection")) {
+		if path == "/ffc/privacy" && (!strings.Contains(body, "Scrambled network codes: deleted after 30 days.") || !strings.Contains(body, "Full battle records: kept on the server for 90 days") || !strings.Contains(body, "ask us to remove them") || !strings.Contains(body, "same home connection")) {
 			t.Fatal("privacy page: no network history (batch 49)")
 		}
 		if !strings.Contains(body, "Source code (AGPL-3.0)") || !strings.Contains(body, `href="/ffc/privacy"`) {
