@@ -51,9 +51,6 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 
 			// Same-home pair (same_home.go): with natneg_same_home_local, the first attempt for a pair of
 			// profiles sends each console the other's local address; every other case sends the public one.
-			att := session.decideSameHome(moduleName, sender, destination)
-			useLocal := att != nil && att.useLocal
-
 			// Cross-region relay (batch 68): decide once whether this pair goes through the server relay. When
 			// it does, both consoles are handed the relay's address instead of each other's. Off / same-region
 			// / unresolved all leave this "", i.e. normal direct P2P with no behaviour change.
@@ -61,6 +58,14 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 				session.RelayEndpoint = relayEndpointFor(moduleName, sender, destination)
 			}
 			relayEndpoint := session.RelayEndpoint
+
+			// Batch 78: the same-home decision only for a direct match. For a relayed one the local address is
+			// never sent, so recording it as a local-address attempt would store the relay's result as that.
+			var att *sameHomeAttempt
+			if relayEndpoint == "" {
+				att = session.decideSameHome(moduleName, sender, destination)
+			}
+			useLocal := att != nil && att.useLocal
 
 			fast, slow, fastTries, maxTries := connectResend, connectSlowResend, connectFastTries, connectMaxTries
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
@@ -140,9 +145,14 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 	if !cross {
 		// Batch 77 A/B test: a random share of same-region battles relays, the rest go direct (control). The arm
 		// is logged for every battle (profile ids only) so the two groups can be compared afterwards.
-		arm, fresh := abArmForPair(uint32(a), uint32(b), time.Now(), func() string {
-			return abArm(r.SameRegionAllowed(), ffcmatch.GetConfig().RelayAllShare(), abRoll())
-		})
+		// Batch 78: the safety switch wins over a pair's held group (a failing pair that keeps retrying must go
+		// direct while it is paused), and "direct_paused" is never held past the pause.
+		arm, fresh := "direct_paused", true
+		if r.SameRegionAllowed() {
+			arm, fresh = abArmForPair(uint32(a), uint32(b), time.Now(), func() string {
+				return abArm(true, ffcmatch.GetConfig().RelayAllShare(), abRoll())
+			})
+		}
 		if fresh {
 			logging.Notice(moduleName, "A/B same-region arm="+arm+" a="+pidA+" b="+pidB)
 		}
@@ -150,7 +160,7 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 			return ""
 		}
 	}
-	r.ExpectPair(uint32(a), regionOf(gameA), uint32(b), regionOf(gameB))
+	r.ExpectPairCookie(sender.Cookie, uint32(a), regionOf(gameA), uint32(b), regionOf(gameB))
 	what := "Cross-region relay for"
 	if !cross {
 		what = "Same-region relay (recording) for"

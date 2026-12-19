@@ -129,22 +129,22 @@ func TestRecordKarn(t *testing.T) {
 	p.rec = newRecorder(p)
 	l := &link{pr: p, idx: 0, sendSeq: 1}
 	l.pending = []*outMsg{{seq: 1, firstSent: time.Now(), resent: true}}
-	l.ack(1)
+	l.ack(2) // ack = next seq expected
 	if len(p.rec.legs[0].rttMs) != 0 {
 		t.Fatal("sample from a resent message")
 	}
 	l.pending = []*outMsg{{seq: 2, firstSent: time.Now().Add(-30 * time.Millisecond)}}
-	l.ack(2)
+	l.ack(3)
 	if g := p.rec.legs[0].rttMs; len(g) != 1 || g[0] < 29 {
 		t.Fatalf("samples %v", g)
 	}
 	// An unbound link (no pair) records nothing and does not panic.
-	(&link{sendSeq: 1, pending: []*outMsg{{seq: 1}}}).ack(1)
+	(&link{sendSeq: 1, pending: []*outMsg{{seq: 1}}}).ack(2)
 }
 
 func TestRecordCapsAndPrune(t *testing.T) {
 	old := recMaxBytes
-	recMaxBytes = 10
+	recMaxBytes = 100 // one 8-byte message plus its 64-byte overhead fits, a second does not
 	defer func() { recMaxBytes = old }()
 	p := &pair{pidA: 1, pidB: 2, created: time.Now()}
 	rc := newRecorder(p)

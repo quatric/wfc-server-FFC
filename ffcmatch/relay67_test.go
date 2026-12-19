@@ -55,12 +55,18 @@ func TestRelayAllowedForPair(t *testing.T) {
 	if !RelayAllowedForPair("VDEE", "VDEJ", 100, 200) {
 		t.Fatal("both ids listed: should relay")
 	}
-	if RelayAllowedForPair("VDEE", "VDEJ", 100, 999) {
-		t.Fatal("one id not listed: must not relay")
+	// Batch 78: a cross-region pair relays even when not listed (direct, it would crash); the list scopes
+	// same-region relaying only.
+	if !RelayAllowedForPair("VDEE", "VDEJ", 100, 999) || !RelayAllowedForPair("VDEE", "VDEJ", 1, 2) {
+		t.Fatal("cross-region pair not relayed under a test list")
 	}
-	if RelayAllowedForPair("VDEE", "VDEJ", 1, 2) {
-		t.Fatal("neither id listed: must not relay")
+	allOn := restricted
+	allOn.RelayAll = true
+	SetConfigForTest(allOn)
+	if !RelayAllowedForPair("VDEE", "VDEE", 100, 200) || RelayAllowedForPair("VDEE", "VDEE", 100, 999) {
+		t.Fatal("test list must scope same-region relaying")
 	}
+	SetConfigForTest(restricted)
 
 	off := restricted
 	off.RelayCrossRegion = false

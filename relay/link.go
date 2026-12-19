@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"wwfc/logging"
 	"wwfc/relay/gt2"
 	"wwfc/relay/xplay"
 )
@@ -58,6 +59,12 @@ type link struct {
 	queued []queuedMsg // messages held for this link's console before it finished its handshake
 
 	lastSeen time.Time // for idle eviction (the relay port is public)
+	dead     bool      // batch 78: closed by the console or stopped acking; removed at the next tick
+
+	// Batch 78 dial fallback: the relay connected out to this console (it waits for an incoming connection);
+	// clientChallenge is the challenge the relay sent, to check the console's answer.
+	outbound        bool
+	clientChallenge []byte
 }
 
 // dwcChunk is the max DWC data chunk (DWCi_InitTransport = 0x5b9). Each reliable DWC message is sent as an
@@ -95,12 +102,14 @@ type queuedMsg struct {
 const maxPending = 256
 
 func newLink(r *Relay, addr netAddr, key string) *link {
-	return &link{r: r, addr: addr, addrKey: key, sendSeq: 1, lastSeen: time.Now()}
+	return &link{r: r, addr: addr, addrKey: key, sendSeq: 0, lastSeen: time.Now()} // batch 78: GT2 starts at seq 0
 }
 
+// ackField is the ack GT2 piggybacks and sends: the NEXT seq expected (batch 78, gt2Message.c; it was "last
+// received", which left the console resending its newest message forever).
 func (l *link) ackField() uint16 {
 	if l.recvInit {
-		return l.recvExpected - 1
+		return l.recvExpected
 	}
 	return 0
 }
@@ -112,7 +121,13 @@ func (l *link) enqueueReliable(out *[]outPacket, t byte, payload []byte) {
 	l.sendSeq++
 	data := gt2.BuildReliable(l.prefixLen, t, seq, l.ackField(), payload)
 	if len(l.pending) >= maxPending {
-		l.pending = l.pending[1:] // drop the oldest unacked rather than grow without bound
+		// The console has stopped acking. Dropping a message would leave a permanent gap it can never get past,
+		// so the link is marked dead instead (evicted at the next tick) and the oldest is dropped meanwhile.
+		l.pending = l.pending[1:]
+		if !l.dead {
+			l.dead = true
+			logging.Warn("RELAY", "a console stopped acking; dropping its link")
+		}
 	}
 	now := time.Now()
 	l.pending = append(l.pending, &outMsg{seq: seq, data: data, lastSent: now, firstSent: now})
@@ -129,8 +144,8 @@ func (l *link) ack(ackSeq uint16) {
 	kept := l.pending[:0]
 	var newest *outMsg
 	for _, m := range l.pending {
-		if gt2.SNDiff(ackSeq, m.seq) < 0 {
-			kept = append(kept, m) // ackSeq is behind this seq -> still unacked
+		if gt2.SNDiff(m.seq, ackSeq) >= 0 {
+			kept = append(kept, m) // ack is the next seq the console expects: this one and later are still unacked
 		} else if newest == nil || m.firstSent.After(newest.firstSent) {
 			newest = m
 		}
@@ -157,11 +172,7 @@ func (l *link) detectPrefix(dgram []byte) bool {
 		l.prefixLen, l.prefixKnown = 0, true
 		return true
 	}
-	if len(dgram) >= 4 && dgram[2] == 0xfe && dgram[3] == 0xfe {
-		l.prefixLen, l.prefixKnown = 2, true
-		return true
-	}
-	return false
+	return false // batch 78: the 2-byte prefix is Xbox VDP only (gt2Message.c); never guess it from a stray datagram
 }
 
 // handle processes one datagram from this console. The relay mutex is held; network sends are collected
@@ -170,9 +181,16 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 	l.lastSeen = time.Now()
 	l.rec().heard(l.idx, l.lastSeen)
 	if !l.prefixKnown && !l.detectPrefix(dgram) {
-		return // not a GT2 control datagram and no handshake yet: ignore
+		l.r.noteUnknown(dgram) // batch 78: logged (rate-limited) so a missed protocol step shows up
+		return                 // not a GT2 control datagram and no handshake yet: ignore
 	}
 
+	// Batch 78: unreliable app data that itself begins fe fe arrives escaped as fe fe fe fe ... (GT2_WIRE_SPEC
+	// §5, gti2SendAppUnreliable). Unescape it; sendRawUnreliable escapes it again for the peer.
+	if p := l.prefixLen; len(dgram) >= p+4 && dgram[p] == 0xfe && dgram[p+1] == 0xfe && dgram[p+2] == 0xfe && dgram[p+3] == 0xfe {
+		l.recvUnreliable(dgram[p+2:], out)
+		return
+	}
 	frame, ok := gt2.ParseControl(dgram, l.prefixLen)
 	if !ok {
 		// Raw unreliable app data (§5: no DWC header): transcode and forward.
@@ -184,10 +202,22 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 		switch frame.Type {
 		case gt2.TypeAck:
 			if len(frame.Payload) >= 2 {
-				l.ack(binary.LittleEndian.Uint16(frame.Payload))
+				l.ack(gt2.Order.Uint16(frame.Payload))
+			}
+		case gt2.TypeNack:
+			// Batch 78: the console is missing [min, max] (max optional): resend those now.
+			if len(frame.Payload) >= 2 {
+				lo := gt2.Order.Uint16(frame.Payload)
+				hi := lo
+				if len(frame.Payload) >= 4 {
+					hi = gt2.Order.Uint16(frame.Payload[2:])
+				}
+				l.resendRange(out, lo, hi)
 			}
 		case gt2.TypePing:
-			l.sendUnreliable(out, gt2.TypePong, nil)
+			l.sendUnreliable(out, gt2.TypePong, frame.Payload) // batch 78: a Pong echoes the Ping's payload
+		case gt2.TypeClosed:
+			l.closed(out) // batch 78: the console has closed this connection
 		}
 		return
 	}
@@ -201,11 +231,11 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 	switch {
 	case frame.Seq == l.recvExpected:
 		l.recvExpected++
-		l.sendUnreliable(out, gt2.TypeAck, le16(l.recvExpected-1))
+		l.sendUnreliable(out, gt2.TypeAck, ackBytes(l.recvExpected))
 		l.deliver(frame, out)
 	case gt2.SNDiff(frame.Seq, l.recvExpected) < 0:
 		// Already delivered; re-ack so a stuck sender moves on.
-		l.sendUnreliable(out, gt2.TypeAck, le16(l.recvExpected-1))
+		l.sendUnreliable(out, gt2.TypeAck, ackBytes(l.recvExpected))
 		if rc := l.rec(); rc != nil {
 			rc.legs[l.idx].dupIn++
 		}
@@ -240,13 +270,82 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 		if pid, ok := parsePID(frame.Payload[gt2.ChallengeLen:]); ok {
 			l.bindToPair(pid)
 		}
+		if !l.bound {
+			logging.Warn("RELAY", "a console connected with no registered match for its profile; nothing will be forwarded")
+		}
 		l.enqueueReliable(out, gt2.TypeAccept, nil)
 		l.accepted = true
+		if l.pr != nil && l.pr.firstAccept.IsZero() {
+			l.pr.firstAccept = time.Now()
+		}
 		l.flushQueued(out)
+
+	case gt2.TypeServerChallenge:
+		// Batch 78 dial fallback: the console (as host) answered the relay's challenge and sent its own.
+		if !l.outbound || l.accepted || len(frame.Payload) < 2*gt2.ChallengeLen {
+			return
+		}
+		if !gt2.CheckResponse(l.clientChallenge, frame.Payload[:gt2.ChallengeLen]) {
+			logging.Warn("RELAY", "a console answered the relay's challenge wrongly; not connecting")
+			l.dead = true
+			return
+		}
+		resp := gt2.GetResponse(frame.Payload[gt2.ChallengeLen:2*gt2.ChallengeLen], l.r.rng)
+		l.enqueueReliable(out, gt2.TypeClientResponse, append(resp, l.connectString()...))
+
+	case gt2.TypeAccept:
+		if l.outbound && !l.accepted {
+			l.accepted = true
+			logging.Notice("RELAY", "connected out to a console that was waiting for its opponent")
+			l.flushQueued(out)
+		}
 
 	case gt2.TypeAppReliable:
 		if l.accepted {
 			l.dwcReceive(frame.Payload, out)
+		}
+
+	case gt2.TypeClose:
+		// Batch 78: the console is closing. Confirm with Closed, as a direct peer would, then end the match.
+		l.sendUnreliable(out, gt2.TypeClosed, nil)
+		l.closed(out)
+	}
+}
+
+// connectString is what the relay sends a console it connects out to: the OTHER console's profile id as text
+// (DWCi_MakeGT2ConnectString; the host's accept callback checks it against its expected opponent).
+func (l *link) connectString() []byte {
+	if l.pr == nil {
+		return []byte{0}
+	}
+	other := l.pr.pidA
+	if l.idx == 0 {
+		other = l.pr.pidB
+	}
+	return append([]byte(strconv.FormatUint(uint64(other), 10)), 0)
+}
+
+// closed ends this link after its console closed the connection (or went silent), and tells the other console
+// the connection is gone so it takes DWC's normal "opponent left" path instead of hanging (GT2 has no receive
+// timeout once connected). The link is retired at the next tick, so a new connection from the same socket
+// starts fresh. Called under the lock.
+func (l *link) closed(out *[]outPacket) {
+	if l.dead {
+		return
+	}
+	l.dead = true
+	if pe := l.peer(); pe != nil && pe.accepted && !pe.dead {
+		pe.sendUnreliable(out, gt2.TypeClosed, nil)
+		pe.dead = true
+	}
+}
+
+// resendRange resends the pending messages with seq in [lo, hi] (a Nack).
+func (l *link) resendRange(out *[]outPacket, lo, hi uint16) {
+	for _, m := range l.pending {
+		if gt2.SNDiff(m.seq, lo) >= 0 && gt2.SNDiff(hi, m.seq) >= 0 {
+			m.lastSent, m.resent = time.Now(), true
+			*out = append(*out, outPacket{data: m.data, addr: l.addr})
 		}
 	}
 }
@@ -266,6 +365,9 @@ func (l *link) bindToPair(pid uint32) {
 		l.idx, l.region = 0, p.regA
 	}
 	l.bound = true
+	if old := p.links[l.idx]; old != nil && old != l {
+		old.pr, old.bound = nil, false // batch 78: replaced (reconnect from a new address); it must not touch this slot again
+	}
 	p.links[l.idx] = l
 	p.rec.linkUp(l.idx, time.Now())
 }
@@ -458,7 +560,8 @@ func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 	return out
 }
 
-func le16(v uint16) []byte { return []byte{byte(v), byte(v >> 8)} }
+// ackBytes is an Ack payload: the next seq expected, in GT2 byte order.
+func ackBytes(v uint16) []byte { return gt2.Order.(binary.AppendByteOrder).AppendUint16(nil, v) }
 
 // parsePID reads the decimal profile id a console puts in its connect string (NUL-terminated text).
 func parsePID(b []byte) (uint32, bool) {

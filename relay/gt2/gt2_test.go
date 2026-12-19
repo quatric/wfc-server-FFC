@@ -123,7 +123,7 @@ func TestUnreliableControlHasNoSeq(t *testing.T) {
 
 func TestBuildAckLayout(t *testing.T) {
 	d := BuildAck(0, 0x0102)
-	want := []byte{0xfe, 0xfe, TypeAck, 0x02, 0x01} // le seq
+	want := []byte{0xfe, 0xfe, TypeAck, 0x01, 0x02} // big-endian seq (batch 78, gt2Message.c)
 	if !bytes.Equal(d, want) {
 		t.Fatalf("ack layout %v, want %v", d, want)
 	}

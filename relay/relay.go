@@ -1,12 +1,14 @@
 package relay
 
 import (
+	"encoding/binary"
 	"math/rand"
 	"net"
 	"sync"
 	"time"
 
 	"wwfc/logging"
+	"wwfc/relay/gt2"
 	"wwfc/relay/xplay"
 )
 
@@ -30,6 +32,12 @@ type pair struct {
 	rec        *recorder // batch 75: timing + message log for this match
 	judged     bool      // batch 76: counted once by the safety switch (connected or failed)
 	superseded bool      // a newer registration for the same profiles replaced this one before it connected
+	// Batch 78: dial fallback. cookie is the natneg session's (its pings carry it), firstAccept when the first
+	// console finished its handshake, dialed once the relay has connected out to the other console.
+	cookie      uint32
+	hasCookie   bool
+	firstAccept time.Time
+	dialed      bool
 }
 
 // Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
@@ -62,11 +70,18 @@ type Relay struct {
 	links map[string]*link
 	rng   *rand.Rand
 
-	active  map[*pair]bool // every registered match not yet finished, for recording (batch 75)
-	arrival time.Time      // when the datagram being dispatched was read (relay processing time)
+	active    map[*pair]bool // every registered match not yet finished, for recording (batch 75)
+	finishing sync.WaitGroup // match records being written (batch 78)
+	arrival   time.Time      // when the datagram being dispatched was read (relay processing time)
 
-	fails      int       // relayed matches in a row that failed to connect (batch 76)
-	pauseUntil time.Time // same-region relaying paused until then
+	natPings      int                       // natneg connect pings answered (batch 78)
+	pingAddrs     map[uint32][]*net.UDPAddr // natneg cookie -> the consoles' game sockets, from their pings (batch 78)
+	lastPingReply map[string]time.Time      // per socket, to break the ping echo loop (batch 78, natping.go)
+	// unrecognised-datagram log rate limit (batch 78, natping.go noteUnknown)
+	unknownWindow time.Time
+	unknownLogged int
+	fails         int       // relayed matches in a row that failed to connect (batch 76)
+	pauseUntil    time.Time // same-region relaying paused until then
 
 	endpoint string // public ip:port natneg hands the consoles as the peer address
 	timeout  time.Duration
@@ -79,14 +94,16 @@ type Relay struct {
 // natneg substitutes into NN_CONNECT); it is informational to the relay itself.
 func NewRelay(publicEndpoint string) *Relay {
 	return &Relay{
-		pairs:    map[uint32]*pair{},
-		links:    map[string]*link{},
-		active:   map[*pair]bool{},
-		rng:      rand.New(rand.NewSource(time.Now().UnixNano())),
-		endpoint: publicEndpoint,
-		timeout:  250 * time.Millisecond,
-		tickEvy:  100 * time.Millisecond,
-		stop:     make(chan struct{}),
+		pairs:         map[uint32]*pair{},
+		links:         map[string]*link{},
+		active:        map[*pair]bool{},
+		pingAddrs:     map[uint32][]*net.UDPAddr{},
+		lastPingReply: map[string]time.Time{},
+		rng:           rand.New(rand.NewSource(time.Now().UnixNano())),
+		endpoint:      publicEndpoint,
+		timeout:       250 * time.Millisecond,
+		tickEvy:       100 * time.Millisecond,
+		stop:          make(chan struct{}),
 	}
 }
 
@@ -97,7 +114,17 @@ func (r *Relay) Endpoint() string { return r.endpoint }
 // connect. natneg calls this when it marks a session for relay (both profiles resolved via
 // qr2.GameCodeOf). Safe to call again for the same match.
 func (r *Relay) ExpectPair(pidA uint32, regA xplay.Region, pidB uint32, regB xplay.Region) {
-	p := &pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now()}
+	r.expect(&pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now()})
+}
+
+// ExpectPairCookie is ExpectPair with the natneg session cookie, which lets the relay find each console's game
+// socket from its natneg pings and connect out to a console that waits for an incoming connection (batch 78).
+func (r *Relay) ExpectPairCookie(cookie uint32, pidA uint32, regA xplay.Region, pidB uint32, regB xplay.Region) {
+	r.expect(&pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now(), cookie: cookie, hasCookie: true})
+}
+
+func (r *Relay) expect(p *pair) {
+	pidA, pidB, regA, regB := p.pidA, p.pidB, p.regA, p.regB
 	p.rec = newRecorder(p)
 	p.rec.sameRegion = regA == regB
 	r.mu.Lock()
@@ -110,6 +137,26 @@ func (r *Relay) ExpectPair(pidA uint32, regA xplay.Region, pidB uint32, regB xpl
 	r.pairs[pidA] = p
 	r.pairs[pidB] = p
 	r.mu.Unlock()
+}
+
+// dropLink removes a link from the table and from its match's slot, only if they still hold this link
+// (batch 78: an old link must not clear the slot of the link that replaced it). Called under the lock.
+func (r *Relay) dropLink(l *link) {
+	if r.links[l.addrKey] == l {
+		delete(r.links, l.addrKey)
+	}
+	if l.pr != nil && l.idx >= 0 && l.idx < 2 && l.pr.links[l.idx] == l {
+		l.pr.links[l.idx] = nil
+	}
+}
+
+// looksGT2 reports whether a datagram carries the GT2 magic at its start (the DS uses no prefix).
+func looksGT2(d []byte) bool { return len(d) >= 3 && d[0] == 0xfe && d[1] == 0xfe }
+
+// isClientChallenge reports whether a datagram is a reliable GT2 ClientChallenge (a console starting a connection).
+func isClientChallenge(d []byte, prefixLen int) bool {
+	f, ok := gt2.ParseControl(d, prefixLen)
+	return ok && f.Reliable && f.Type == gt2.TypeClientChallenge
 }
 
 // SameRegionAllowed reports whether same-region pairs may be relayed now (the batch 76 safety switch is not
@@ -181,6 +228,7 @@ func (r *Relay) Close() {
 		_ = r.conn.Close()
 	}
 	r.wg.Wait()
+	r.finishing.Wait() // batch 78: records already being written
 	// Write out any match still in progress (a restart happens only on an empty server, so this is rare).
 	r.mu.Lock()
 	var left []*recorder
@@ -236,8 +284,31 @@ func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []out
 	defer r.mu.Unlock()
 	r.arrival = got
 	defer func() { r.arrival = time.Time{} }()
+	// Batch 78: natneg's connect ping arrives here before GT2 starts; answer it as the peer would (natping.go).
+	// Natneg packets never create a link.
+	if isNatneg(dgram) {
+		if isNatPing(dgram) {
+			r.notePingAddr(binary.BigEndian.Uint32(dgram[8:12]), addr)
+		}
+		if reply := natPingReply(dgram, addr); reply != nil && r.pingReplyAllowed(addr, time.Now()) {
+			r.natPings++
+			out = append(out, outPacket{data: reply, addr: addr})
+		}
+		return out
+	}
 	key := addr.String()
 	l := r.links[key]
+	// Batch 78: a ClientChallenge on a link that already has a connection is a new connection from the same
+	// socket (DWC keeps one GT2 socket per login: a rematch or retry). Start it on a fresh link; the old sequence
+	// state would make it look like a duplicate and the handshake would never complete.
+	if l != nil && l.recvInit && isClientChallenge(dgram, l.prefixLen) {
+		r.dropLink(l)
+		l = nil
+	}
+	if l == nil && !looksGT2(dgram) {
+		r.noteUnknown(dgram) // batch 78: garbage never creates a link (the port is public)
+		return nil
+	}
 	if l == nil {
 		if len(r.links) >= maxLinks {
 			return nil // at capacity: drop rather than grow unbounded
@@ -275,11 +346,12 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key, l := range r.links {
-		if now.Sub(l.lastSeen) > idleTimeout {
-			delete(r.links, key)
-			if l.pr != nil && l.idx >= 0 && l.idx < 2 {
-				l.pr.links[l.idx] = nil
-			}
+		if !l.dead && now.Sub(l.lastSeen) > idleTimeout {
+			l.closed(&out) // batch 78: went silent; tell the other console the connection is gone
+		}
+		if l.dead {
+			_ = key
+			r.dropLink(l)
 			continue
 		}
 		l.retransmit(&out, now, r.timeout)
@@ -291,17 +363,22 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	}
 	// A match is over once both its consoles have gone (idle-evicted above), or it never connected at all.
 	for p := range r.active {
+		r.maybeDial(p, now, &out)
 		r.judge(p, now)
 		if p.links[0] != nil || p.links[1] != nil {
 			continue
 		}
 		if (p.rec != nil && p.rec.connected) || now.Sub(p.created) > pairTTL {
 			delete(r.active, p)
+			if p.hasCookie {
+				delete(r.pingAddrs, p.cookie)
+			}
 			rc := p.rec
 			p.rec = nil // no link can reach it now; write it off the lock
 			if rc != nil && rc.connected && !rc.done {
 				rc.done = true
-				go rc.finish(now)
+				r.finishing.Add(1)
+				go func() { defer r.finishing.Done(); rc.finish(now) }()
 			}
 		}
 	}

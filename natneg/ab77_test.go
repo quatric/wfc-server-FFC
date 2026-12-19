@@ -45,6 +45,9 @@ func TestRelayAllShare(t *testing.T) {
 // Builder review: a pair keeps its group across re-runs and retries, is logged once, and is re-decided only
 // after the hold expires.
 func TestABArmSticksPerPair(t *testing.T) {
+	abMu.Lock()
+	abByPair = map[[2]uint32]abEntry{} // fresh: the map is package state (fails with -count=2 otherwise; builder nit)
+	abMu.Unlock()
 	now := time.Now()
 	n := 0
 	decide := func() string { n++; return []string{"direct", "relay"}[n%2] }
