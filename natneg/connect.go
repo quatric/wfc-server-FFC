@@ -142,6 +142,11 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 		return "" // not cross-region (and relay_all off), feature off, or not in the test allowlist
 	}
 	cross := ffcmatch.CrossRegionCodes(gameA, gameB)
+	if !cross && relay.DirectFallback(uint32(a), uint32(b)) {
+		// Batch 79: this pair's last relayed attempt failed; this one goes direct so the retry connects.
+		logging.Notice(moduleName, "A/B same-region arm=fallback_direct a="+pidA+" b="+pidB)
+		return ""
+	}
 	if !cross {
 		// Batch 77 A/B test: a random share of same-region battles relays, the rest go direct (control). The arm
 		// is logged for every battle (profile ids only) so the two groups can be compared afterwards.
