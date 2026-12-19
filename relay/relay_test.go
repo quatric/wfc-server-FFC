@@ -309,3 +309,46 @@ func TestRelayDWCReframe(t *testing.T) {
 		t.Fatal("kind-2 message was altered")
 	}
 }
+
+// TestRelayDWCOversizeDropped: a DT header claiming more than the cap is rejected (not buffered), and the
+// relay keeps working for the next valid message.
+func TestRelayDWCOversizeDropped(t *testing.T) {
+	old := maxDWCMessage
+	defer func() { maxDWCMessage = old }()
+	maxDWCMessage = 2000 // above a real team packet (732) but below the crafted header below
+
+	r := NewRelay("")
+	if err := r.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	r.ExpectPair(1, xplay.US, 2, xplay.JP)
+	us := dialConsole(t, r.LocalAddr(), 1, 9)
+	jp := dialConsole(t, r.LocalAddr(), 2, 10)
+	defer us.conn.Close()
+	defer jp.conn.Close()
+	us.handshake()
+	jp.handshake()
+
+	// A crafted header claiming 5000 bytes (> cap) with no data: must be rejected, nothing buffered.
+	hdr := make([]byte, 8)
+	binary.LittleEndian.PutUint32(hdr[0:4], 5000)
+	binary.LittleEndian.PutUint16(hdr[4:6], 1)
+	hdr[6], hdr[7] = 'D', 'T'
+	us.sendReliable(gt2.TypeAppReliable, hdr)
+
+	// A valid team packet right after must still come through, proving the relay recovered.
+	us.sendApp(frame(0x12, usTeamPacket(1, 0xCAFEBABE)))
+
+	kind, got := jp.recvApp()
+	if kind != 1 {
+		t.Fatalf("kind %d", kind)
+	}
+	flen := int(binary.LittleEndian.Uint16(got[2:]))
+	if flen != xplay.PacketSize(xplay.JP)+4 {
+		t.Fatalf("expected the valid team packet (JP), got len %d", flen)
+	}
+	if binary.LittleEndian.Uint32(got[4+0x14:]) != 0xCAFEBABE {
+		t.Fatal("valid message after an oversized one did not transcode correctly")
+	}
+}
