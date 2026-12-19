@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 	"wwfc/common"
 	"wwfc/ffcmatch"
@@ -139,8 +140,12 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 	if !cross {
 		// Batch 77 A/B test: a random share of same-region battles relays, the rest go direct (control). The arm
 		// is logged for every battle (profile ids only) so the two groups can be compared afterwards.
-		arm := abArm(r.SameRegionAllowed(), ffcmatch.GetConfig().RelayAllShare(), abRoll())
-		logging.Notice(moduleName, "A/B same-region arm="+arm+" a="+pidA+" b="+pidB)
+		arm, fresh := abArmForPair(uint32(a), uint32(b), time.Now(), func() string {
+			return abArm(r.SameRegionAllowed(), ffcmatch.GetConfig().RelayAllShare(), abRoll())
+		})
+		if fresh {
+			logging.Notice(moduleName, "A/B same-region arm="+arm+" a="+pidA+" b="+pidB)
+		}
 		if arm != "relay" {
 			return ""
 		}
@@ -165,6 +170,45 @@ func abArm(allowed bool, share, roll int) string {
 	default:
 		return "direct"
 	}
+}
+
+// The A/B group is decided once per pair of profiles and kept for abStick, so a re-run of connection setup in
+// the same session (a direct attempt leaves RelayEndpoint empty) or a natneg retry in a new session lands in
+// the same group and is logged once (builder review of batch 77).
+var (
+	abStick  = 5 * time.Minute
+	abMu     sync.Mutex
+	abByPair = map[[2]uint32]abEntry{}
+)
+
+type abEntry struct {
+	arm   string
+	until time.Time
+}
+
+// abArmForPair returns the pair's group, deciding it with decide (and reporting fresh=true) only when the pair
+// has none or it expired. Each use extends the hold so a long run of retries keeps one group.
+func abArmForPair(a, b uint32, now time.Time, decide func() string) (arm string, fresh bool) {
+	if a > b {
+		a, b = b, a
+	}
+	k := [2]uint32{a, b}
+	abMu.Lock()
+	defer abMu.Unlock()
+	if e, ok := abByPair[k]; ok && now.Before(e.until) {
+		abByPair[k] = abEntry{e.arm, now.Add(abStick)}
+		return e.arm, false
+	}
+	if len(abByPair) > 4096 {
+		for key, e := range abByPair {
+			if !now.Before(e.until) {
+				delete(abByPair, key)
+			}
+		}
+	}
+	arm = decide()
+	abByPair[k] = abEntry{arm, now.Add(abStick)}
+	return arm, true
 }
 
 // abRoll returns 0-99 for the batch 77 A/B assignment (a var so tests can fix it).

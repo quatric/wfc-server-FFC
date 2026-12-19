@@ -2,6 +2,7 @@ package natneg
 
 import (
 	"testing"
+	"time"
 
 	"wwfc/ffcmatch"
 )
@@ -38,5 +39,28 @@ func TestRelayAllShare(t *testing.T) {
 		if got := (ffcmatch.Config{RelayAllPercent: in}).RelayAllShare(); got != want {
 			t.Fatalf("%d -> %d, want %d", in, got, want)
 		}
+	}
+}
+
+// Builder review: a pair keeps its group across re-runs and retries, is logged once, and is re-decided only
+// after the hold expires.
+func TestABArmSticksPerPair(t *testing.T) {
+	now := time.Now()
+	n := 0
+	decide := func() string { n++; return []string{"direct", "relay"}[n%2] }
+	arm, fresh := abArmForPair(900001, 900002, now, decide)
+	if !fresh || arm != "relay" {
+		t.Fatalf("first: %s %v", arm, fresh)
+	}
+	for i := 0; i < 5; i++ { // re-runs and retries, either order of the pair
+		if got, f := abArmForPair(900002, 900001, now.Add(time.Duration(i)*time.Minute), decide); got != arm || f {
+			t.Fatalf("re-run %d changed group: %s %v", i, got, f)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("decided %d times", n)
+	}
+	if _, f := abArmForPair(900001, 900002, now.Add(4*time.Minute+abStick+time.Second), decide); !f {
+		t.Fatal("not re-decided after the hold expired")
 	}
 }
