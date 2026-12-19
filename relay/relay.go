@@ -28,7 +28,19 @@ type pair struct {
 	pendingFor [2][]queuedMsg
 	created    time.Time
 	rec        *recorder // batch 75: timing + message log for this match
+	judged     bool      // batch 76: counted once by the safety switch (connected or failed)
+	superseded bool      // a newer registration for the same profiles replaced this one before it connected
 }
+
+// Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
+// relayed matches stop connecting, same-region pairs go back to direct P2P by themselves: after breakerTrips
+// relayed matches in a row fail to connect, same-region relaying pauses for breakerPause. Cross-region pairs
+// always relay (direct, they crash). A success resets the count.
+var (
+	connectGrace = 90 * time.Second // a registered match not up (both consoles through the handshake and talking) by then failed
+	breakerTrips = 3
+	breakerPause = 30 * time.Minute
+)
 
 // Bounds for the public relay port. idleTimeout drops a link that has gone quiet (a live GT2 battle sends
 // keepalives well within this); pairTTL forgets a registered match the consoles never connected for;
@@ -52,6 +64,9 @@ type Relay struct {
 
 	active  map[*pair]bool // every registered match not yet finished, for recording (batch 75)
 	arrival time.Time      // when the datagram being dispatched was read (relay processing time)
+
+	fails      int       // relayed matches in a row that failed to connect (batch 76)
+	pauseUntil time.Time // same-region relaying paused until then
 
 	endpoint string // public ip:port natneg hands the consoles as the peer address
 	timeout  time.Duration
@@ -84,11 +99,50 @@ func (r *Relay) Endpoint() string { return r.endpoint }
 func (r *Relay) ExpectPair(pidA uint32, regA xplay.Region, pidB uint32, regB xplay.Region) {
 	p := &pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now()}
 	p.rec = newRecorder(p)
+	p.rec.sameRegion = regA == regB
 	r.mu.Lock()
+	for _, old := range []*pair{r.pairs[pidA], r.pairs[pidB]} {
+		if old != nil && !old.judged && old.links[0] == nil && old.links[1] == nil {
+			old.superseded = true // a retry of the same match: the old registration never counts as a failure
+		}
+	}
 	r.active[p] = true
 	r.pairs[pidA] = p
 	r.pairs[pidB] = p
 	r.mu.Unlock()
+}
+
+// SameRegionAllowed reports whether same-region pairs may be relayed now (the batch 76 safety switch is not
+// paused).
+func (r *Relay) SameRegionAllowed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !time.Now().Before(r.pauseUntil)
+}
+
+// judge counts a match's outcome once for the safety switch. Called under the lock from tick.
+func (r *Relay) judge(p *pair, now time.Time) {
+	if p.judged || p.superseded {
+		return
+	}
+	rc := p.rec
+	up := rc != nil && rc.legs[0].msgsIn > 0 && rc.legs[1].msgsIn > 0
+	if up {
+		p.judged = true
+		r.fails = 0
+		return
+	}
+	if now.Sub(p.created) < connectGrace {
+		return
+	}
+	p.judged = true
+	r.fails++
+	logging.Warn("RELAY", "a relayed match did not connect", r.fails, "in a row")
+	if r.fails >= breakerTrips {
+		r.fails = 0
+		r.pauseUntil = now.Add(breakerPause)
+		logging.Error("RELAY", "safety switch: relayed matches keep failing; same-region matches go direct for", breakerPause)
+	}
 }
 
 // Listen binds the UDP endpoint and starts the read and retransmit loops.
@@ -237,6 +291,7 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	}
 	// A match is over once both its consoles have gone (idle-evicted above), or it never connected at all.
 	for p := range r.active {
+		r.judge(p, now)
 		if p.links[0] != nil || p.links[1] != nil {
 			continue
 		}

@@ -137,7 +137,8 @@ func (l *link) ack(ackSeq uint16) {
 	}
 	l.pending = kept
 	if rc := l.rec(); rc != nil && newest != nil && !newest.resent {
-		addSample(&rc.legs[l.idx].rttMs, float64(time.Since(newest.firstSent).Microseconds())/1000)
+		now := time.Now()
+		rc.rtt(l.idx, float64(now.Sub(newest.firstSent).Microseconds())/1000, now)
 	}
 }
 
@@ -167,6 +168,7 @@ func (l *link) detectPrefix(dgram []byte) bool {
 // into out and flushed by the caller after unlocking.
 func (l *link) handle(dgram []byte, out *[]outPacket) {
 	l.lastSeen = time.Now()
+	l.rec().heard(l.idx, l.lastSeen)
 	if !l.prefixKnown && !l.detectPrefix(dgram) {
 		return // not a GT2 control datagram and no handshake yet: ignore
 	}
@@ -403,9 +405,7 @@ func (l *link) retransmit(out *[]outPacket, now time.Time, timeout time.Duration
 		if now.Sub(m.lastSent) >= timeout {
 			m.lastSent = now
 			m.resent = true
-			if rc := l.rec(); rc != nil {
-				rc.legs[l.idx].retransmits++
-			}
+			l.rec().resent(l.idx, now)
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})
 		}
 	}

@@ -148,7 +148,8 @@ form.addEventListener("submit",function(ev){
 //     IPs. Friend codes, names, raw battle reports, device ids and ownership checks are kept.
 //   - country counts (ffcstats, only with a countryDB): daily totals per country, never an address or a location.
 //   - network history (batch 47/49): keyed hashes of the /24 or /64 only, ffc_net_history, deleted after 30 days.
-//   - cross-region battle records (batch 75): relay/record.go, logs/relay, deleted after 90 days (recMaxAge).
+//   - battle records (batch 75/76): relay/record.go, logs/relay, deleted after 90 days (recMaxAge); relay_all relays
+//     every battle; ops copies them nightly to a private GitHub repo (owner 2026-12-19: long-term storage).
 //   - server log files: ~30 days (journald and /opt/wfc/logs retention on the host, ops 2026-12-02).
 //   - backups: 14 days (nightly dump cron, ops).
 //   - webhooks: logging/webhook.go webhookDropKeys never sends IPs, device ids, friend codes.
@@ -168,8 +169,8 @@ own code.</li>
 <li>Your in-game name and the last IP address you connected from.</li>
 <li>Your battles: who played whom, when, the teams used and the result.</li>
 <li>Team Plaza teams and game records you upload.</li>
-<li>Battles between a US and a Japanese game, which pass through this server: a full record of the battle
-(names, nicknames, teams and every move) and its connection timings.</li>
+<li>Online battles pass through this server, and it keeps a full record of each one: names, nicknames, teams,
+every move, and connection timings (ping, lost packets, who disconnected first).</li>
 <li>Server logs: connections, logins and errors, with IP addresses.</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
 <li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
@@ -181,7 +182,9 @@ the same home connection.</li>
 <li>IP addresses: cleared after {{RETENTION}}. On your profile that counts from your last login (kept longer only
 while a ban on that profile is still running); event records and the restore page too.</li>
 <li>Scrambled network codes: deleted after 30 days.</li>
-<li>Full records of US-Japanese battles: deleted after 90 days.</li>
+<li>Full battle records: kept on the server for 90 days, and copied to a private archive that only the server
+team can open, where they are kept until you ask us to remove them: ask a mod on our Discord and we delete your
+battle records from the server and the archive.</li>
 <li>Friend codes, names, battle reports, device IDs and ownership checks: kept.</li>
 {{COUNTRY_KEPT}}<li>Never a precise location.</li>
 <li>Server log files are kept for about 30 days.</li>
