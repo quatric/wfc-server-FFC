@@ -263,11 +263,18 @@ func (l *link) retransmit(out *[]outPacket, now time.Time, timeout time.Duration
 	}
 }
 
-// transcodeAppPayload walks the MMultiplayerMessageHub framing (Hdr{u16 len; u16 mask} then [u32 id][...])
-// and converts each message for the peer's region via xplay.TranscodeMessage: a message whose layout
-// differs US<->JP is re-laid, a same-layout message is forwarded unchanged, and a known message that is
-// malformed (or a 0x100b4 with an out-of-range index) is dropped rather than forwarded corrupt. Anything
-// whose framing cannot be parsed is passed through untouched.
+// frameKindApp marks a MMultiplayerMessageHub app message. The retired JP patch's receive loop
+// (xplay_core.c xp_recv) read each message as [u8 kind=1][u8 type][u16 len incl. the 4-byte header][u32 id]
+// [...]. CAPTURE-CONFIRM: the patch hooked the game's receive callback; a melonDS capture confirms whether
+// the GameSpy library prepends anything before this header at the point the relay sees it (and the u16's
+// endianness). Until then this is the best-known framing (the one that worked live).
+const frameKindApp = 1
+
+// transcodeAppPayload walks the app framing and converts each message for the peer's region via
+// xplay.TranscodeMessage: a message whose layout differs US<->JP is re-laid, a same-layout message is
+// forwarded unchanged, and a known message that is malformed (or a 0x100b4 with an out-of-range index) is
+// dropped rather than forwarded corrupt. A non-app frame is forwarded verbatim, and anything whose framing
+// cannot be parsed is passed through untouched. The length written back includes the 4-byte header.
 func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 	if from == to {
 		return payload
@@ -275,24 +282,27 @@ func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 	out := make([]byte, 0, len(payload))
 	i := 0
 	for i+4 <= len(payload) {
-		flen := int(binary.LittleEndian.Uint16(payload[i:]))
-		mask := payload[i+2 : i+4]
-		bodyStart := i + 4
-		bodyEnd := bodyStart + flen
-		if flen == 0 || bodyEnd > len(payload) {
-			break // unknown framing: pass the remainder through untouched
+		kind, typ := payload[i], payload[i+1]
+		flen := int(binary.LittleEndian.Uint16(payload[i+2:])) // includes the 4-byte header
+		if flen < 4 || i+flen > len(payload) {
+			break // unknown/truncated framing: pass the remainder through untouched
 		}
-		body := payload[bodyStart:bodyEnd]
-		nb, ok := xplay.TranscodeMessage(body, from, to)
-		if !ok {
-			i = bodyEnd // known message, malformed or out-of-range index: drop this frame
+		frameEnd := i + flen
+		if kind != frameKindApp {
+			out = append(out, payload[i:frameEnd]...) // not an app message: verbatim
+			i = frameEnd
 			continue
 		}
-		// nb is the body unchanged for a same-layout/unknown message, or re-laid for a differing one.
-		out = append(out, byte(len(nb)), byte(len(nb)>>8))
-		out = append(out, mask...)
+		body := payload[i+4 : frameEnd] // [u32 id][...]
+		nb, ok := xplay.TranscodeMessage(body, from, to)
+		if !ok {
+			i = frameEnd // known message, malformed or out-of-range index: drop this frame
+			continue
+		}
+		nlen := len(nb) + 4 // length field includes the header
+		out = append(out, kind, typ, byte(nlen), byte(nlen>>8))
 		out = append(out, nb...)
-		i = bodyEnd
+		i = frameEnd
 	}
 	if i < len(payload) {
 		out = append(out, payload[i:]...)
