@@ -114,9 +114,18 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 	pidA, okA := qr2.ProfileIDByAddr(sender.ServerIP)
 	pidB, okB := qr2.ProfileIDByAddr(destination.ServerIP)
 	if !okA || !okB || pidA == pidB {
+		// Relay is on but a peer's profile did not resolve: the pair goes direct, which crashes a real
+		// cross-region match. Rare, but log it (no addresses) so the melonDS test shows if it happens.
+		if !okA || !okB {
+			logging.Warn(moduleName, "Relay on but a natneg peer's profile did not resolve; pair goes direct")
+		}
 		return ""
 	}
 	gameA, gameB := qr2.GameCodeOf(pidA), qr2.GameCodeOf(pidB)
+	if gameA == "" || gameB == "" {
+		logging.Warn(moduleName, "Relay on but a natneg peer's region is unknown; pair goes direct")
+		return ""
+	}
 	a, errA := strconv.ParseUint(pidA, 10, 32)
 	b, errB := strconv.ParseUint(pidB, 10, 32)
 	if errA != nil || errB != nil {
