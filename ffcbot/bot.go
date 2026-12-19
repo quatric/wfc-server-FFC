@@ -124,6 +124,7 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
+	{Name: "crosscode", Description: "Your friend code for a friend on the other game version (cross-region)"},
 	// Batch 29: /profile absorbs /h2h (player, versus) and /reports (your waiting matches with Report buttons).
 	{Name: "profile", Description: "Your card, or a player's (with your record vs them)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their card and your record against them"},
@@ -364,6 +365,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdLink(i, g, d.Options)
 		case "code":
 			b.cmdCode(i, d.Options)
+		case "crosscode":
+			b.cmdCrossCode(i)
 		case "unlink":
 			b.cmdUnlink(i, d.Options)
 		case "profile": // batch 29: with versus, the head-to-head (was /h2h)
