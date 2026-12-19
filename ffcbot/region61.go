@@ -5,15 +5,20 @@ import (
 	"encoding/binary"
 	"fmt"
 	"strings"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // Cross-region friend codes (batch 61, pulled in batch 62 because stock US vs stock JP battles crashed;
-// RE-ENABLED batch 74 now the server relay transcodes those battles, so cross-region friends can add each
-// other and play). A friend code is the profile id plus a check part the DS derives from the game's own code
-// (VDEE = the English release, VDEJ = the Japanese one; DWC_Acc_CheckFriendKey), so each version rejects the
-// other's codes as invalid. The game server keeps friends by profile id, so the same account written with the
-// other version's check part is the same friend there. /code shows that second code on a small line under each
-// game, so a US and JP player can add each other.
+// RE-ENABLED batch 74 now the server relay transcodes those battles). A friend code is the profile id plus a
+// check part the DS derives from the game's own code (VDEE = the English release, VDEJ = the Japanese one;
+// DWC_Acc_CheckFriendKey), so each version rejects the other's codes as invalid. Friending is mutual and each
+// side's game checks the code with its OWN version's rules, so to be friends across versions each player hands
+// the other a code in the OTHER version's format: a US player gives a JP friend a JP-format code, and a JP
+// player gives a US friend a US-format code. The game server keeps friends by profile id, so the same account
+// with the other version's check part is the same friend there. /crosscode shows that other-version code, but
+// only while the server relay is on (otherwise the battle would connect direct and crash — the batch 62
+// reason), so nobody is handed a code they can't actually use.
 
 const (
 	gameEnglish  = "VDEE"
@@ -50,11 +55,52 @@ func otherVersionCode(pid uint32, code string) (other, version string) {
 	return "", ""
 }
 
-// otherVersionLine: the small line under a game in /code ("" when there is none).
-func otherVersionLine(p Profile) string {
-	other, version := otherVersionCode(p.ProfileID, p.FriendCode)
-	if other == "" {
-		return ""
+// CrossCodeText renders /crosscode: each linked game's friend code in the OTHER version's format, labelled by
+// which version's friends it is for. Works both ways (a US player sees a Japanese-version code; a JP player
+// sees an English-version code).
+func CrossCodeText(ps []Profile) (string, bool) {
+	if len(ps) == 0 {
+		return "No game linked yet. Use `/link` with your friend code first.", false
 	}
-	return fmt.Sprintf("-# For players with the %s version: `%s`", version, fmtFC(other))
+	var lines []string
+	for _, p := range ps {
+		other, version := otherVersionCode(p.ProfileID, p.FriendCode)
+		if other == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("**%s** — give this to %s-version friends: `%s`", escapeName(p.Name), version, fmtFC(other)))
+	}
+	if len(lines) == 0 {
+		return "No cross-region code is available for your game(s).", false
+	}
+	return strings.Join(lines, "\n") + "\n-# Your friend adds this; they give you theirs the same way. You battle through the server.", true
+}
+
+// cmdCrossCode answers /crosscode. It refuses while the server relay is off, so cross-region friends are never
+// handed a code that would make their battle connect direct and crash.
+func (b *Bot) cmdCrossCode(i *discordgo.InteractionCreate) {
+	user := i.Member.User.ID
+	b.defer_(i, false)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	on, err := b.api.CrossRegionOn(ctx)
+	if err != nil {
+		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	if !on {
+		b.replyPrivateAfterPublicDefer(i, "Cross-region play isn't switched on yet. Once it is, this will show the friend code to give players on the other game version.")
+		return
+	}
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	text, ok := CrossCodeText(ps)
+	if !ok {
+		b.replyPrivateAfterPublicDefer(i, text)
+		return
+	}
+	b.editReply(i, text)
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 	"wwfc/database"
 	"wwfc/ffclimit"
+	"wwfc/ffcmatch"
 	"wwfc/ffcstats"
 	"wwfc/gpcm"
 	"wwfc/qr2"
@@ -18,11 +19,12 @@ import (
 const ffcGameName = "dental2ds"
 
 type FFCOnline struct {
-	Online      int `json:"online"`      // logged in to the WFC server (GPCM), anywhere in the game's Wi-Fi menus
-	Matchmaking int `json:"matchmaking"` // QR2 sessions: searching / hosting / in a match
-	InBattle    int `json:"in_battle"`   // players in a group of 2+ (a running match)
-	Modded      int `json:"modded"`      // QR2 sessions reporting a non-stock dwc_mver (patched ROM, modded rules)
-	Vanilla     int `json:"vanilla"`     // QR2 sessions with the stock dwc_mver 90 (stock carts + the vanilla queue)
+	Online      int  `json:"online"`       // logged in to the WFC server (GPCM), anywhere in the game's Wi-Fi menus
+	Matchmaking int  `json:"matchmaking"`  // QR2 sessions: searching / hosting / in a match
+	InBattle    int  `json:"in_battle"`    // players in a group of 2+ (a running match)
+	Modded      int  `json:"modded"`       // QR2 sessions reporting a non-stock dwc_mver (patched ROM, modded rules)
+	Vanilla     int  `json:"vanilla"`      // QR2 sessions with the stock dwc_mver 90 (stock carts + the vanilla queue)
+	CrossRegion bool `json:"cross_region"` // server relay for stock US<->JP play is on
 }
 
 func countFFCOnline(players []gpcm.OnlinePlayer, servers []map[string]string, groups []qr2.GroupInfo) FFCOnline {
@@ -43,6 +45,7 @@ func countFFCOnline(players []gpcm.OnlinePlayer, servers []map[string]string, gr
 			c.InBattle += len(g.Players)
 		}
 	}
+	c.CrossRegion = ffcmatch.GetConfig().RelayCrossRegion
 	return c
 }
 
