@@ -25,7 +25,7 @@ type pair struct {
 	pidA, pidB uint32
 	regA, regB xplay.Region
 	links      [2]*link
-	pendingFor [2][][]byte
+	pendingFor [2][]queuedMsg
 	created    time.Time
 }
 

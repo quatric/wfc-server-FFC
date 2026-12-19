@@ -112,16 +112,54 @@ func (c *simConsole) handshake() {
 	}
 }
 
-func (c *simConsole) sendApp(payload []byte) { c.sendReliable(gt2.TypeAppReliable, payload) }
+func (c *simConsole) sendApp(gameBuf []byte) { c.sendAppKind(1, gameBuf) }
 
-func (c *simConsole) recvApp() []byte {
+// sendAppKind sends a buffer the DWC way: an 8-byte [total][kind]"DT" header, then the data in <=1465
+// chunks, each its own GT2 reliable message.
+func (c *simConsole) sendAppKind(kind uint16, buf []byte) {
+	hdr := make([]byte, 8)
+	binary.LittleEndian.PutUint32(hdr[0:4], uint32(len(buf)))
+	binary.LittleEndian.PutUint16(hdr[4:6], kind)
+	hdr[6], hdr[7] = 'D', 'T'
+	c.sendReliable(gt2.TypeAppReliable, hdr)
+	for i := 0; i < len(buf); i += 1465 {
+		end := i + 1465
+		if end > len(buf) {
+			end = len(buf)
+		}
+		c.sendReliable(gt2.TypeAppReliable, buf[i:end])
+	}
+}
+
+// recvApp reassembles one DWC reliable message: the DT header then data chunks until the total is reached.
+func (c *simConsole) recvApp() (uint16, []byte) {
+	var total int
+	var kind uint16
+	var buf []byte
+	gotHeader := false
 	for {
 		f, ok := c.readFrame()
 		if !ok {
 			c.t.Fatalf("pid %d: timed out waiting for app data", c.pid)
 		}
-		if f.Type == gt2.TypeAppReliable {
-			return append([]byte(nil), f.Payload...)
+		if f.Type != gt2.TypeAppReliable {
+			continue
+		}
+		if !gotHeader {
+			if len(f.Payload) < 8 || f.Payload[6] != 'D' || f.Payload[7] != 'T' {
+				c.t.Fatalf("pid %d: expected a DT header, got %v", c.pid, f.Payload)
+			}
+			total = int(binary.LittleEndian.Uint32(f.Payload[0:4]))
+			kind = binary.LittleEndian.Uint16(f.Payload[4:6])
+			gotHeader = true
+			if total == 0 {
+				return kind, nil
+			}
+			continue
+		}
+		buf = append(buf, f.Payload...)
+		if len(buf) >= total {
+			return kind, buf
 		}
 	}
 }
@@ -164,7 +202,7 @@ func TestRelayEndToEnd(t *testing.T) {
 	payload := append(frame(0x12, usTeamPacket(3, 0xA1B2C3D4)), other...)
 	us.sendApp(payload)
 
-	got := jp.recvApp()
+	_, got := jp.recvApp()
 
 	// First frame: [kind][type][u16 len incl header], transcoded to JP layout.
 	if got[0] != frameKindApp || got[1] != 0x12 {
@@ -216,7 +254,7 @@ func TestRelayReverseDirectionTranscodes(t *testing.T) {
 	binary.LittleEndian.PutUint32(jpBody[8+0x0c:], 0x0BADF00D) // JP w14 -> US 0x14
 	jp.sendApp(frame(0x1, jpBody))
 
-	got := us.recvApp()
+	_, got := us.recvApp()
 	flen := int(binary.LittleEndian.Uint16(got[2:]))
 	if flen != xplay.PacketSize(xplay.US)+4 {
 		t.Fatalf("reverse transcode len %#x, want US+4 %#x", flen, xplay.PacketSize(xplay.US)+4)
@@ -224,5 +262,50 @@ func TestRelayReverseDirectionTranscodes(t *testing.T) {
 	body := got[4:flen]
 	if v := binary.LittleEndian.Uint32(body[8+0x14:]); v != 0x0BADF00D {
 		t.Fatalf("JP w14 did not move to US offset: %#x", v)
+	}
+}
+
+// TestRelayDWCReframe covers the DWC transport layer: a large passthrough message reassembled across chunks
+// and re-fragmented intact, and a DWC kind-2 message forwarded without transcoding.
+func TestRelayDWCReframe(t *testing.T) {
+	r := NewRelay("")
+	if err := r.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	r.ExpectPair(1, xplay.US, 2, xplay.JP)
+	us := dialConsole(t, r.LocalAddr(), 1, 7)
+	jp := dialConsole(t, r.LocalAddr(), 2, 8)
+	defer us.conn.Close()
+	defer jp.conn.Close()
+	us.handshake()
+	jp.handshake()
+
+	// (a) A large passthrough game message (unknown id, > dwcChunk) must survive reassembly + re-fragmentation.
+	body := make([]byte, 3000)
+	binary.LittleEndian.PutUint32(body, 0x9999) // unknown id -> passthrough
+	for i := 4; i < len(body); i++ {
+		body[i] = byte(i * 7)
+	}
+	gameBuf := frame(0x01, body) // one game frame, 3004 bytes
+	us.sendApp(gameBuf)
+	kind, got := jp.recvApp()
+	if kind != 1 {
+		t.Fatalf("kind %d, want 1", kind)
+	}
+	if !bytes.Equal(got, gameBuf) {
+		t.Fatalf("large passthrough corrupted: len %d want %d", len(got), len(gameBuf))
+	}
+
+	// (b) A DWC kind-2 message (console matchmaking traffic) is forwarded untouched, never transcoded -- even
+	// if its bytes look like a US team packet.
+	teamish := frame(0x02, usTeamPacket(0, 0xDEADBEEF))
+	us.sendAppKind(2, teamish)
+	kind, got = jp.recvApp()
+	if kind != 2 {
+		t.Fatalf("kind %d, want 2", kind)
+	}
+	if !bytes.Equal(got, teamish) {
+		t.Fatal("kind-2 message was altered")
 	}
 }

@@ -52,10 +52,32 @@ type link struct {
 
 	serverChallenge []byte // the challenge we sent as host, to verify the console's response
 
-	// app payloads to forward to the peer that arrived before the peer link was ready.
-	queued [][]byte
+	dwc    dwcReasm    // reassembles DWC reliable messages arriving from this link's console
+	queued []queuedMsg // messages held for this link's console before it finished its handshake
 
 	lastSeen time.Time // for idle eviction (the relay port is public)
+}
+
+// dwcChunk is the max DWC data chunk (DWCi_InitTransport = 0x5b9). Each reliable DWC message is sent as an
+// 8-byte header GT2 message then the data in chunks of at most this many bytes.
+const dwcChunk = 1465
+
+// dwcReasm reassembles one DWC reliable message from its GT2 pieces: an 8-byte header
+// [u32 total data length LE][u16 kind LE]["DT"], then `total` bytes of data across following GT2 messages.
+type dwcReasm struct {
+	have  bool
+	total int
+	kind  uint16
+	buf   []byte
+}
+
+// queuedMsg is a fully reassembled message (game buffer not yet transcoded) held for a peer link that has
+// not finished its GT2 handshake yet.
+type queuedMsg struct {
+	reliable bool
+	kind     uint16
+	src      xplay.Region
+	data     []byte
 }
 
 // maxPending caps the unacked reliable queue per link, so a peer that never acks cannot grow memory
@@ -125,10 +147,8 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 
 	frame, ok := gt2.ParseControl(dgram, l.prefixLen)
 	if !ok {
-		// Raw unreliable app data (§5): forward verbatim once the battle is up.
-		if l.accepted {
-			l.forward(dgram, out)
-		}
+		// Raw unreliable app data (§5: no DWC header): transcode and forward.
+		l.recvUnreliable(dgram, out)
 		return
 	}
 
@@ -192,7 +212,7 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 
 	case gt2.TypeAppReliable:
 		if l.accepted {
-			l.forward(frame.Payload, out)
+			l.dwcReceive(frame.Payload, out)
 		}
 	}
 }
@@ -223,34 +243,114 @@ func (l *link) peer() *link {
 	return l.pr.links[1-l.idx]
 }
 
-// forward sends an app payload to the peer link, transcoding any 0x100b4 body for the peer's region.
-func (l *link) forward(payload []byte, out *[]outPacket) {
-	pe := l.peer()
-	if pe == nil || !pe.accepted {
-		// Hold until the peer link is ready (handshakes can finish in either order).
-		if pe != nil {
-			pe.queued = append(pe.queued, append([]byte{}, payload...))
-		} else if l.pr != nil {
-			l.pr.pendingFor[1-l.idx] = append(l.pr.pendingFor[1-l.idx], append([]byte{}, payload...))
+// dwcReceive feeds one GT2 reliable app payload into the DWC reassembler. The stream alternates an 8-byte
+// header (kind + total length) and `total` bytes of data across following GT2 messages; a complete message
+// is forwarded to the peer. (GT2 delivers reliable messages in order, so the alternation is reliable.)
+func (l *link) dwcReceive(p []byte, out *[]outPacket) {
+	d := &l.dwc
+	if !d.have {
+		if len(p) < 8 || p[6] != 'D' || p[7] != 'T' {
+			return // a DT header is expected here; ignore anything else (never happens in a healthy stream)
+		}
+		d.total = int(binary.LittleEndian.Uint32(p[0:4]))
+		d.kind = binary.LittleEndian.Uint16(p[4:6])
+		d.buf = d.buf[:0]
+		d.have = true
+		if d.total <= 0 {
+			l.forwardMessage(true, d.kind, nil, out)
+			d.have = false
 		}
 		return
 	}
-	pe.enqueueReliable(out, gt2.TypeAppReliable, transcodeAppPayload(payload, l.region, pe.region))
+	if n := d.total - len(d.buf); len(p) > n {
+		p = p[:n] // chunks align to the total, but never overrun
+	}
+	d.buf = append(d.buf, p...)
+	if len(d.buf) >= d.total {
+		msg := append([]byte(nil), d.buf...)
+		kind := d.kind
+		d.have, d.buf = false, d.buf[:0]
+		l.forwardMessage(true, kind, msg, out)
+	}
 }
 
-// flushQueued sends anything that arrived for this link before it was ready.
+// recvUnreliable forwards a raw unreliable app datagram (no DWC header), transcoded, to the peer.
+func (l *link) recvUnreliable(p []byte, out *[]outPacket) {
+	if !l.accepted {
+		return
+	}
+	l.forwardMessage(false, 1, append([]byte(nil), p...), out)
+}
+
+// forwardMessage hands a complete message to the peer link, or holds it if the peer is not up yet. kind 1 is
+// game data (transcoded); DWC kinds 2-4 are the console's own matchmaking traffic (passed through). For an
+// unreliable message kind is 1 (always game data).
+func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]outPacket) {
+	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
+	pe := l.peer()
+	if pe == nil {
+		if l.pr != nil {
+			l.pr.pendingFor[1-l.idx] = append(l.pr.pendingFor[1-l.idx], m)
+		}
+		return
+	}
+	if !pe.accepted {
+		pe.queued = append(pe.queued, m)
+		return
+	}
+	pe.sendMessage(out, m)
+}
+
+// sendMessage delivers one message to this link's console, transcoding game data from the source region to
+// this link's region, and framing it the way the console expects (DWC reliable, or raw unreliable).
+func (l *link) sendMessage(out *[]outPacket, m queuedMsg) {
+	data := m.data
+	if m.kind == 1 { // game data; DWC kinds 2-4 pass through untouched
+		data = transcodeAppPayload(m.data, m.src, l.region)
+	}
+	if m.reliable {
+		l.sendDWC(out, m.kind, data)
+	} else {
+		l.sendRawUnreliable(out, data)
+	}
+}
+
+// sendDWC frames a reliable message the DWC way: an 8-byte header with the NEW total length, then the data in
+// chunks of at most dwcChunk, each its own GT2 reliable message.
+func (l *link) sendDWC(out *[]outPacket, kind uint16, data []byte) {
+	hdr := make([]byte, 8)
+	binary.LittleEndian.PutUint32(hdr[0:4], uint32(len(data)))
+	binary.LittleEndian.PutUint16(hdr[4:6], kind)
+	hdr[6], hdr[7] = 'D', 'T'
+	l.enqueueReliable(out, gt2.TypeAppReliable, hdr)
+	for i := 0; i < len(data); i += dwcChunk {
+		end := i + dwcChunk
+		if end > len(data) {
+			end = len(data)
+		}
+		l.enqueueReliable(out, gt2.TypeAppReliable, append([]byte(nil), data[i:end]...))
+	}
+}
+
+// sendRawUnreliable sends a raw unreliable datagram (§5: no GT2 header; a leading fe fe is escaped).
+func (l *link) sendRawUnreliable(out *[]outPacket, data []byte) {
+	if len(data) >= 2 && data[0] == 0xfe && data[1] == 0xfe {
+		data = append([]byte{0xfe, 0xfe}, data...)
+	}
+	*out = append(*out, outPacket{data: append([]byte(nil), data...), addr: l.addr})
+}
+
+// flushQueued sends everything held for this link's console once it finishes its handshake.
 func (l *link) flushQueued(out *[]outPacket) {
 	if l.pr != nil {
 		l.queued = append(l.pr.pendingFor[l.idx], l.queued...)
 		l.pr.pendingFor[l.idx] = nil
 	}
-	src := l.peer()
-	for _, p := range l.queued {
-		if src != nil {
-			l.enqueueReliable(out, gt2.TypeAppReliable, transcodeAppPayload(p, src.region, l.region))
-		}
-	}
+	q := l.queued
 	l.queued = nil
+	for _, m := range q {
+		l.sendMessage(out, m)
+	}
 }
 
 // retransmit resends unacked reliable messages older than the timeout.
