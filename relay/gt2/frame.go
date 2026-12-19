@@ -2,13 +2,18 @@ package gt2
 
 import "encoding/binary"
 
+// Order is the byte order of GT2's seq and ack fields and of the Ack payload. Batch 78: big-endian, as the
+// GameSpy SDK writes them (gti2UShortToBuffer puts the high byte first; gt2Message.c). Batches 67-77 used
+// little-endian, which the simulated consoles in the tests shared, so it was never caught before a real
+// console connected. Pending confirmation from the DS decomp; one place to change if that disagrees.
+var Order binary.ByteOrder = binary.BigEndian
+
 // GT2 datagram framing, from docs/online/GT2_WIRE_SPEC.md §1-§5. The relay terminates GT2 per link:
 // it parses each incoming datagram, runs the handshake (auth.go), and forwards app data. Only the
 // 0x100b4 app payload is transcoded; everything else passes through.
 //
-// Every multi-byte integer is little-endian (spec default). The one runtime unknown is the
-// per-connection prefix length (§2): 0 in the default DWC configuration, 2 in ESN mode. The relay
-// detects it per connection and mirrors it per direction; callers pass the detected prefixLen here.
+// GT2's own integers (seq, ack) use Order (big-endian); the DWC transport inside app data is little-endian.
+// The prefix length (§2) is 0 on the DS (the 2-byte form is Xbox VDP only); callers pass prefixLen anyway.
 
 var (
 	// NatnegMagic precedes every NAT-negotiation packet (§1).
@@ -64,8 +69,8 @@ func ParseControl(dgram []byte, prefixLen int) (Frame, bool) {
 		return Frame{
 			Reliable: true,
 			Type:     t,
-			Seq:      binary.LittleEndian.Uint16(dgram[prefixLen+3:]),
-			Ack:      binary.LittleEndian.Uint16(dgram[prefixLen+5:]),
+			Seq:      Order.Uint16(dgram[prefixLen+3:]),
+			Ack:      Order.Uint16(dgram[prefixLen+5:]),
 			Payload:  dgram[prefixLen+7:],
 		}, true
 	}
@@ -81,8 +86,8 @@ func BuildReliable(prefixLen int, t byte, seq, ack uint16, payload []byte) []byt
 	out := prefix(prefixLen)
 	out = append(out, GT2Magic...)
 	out = append(out, t)
-	out = binary.LittleEndian.AppendUint16(out, seq)
-	out = binary.LittleEndian.AppendUint16(out, ack)
+	out = Order.(binary.AppendByteOrder).AppendUint16(out, seq)
+	out = Order.(binary.AppendByteOrder).AppendUint16(out, ack)
 	return append(out, payload...)
 }
 
@@ -96,5 +101,5 @@ func BuildUnreliableControl(prefixLen int, t byte, payload []byte) []byte {
 
 // BuildAck is gti2SendAck: [prefix][fe fe][0x64][u16 seq] (§4).
 func BuildAck(prefixLen int, seq uint16) []byte {
-	return BuildUnreliableControl(prefixLen, TypeAck, binary.LittleEndian.AppendUint16(nil, seq))
+	return BuildUnreliableControl(prefixLen, TypeAck, Order.(binary.AppendByteOrder).AppendUint16(nil, seq))
 }

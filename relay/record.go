@@ -28,10 +28,12 @@ var RecordDir = "logs/relay"
 
 // Caps keep one match (or a hostile peer on the public port) from using unbounded memory or disk.
 var (
-	recMaxBytes   = 4 << 20 // raw message bytes kept per match (held raw, hex only when written); beyond this only counts
-	recMaxSamples = 20000   // timing samples kept per series
-	recDirMax     = int64(2 << 30)
-	recMaxAge     = 90 * 24 * time.Hour // records hold names, nicknames and full battle logs: deleted after 90 days
+	recMaxBytes      = 4 << 20 // raw message bytes kept per match (held raw, hex only when written); beyond this only counts
+	recMaxSamples    = 20000   // timing samples kept per series
+	recDirMax        = int64(2 << 30)
+	recMaxAge        = 90 * 24 * time.Hour
+	recMaxEvents     = 100000 // batch 78: events kept per match, whatever their size
+	recEventOverhead = 64     // bytes counted per event on top of its payload // records hold names, nicknames and full battle logs: deleted after 90 days
 )
 
 type legStats struct {
@@ -108,11 +110,13 @@ func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now
 	g.lastMsg = now
 	rc.legs[idx].msgsIn++
 	rc.legs[idx].bytesIn += len(msg)
-	if rc.bytes+len(msg) > recMaxBytes {
+	// Batch 78: each event also costs its own bookkeeping, so empty or tiny messages cannot grow memory unbounded.
+	cost := len(msg) + recEventOverhead
+	if rc.bytes+cost > recMaxBytes || len(rc.events) >= recMaxEvents {
 		rc.dropped++
 		return
 	}
-	rc.bytes += len(msg)
+	rc.bytes += cost
 	rc.events = append(rc.events, recEvent{
 		T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, raw: msg,
 	})
