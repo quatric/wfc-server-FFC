@@ -2,6 +2,7 @@ package natneg
 
 import (
 	"encoding/binary"
+	"math/rand"
 	"net"
 	"strconv"
 	"time"
@@ -135,8 +136,14 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 		return "" // not cross-region (and relay_all off), feature off, or not in the test allowlist
 	}
 	cross := ffcmatch.CrossRegionCodes(gameA, gameB)
-	if !cross && !r.SameRegionAllowed() {
-		return "" // batch 76 safety switch: recent relayed matches failed, same-region pairs go direct for now
+	if !cross {
+		// Batch 77 A/B test: a random share of same-region battles relays, the rest go direct (control). The arm
+		// is logged for every battle (profile ids only) so the two groups can be compared afterwards.
+		arm := abArm(r.SameRegionAllowed(), ffcmatch.GetConfig().RelayAllShare(), abRoll())
+		logging.Notice(moduleName, "A/B same-region arm="+arm+" a="+pidA+" b="+pidB)
+		if arm != "relay" {
+			return ""
+		}
 	}
 	r.ExpectPair(uint32(a), regionOf(gameA), uint32(b), regionOf(gameB))
 	what := "Cross-region relay for"
@@ -146,6 +153,22 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 	logging.Notice(moduleName, what, aurora.BrightCyan(pidA), "and", aurora.BrightCyan(pidB))
 	return r.Endpoint()
 }
+
+// abArm assigns a same-region battle: "direct_paused" while the batch 76 safety switch is paused (not part of the
+// test), else "relay" for roll (0-99) below share, else "direct".
+func abArm(allowed bool, share, roll int) string {
+	switch {
+	case !allowed:
+		return "direct_paused"
+	case share >= 100 || roll < share:
+		return "relay"
+	default:
+		return "direct"
+	}
+}
+
+// abRoll returns 0-99 for the batch 77 A/B assignment (a var so tests can fix it).
+var abRoll = func() int { return rand.Intn(100) }
 
 // regionOf maps an FFC game code to the transcoder's region. RelayWanted has already confirmed the code is
 // one of the two FFC releases, so anything but the JP code is the US side.

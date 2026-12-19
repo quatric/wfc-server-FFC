@@ -93,6 +93,20 @@ type Config struct {
 	// traffic is forwarded untouched. Read live. The relay's own safety switch turns it off by itself for 30
 	// minutes after 3 relayed matches in a row fail to connect (relay.SameRegionAllowed).
 	RelayAll bool `json:"relay_all"`
+
+	// RelayAllPercent (batch 77, owner 2026-12-19: "route half through the relay and half not to do A B
+	// testing"): with relay_all on, the share (1-99) of same-region battles that relay; the rest go direct as the
+	// control group. Each battle is assigned at random and the arm is logged ("A/B same-region arm=...") so
+	// relayed and direct battles can be compared. 0 or 100+ = every same-region battle relays. Read live.
+	RelayAllPercent int `json:"relay_all_percent"`
+}
+
+// RelayAllShare is the percentage of same-region battles to relay when relay_all is on (100 when unset).
+func (c Config) RelayAllShare() int {
+	if c.RelayAllPercent <= 0 || c.RelayAllPercent >= 100 {
+		return 100
+	}
+	return c.RelayAllPercent
 }
 
 // Suggested on-values for the friend-match keys (FFC.md).
