@@ -54,10 +54,16 @@ type link struct {
 
 	// app payloads to forward to the peer that arrived before the peer link was ready.
 	queued [][]byte
+
+	lastSeen time.Time // for idle eviction (the relay port is public)
 }
 
+// maxPending caps the unacked reliable queue per link, so a peer that never acks cannot grow memory
+// without bound. FFC is turn-based and low-rate, so this is far above any real backlog.
+const maxPending = 256
+
 func newLink(r *Relay, addr netAddr, key string) *link {
-	return &link{r: r, addr: addr, addrKey: key, sendSeq: 1}
+	return &link{r: r, addr: addr, addrKey: key, sendSeq: 1, lastSeen: time.Now()}
 }
 
 func (l *link) ackField() uint16 {
@@ -73,6 +79,9 @@ func (l *link) enqueueReliable(out *[]outPacket, t byte, payload []byte) {
 	seq := l.sendSeq
 	l.sendSeq++
 	data := gt2.BuildReliable(l.prefixLen, t, seq, l.ackField(), payload)
+	if len(l.pending) >= maxPending {
+		l.pending = l.pending[1:] // drop the oldest unacked rather than grow without bound
+	}
 	l.pending = append(l.pending, &outMsg{seq: seq, data: data, lastSent: time.Now()})
 	*out = append(*out, outPacket{data: data, addr: l.addr})
 }
@@ -109,6 +118,7 @@ func (l *link) detectPrefix(dgram []byte) bool {
 // handle processes one datagram from this console. The relay mutex is held; network sends are collected
 // into out and flushed by the caller after unlocking.
 func (l *link) handle(dgram []byte, out *[]outPacket) {
+	l.lastSeen = time.Now()
 	if !l.prefixKnown && !l.detectPrefix(dgram) {
 		return // not a GT2 control datagram and no handshake yet: ignore
 	}
