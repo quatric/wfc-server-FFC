@@ -62,6 +62,14 @@ type link struct {
 // 8-byte header GT2 message then the data in chunks of at most this many bytes.
 const dwcChunk = 1465
 
+// maxDWCMessage caps a reassembled DWC message. The header's total length is attacker-controllable on the
+// public port, so an uncapped buffer could be grown without bound; real game messages are a few KB. maxQueued
+// caps messages held for a peer still handshaking. Both are vars so tests can shrink them.
+var (
+	maxDWCMessage = 64 * 1024
+	maxQueued     = 64
+)
+
 // dwcReasm reassembles one DWC reliable message from its GT2 pieces: an 8-byte header
 // [u32 total data length LE][u16 kind LE]["DT"], then `total` bytes of data across following GT2 messages.
 type dwcReasm struct {
@@ -254,6 +262,10 @@ func (l *link) dwcReceive(p []byte, out *[]outPacket) {
 		}
 		d.total = int(binary.LittleEndian.Uint32(p[0:4]))
 		d.kind = binary.LittleEndian.Uint16(p[4:6])
+		if d.total > maxDWCMessage {
+			d.have = false
+			return // reject a crafted/oversized length rather than buffer it
+		}
 		d.buf = d.buf[:0]
 		d.have = true
 		if d.total <= 0 {
@@ -289,13 +301,15 @@ func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]out
 	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
 	pe := l.peer()
 	if pe == nil {
-		if l.pr != nil {
+		if l.pr != nil && len(l.pr.pendingFor[1-l.idx]) < maxQueued {
 			l.pr.pendingFor[1-l.idx] = append(l.pr.pendingFor[1-l.idx], m)
 		}
 		return
 	}
 	if !pe.accepted {
-		pe.queued = append(pe.queued, m)
+		if len(pe.queued) < maxQueued {
+			pe.queued = append(pe.queued, m)
+		}
 		return
 	}
 	pe.sendMessage(out, m)
