@@ -1,9 +1,11 @@
 # Battle-start team packet 0x100b4 — US field map + transcoder spec
 
-Status: 2026-12-18. US (VDEE) side mapped from the decomp; **JP (VDEJ) columns are blank** —
-fill them by disassembling the JP ROM (not in this repo), then write the transcoder in the
-relay (`CROSS_REGION_RELAY.md`). This is the data the relay must rewrite US↔JP so a stock
-console always receives its own layout.
+Status: 2026-12-19. US (VDEE) side mapped from the decomp. JP (VDEJ) ov001 overlay now
+analyzed (owner's cartridge dump, static read only); the headline record-size divergences
+are measured and recorded below under "JP (VDEJ) — measured divergences". The per-field JP
+offset table and the bitfield/text encoding mapping are still to finalize before the relay
+transcoder is written (`CROSS_REGION_RELAY.md`). This is the data the relay must rewrite
+US↔JP so a stock console always receives its own layout.
 
 ## Where it is in the code (US, authoritative)
 - Send / serialize: `src/ov001/DinoWifi_SendSelectedTeam.c` (`Obj`/`Src` typedefs :11-24;
@@ -71,7 +73,42 @@ no transcode needed for those.
 4. Leave `passthrough` fields byte-for-byte; verify the `check JP` id words are the same table
    space in both regions (if not, remap).
 
-## To fill the JP columns
-Disassemble the VDEJ build's 0x100b4 serialize/parse (the DinoWifiProcess3 / DinoMainObj137
-equivalents) and record its offsets/sizes/bit widths and its name+skill encoding into the blank
-columns above. Then the relay transcode is a mechanical per-field re-pack.
+## JP (VDEJ) — measured divergences (ov001 analysis 2026-12-19)
+
+Source: JP `overlay_0001` (decompressed), OVT ram base **0x021711a0** (US base 0x021719e0).
+Method: capstone Thumb disassembly of the JP twins of `DinoWifiProcess3_OnBattleMessage`
+(JP va ~0x021893a8) and `DinoWifi_SendSelectedTeam` (JP va ~0x021898b4), diffed against US.
+Both are the same code shape as US (same switch, same copy structure) with smaller strides —
+a pure struct-layout divergence, not different logic. **This confirms the relay must re-lay
+the whole packet, not byte-patch in place.**
+
+Confirmed (high confidence, read directly from stride/size constants in both regions):
+| quantity | US | JP | evidence |
+|---|---|---|---|
+| receiver entry stride `sizeof(Ent)` (`self->e[idx]`) | 0x2d8 | **0x270** | US `movs #0xb6; lsls #2`=0x2d8 vs JP `movs #0x27; lsls #4`=0x270 (recurs in OnBattleMessage) |
+| per-vivosaur record `E60` stride | 0x60 | **0x50** | US `movs r0,#0x60` vs JP `movs r0,#0x50` (both functions) |
+| `Data` payload (`sizeof(Ent)` − 8-byte entry header) | 0x2d0 | **~0x268** | derived from entry stride |
+| packet total (`[id][idx]` + `Data`) | 0x2d8 (728) | **~0x270 (624)** | derived; confirm against the factory `OpNew` size for 0x100b4 |
+
+Strongly indicated (copy-loop element counts differ; verify before coding the transcoder):
+| field | US count | JP count | note |
+|---|---|---|---|
+| `E60.h30` skills/stats (u16) | 17 (0x11) | **9** | 17→9 u16 = −0x10 = exactly the per-record shrink |
+| team name `Sub.h` (u16) | 21 (0x15) | **13 (0xd)** | smaller name field |
+| a header count | 19 (0x13) | **18 (0x12)** | minor; identify which field |
+
+The 5×(−0x10) record shrink (−0x50) plus the header/name shrink (~−0x18) accounts for the
+−0x68 entry-stride delta. Internally consistent.
+
+## Still to finalize before the transcoder
+1. **Exact per-field JP offsets** for the player block, team header `Sub`, and `E60` — from a
+   clean aligned field-by-field diff of the JP copy loops (the JP functions are 0x10–0x68
+   shorter, so offsets drift after the first size change; needs alignment, not index-diff).
+2. **Bitfield widths** `W58`/`W5c`/`w14` — diff `DinoMain_Update132` (US main 0x02035f58) and
+   `DinoMain_Run85` (US main 0x02036750) against their JP-main equivalents (US `arm9` reference
+   is now in hand; JP `arm9` decompressed uploaded). If `h30` is 9 u16 in JP, confirm whether a
+   skill/stat sub-field was dropped or packed differently.
+3. **Text/name encoding** — map JP↔US character codes / string-table indices for the name and
+   skill fields (the `h30`, player `a`, team `Sub.h` arrays).
+Once 1–3 are filled, the relay transcode (`CROSS_REGION_RELAY.md`) is a mechanical per-field
+re-lay between the US (0x2d8) and JP (~0x270) layouts.
