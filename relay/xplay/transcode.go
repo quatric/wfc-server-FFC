@@ -95,6 +95,9 @@ var e60Fields = []field{
 	{usOff: 0x5c, jpOff: 0x4c, size: 4, k: pass}, // w5c bitfield word (move-only)
 }
 
+// PacketSize is the on-the-wire size of a 0x100b4 packet in the given region (8-byte header + Data).
+func PacketSize(r Region) int { return packetSize[r] }
+
 // IsTeamPacket reports whether a reassembled app body is a 0x100b4 packet.
 func IsTeamPacket(body []byte) bool {
 	return len(body) >= 8 && binary.LittleEndian.Uint32(body[0:4]) == TeamPacketID
