@@ -30,7 +30,7 @@ import (
 //	8  cookie (4 bytes, echoed)
 //	12 remote ip (4) + remote port (2, big-endian): the address the sender sees for its peer
 //	18 gotyourdata (1 = I have received your ping)
-//	19 finished (1 = this side is done; pings marked finished get no reply)
+//	19 finished (1; not read by the DS)
 
 var natnegMagic = []byte{0xfd, 0xfc, 0x1e, 0x66, 0x6a, 0xb2}
 
@@ -38,7 +38,7 @@ const (
 	nnConnectPing  = 0x07
 	natPingLen     = 20
 	natGotYourData = 1
-	natFinished    = 1 // batch 78: the relay is a peer that has already finished (see natPingReply)
+	natFinished    = 1 // the DS never reads it (decomp); 1 says this side is done, as a finished SDK peer would
 )
 
 // isNatneg reports whether a datagram is a natneg packet (by its magic). GT2 datagrams start fe fe (or a 2-byte
@@ -53,12 +53,6 @@ func isNatneg(dgram []byte) bool {
 // sees for it, which is what a real peer would put there.
 func natPingReply(dgram []byte, from *net.UDPAddr) []byte {
 	if !isNatneg(dgram) || len(dgram) < natPingLen || dgram[7] != nnConnectPing {
-		return nil
-	}
-	if dgram[19] != 0 {
-		// Batch 78 (natneg.c): a finished peer only answers pings marked not-finished. Answering a finished ping
-		// would make the console ping back, and every ping it sends pushes its own finish deadline out, so the
-		// two would ping each other forever and the console would never report success.
 		return nil
 	}
 	out := make([]byte, 0, natPingLen)
@@ -105,13 +99,42 @@ func isNatPing(dgram []byte) bool {
 	return isNatneg(dgram) && len(dgram) >= natPingLen && dgram[7] == nnConnectPing
 }
 
-// Dial fallback (batch 78). The DWC side that hosts a 2-player match may only listen for its opponent's GT2
-// connection rather than connect itself (unconfirmed: the decomp spec says both connect, the GameSpy SDK suggests
-// only the joining side does). The relay only accepted, so a host that only listens would never be reached. So
-// when one console of a match has connected and the other has not started any GT2 connection within dialDelay,
-// the relay connects to the other one itself, at the game socket its natneg pings came from, as that console's
-// opponent. If both consoles connect themselves, this never fires.
-var dialDelay = 1500 * time.Millisecond
+// Dialling the waiting console (batch 78) is the NORMAL path for every relayed match. In a 2-player DWC match
+// exactly one console calls gt2Connect and the other only waits for an incoming connection
+// (DWCi_NNCompletedCallback, confirmed from the decomp 2026-12-19; the earlier spec note that both connect was
+// wrong). The relay accepts the connecting console, then connects to the waiting one itself, at the game socket
+// its natneg pings came from, sending the connecting console's profile id as the connect string
+// (DWCi_MakeGT2ConnectString "%u"). If a console ever connects by itself first, no dial is made.
+var dialDelay = 100 * time.Millisecond
+
+// Decomp (2026-12-19): the DS answers every NN_CONNECT_PING once it is past the ping stage and never reads the
+// finished byte; success needs only gotyourdata != 0. The relay's reply is itself a ping, so answering every ping
+// would make the console and the relay ping each other without end. The relay answers each socket at most once
+// per pingReplyGap: the console's own pings (every 700 ms, 9 tries) are all answered, and its echo of the relay's
+// reply, which comes back within a round trip, is not.
+var pingReplyGap = 400 * time.Millisecond
+
+const maxPingReplyAddrs = 4096
+
+// pingReplyAllowed applies pingReplyGap per socket. Under the lock.
+func (r *Relay) pingReplyAllowed(addr *net.UDPAddr, now time.Time) bool {
+	key := addr.String()
+	if last, ok := r.lastPingReply[key]; ok && now.Sub(last) < pingReplyGap {
+		return false
+	}
+	if len(r.lastPingReply) >= maxPingReplyAddrs {
+		for k, t := range r.lastPingReply {
+			if now.Sub(t) > time.Minute {
+				delete(r.lastPingReply, k)
+			}
+		}
+		if len(r.lastPingReply) >= maxPingReplyAddrs {
+			return false
+		}
+	}
+	r.lastPingReply[key] = now
+	return true
+}
 
 const maxPingCookies = 4096
 
@@ -163,7 +186,7 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 		l.bindToPair(pid)
 		l.clientChallenge = gt2.GenChallenge(r.rng)
 		l.enqueueReliable(out, gt2.TypeClientChallenge, l.clientChallenge)
-		logging.Notice("RELAY", "a console did not connect; the relay is connecting to it")
+		logging.Notice("RELAY", "connecting to the waiting console")
 		return
 	}
 }

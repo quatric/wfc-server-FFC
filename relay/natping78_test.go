@@ -37,9 +37,7 @@ func TestNatPingReply(t *testing.T) {
 	// Not a ping, short, or not natneg at all: no reply.
 	other := natPing(3, 1, 0)
 	other[7] = 0x05
-	finished := natPing(3, 1, 0)
-	finished[19] = 1 // a ping marked finished gets no reply, or the two would ping each other forever
-	for _, p := range [][]byte{other, finished, natPing(3, 1, 0)[:15], {0xfe, 0xfe, 0, 0}, nil} {
+	for _, p := range [][]byte{other, natPing(3, 1, 0)[:15], {0xfe, 0xfe, 0, 0}, nil} {
 		if natPingReply(p, from) != nil {
 			t.Fatalf("replied to %x", p)
 		}
@@ -93,5 +91,27 @@ func TestNoteUnknownRateLimit(t *testing.T) {
 	r.noteUnknown([]byte{1})
 	if r.unknownLogged != 1 {
 		t.Fatal("window did not reset")
+	}
+}
+
+// The DS answers every ping (decomp), so the relay must not answer the console's echo of its own reply: at most one
+// reply per socket per pingReplyGap, while the console's own 700 ms pings are all answered.
+func TestPingEchoLoopBroken(t *testing.T) {
+	r := NewRelay("")
+	from := &net.UDPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 4000}
+	replies := 0
+	for i := 0; i < 5; i++ { // the console echoes within a round trip
+		if out := r.dispatch(natPing(3, 7, 0), from); len(out) > 0 {
+			replies++
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("%d replies to an echo burst, want 1", replies)
+	}
+	r.mu.Lock()
+	r.lastPingReply[from.String()] = time.Now().Add(-pingReplyGap - time.Millisecond) // next 700 ms ping
+	r.mu.Unlock()
+	if out := r.dispatch(natPing(3, 7, 0), from); len(out) != 1 {
+		t.Fatal("the console's next own ping was not answered")
 	}
 }

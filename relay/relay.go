@@ -74,8 +74,9 @@ type Relay struct {
 	finishing sync.WaitGroup // match records being written (batch 78)
 	arrival   time.Time      // when the datagram being dispatched was read (relay processing time)
 
-	natPings  int                       // natneg connect pings answered (batch 78)
-	pingAddrs map[uint32][]*net.UDPAddr // natneg cookie -> the consoles' game sockets, from their pings (batch 78)
+	natPings      int                       // natneg connect pings answered (batch 78)
+	pingAddrs     map[uint32][]*net.UDPAddr // natneg cookie -> the consoles' game sockets, from their pings (batch 78)
+	lastPingReply map[string]time.Time      // per socket, to break the ping echo loop (batch 78, natping.go)
 	// unrecognised-datagram log rate limit (batch 78, natping.go noteUnknown)
 	unknownWindow time.Time
 	unknownLogged int
@@ -93,15 +94,16 @@ type Relay struct {
 // natneg substitutes into NN_CONNECT); it is informational to the relay itself.
 func NewRelay(publicEndpoint string) *Relay {
 	return &Relay{
-		pairs:     map[uint32]*pair{},
-		links:     map[string]*link{},
-		active:    map[*pair]bool{},
-		pingAddrs: map[uint32][]*net.UDPAddr{},
-		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
-		endpoint:  publicEndpoint,
-		timeout:   250 * time.Millisecond,
-		tickEvy:   100 * time.Millisecond,
-		stop:      make(chan struct{}),
+		pairs:         map[uint32]*pair{},
+		links:         map[string]*link{},
+		active:        map[*pair]bool{},
+		pingAddrs:     map[uint32][]*net.UDPAddr{},
+		lastPingReply: map[string]time.Time{},
+		rng:           rand.New(rand.NewSource(time.Now().UnixNano())),
+		endpoint:      publicEndpoint,
+		timeout:       250 * time.Millisecond,
+		tickEvy:       100 * time.Millisecond,
+		stop:          make(chan struct{}),
 	}
 }
 
@@ -288,7 +290,7 @@ func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []out
 		if isNatPing(dgram) {
 			r.notePingAddr(binary.BigEndian.Uint32(dgram[8:12]), addr)
 		}
-		if reply := natPingReply(dgram, addr); reply != nil {
+		if reply := natPingReply(dgram, addr); reply != nil && r.pingReplyAllowed(addr, time.Now()) {
 			r.natPings++
 			out = append(out, outPacket{data: reply, addr: addr})
 		}
