@@ -127,8 +127,8 @@ therefore generate valid challenges and compute accepted responses for **either*
 one key.
 
 ## 8. Relay implications (summary for the endpoint build)
-- Terminate GT2 **per link**: run the §6 handshake as the host toward one console and as the connector
-  toward the other (or host-to-both; either works since the key and algorithm are shared).
+- Terminate GT2 **per link**, as the **acceptor on both links** — see §9 for why (both consoles are
+  connectors; the relay never initiates).
 - One key (`3b8dd8...`) serves both regions — **the GT2 layer is region-agnostic**; do not region-fork it.
 - Forward reliable app data (type 0) and raw unreliable app data (§5) between the two links, keeping
   each link's own seq/ack and prefix state. Only the **0x100b4** app payload is transcoded (US↔JP);
@@ -136,9 +136,54 @@ one key.
 - The only runtime unknown is the per-connection prefix mode (§2) — confirm against one capture; all
   packet/field formats above are fixed by the source.
 
+## 9. Connection topology (brokered P2P) and relay roles
+For a server-brokered match the GT2 setup between the two consoles is a **mutual pair, not a single
+connect/accept**: each console calls `gt2Connect` toward the other. This is the one place a wrong
+assumption would break normal matchmaking, so it is spelled out here.
+
+**Both consoles are connectors.** The reservation handler
+(`src/ov000/DWCi_ProcessRecvMatchCommand.c`, the accepted-node case ~:1060-1079) puts **both** sides
+on match mode 5 → `DWCi_NNStartupAsync`. The joiner may first detour through mode 4 →
+`DWCi_SBUpdateAsync` → mode 5 (it re-queries Server Browsing for the peer address first); the host
+goes straight to mode 5. Either way both reach mode 5, and each side's `DWCi_NNCompletedCallback`
+(`src/ov000/`, :44) calls `gt2Connect`. `gt2Connect` → `gti2StartConnectionAttempt` sends a
+ClientChallenge immediately, so **each console emits its own ClientChallenge**.
+
+**Nothing assigns a single initiator.** Neither the `NN_CONNECT` packet nor the host/room role picks
+who challenges first — the host-vs-joiner distinction only changes the *route to mode 5* (a small
+timing difference in who starts natneg first), not who connects. `NN_CONNECT` supplies only the peer
+address/port. When the two consoles talk **directly**, GT2's incoming-connection path collapses the
+two crossing attempts into one link (`DWCi_GT2ConnectAttemptCallback` fires on the side whose own
+connect hasn't completed yet, and calls `gt2Accept`). When its own outgoing connect completes, a
+console registers the link itself in `DWCi_GT2ConnectedCallback(arg1=0)` → `DWCi_PostProcessConnection`
+— no incoming accept is required for a console to consider itself connected.
+
+**Relay role: acceptor on BOTH links; never initiate.** Because the server rewrites each `NN_CONNECT`
+so both consoles connect to the relay instead of each other, each console independently issues its
+`gt2Connect` to the relay and sends its own ClientChallenge, and **neither console ever receives an
+incoming challenge** — so the direct-case dedup (`DWCi_GT2ConnectAttemptCallback`) never runs on
+either console. The relay therefore:
+- runs the §6 handshake as the **acceptor** on each link: receive ClientChallenge → ServerChallenge
+  → receive ClientResponse → Accept, using the §7 key for the response math;
+- **never** calls the connector side toward either console;
+- lets each console's `DWCi_GT2ConnectedCallback(arg1=0)` register its link and run
+  `DWCi_PostProcessConnection` — the battle then proceeds.
+
+Two consequences:
+- **No connect-string / profile-id check runs on the consoles in this path.** That check lives only
+  in the acceptor's `DWCi_GT2ConnectAttemptCallback` (`strtoul(connectString) == peer pid @0x554`),
+  which no console executes here (both are connectors). The relay — the only acceptor — may accept
+  unconditionally; it only needs correct challenge/response. The relay owns pairing the two links.
+  (This supersedes §6's connect-string note for the relayed case: the consoles do not validate it.)
+- **Accept each link independently, in any order** — do not assume one console's ClientChallenge
+  arrives before the other's.
+
 ## Source index
 `src/ov001/`: gti2HandleMessage, gti2BeginReliableMessage, gti2EndReliableMessage, gti2ConnectionSendData,
 gti2SendAppReliable, gti2SendAppUnreliable, gti2SendAck, gti2HandleReliableMessage, gti2HandleUnreliableMessage,
 gti2StartConnectionAttempt, gti2SendClientChallenge, gti2SendServerChallenge, gti2SendClientResponse,
 gti2SendAccept, gti2HandleClientChallenge, gti2HandleServerChallenge, gti2HandleClientResponse,
 gti2GetChallenge, gti2VerifyChallenge, gti2GetResponse, gti2CheckResponse, CheckMagic, gt2Connect, gt2Accept.
+`src/ov000/` (§9 topology): DWCi_ProcessRecvMatchCommand, DWCi_SBCallback, DWCi_NNCompletedCallback,
+DWCi_QR2NatnegCallback, DWCi_GT2ConnectAttemptCallback, DWCi_GT2ConnectedCallback, DWCi_PostProcessConnection,
+DWCi_NNStartupAsync, DWCi_MakeGT2ConnectString.
