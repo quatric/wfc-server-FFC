@@ -7,37 +7,28 @@ func anyFilter(pid, ct string) string {
 	return "dwc_mver = 90 and dwc_pid != " + pid + " and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_mresv != dwc_pid and (ConnectType = '" + ct + "')"
 }
 
-func TestCrossPlayLegacyXplayJP(t *testing.T) {
-	on := Default
-	on.XplayJP = true // relay off: identical to the old CrossPlayJP (AnyXPJ bridge)
-	SetConfigForTest(on)
+// With the relay off, nothing is widened (the JP ROM patch and its AnyXPJ bridge are retired).
+func TestCrossPlayOffIsUnchanged(t *testing.T) {
+	off := Default
+	off.RelayCrossRegion = false
+	SetConfigForTest(off)
 	defer SetConfigForTest(Default)
-	pre := "dwc_mver = 90 and dwc_pid != 7 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_mresv != dwc_pid and "
-	for ct, want := range map[string]string{
-		"Anybody_Noa": pre + "((ConnectType = 'Anybody_Noa' or ConnectType = 'AnyXPJ'))",
-		"Anybody":     pre + "((ConnectType = 'Anybody' or ConnectType = 'AnyXPJ'))",
-		"AnyXPJ":      pre + "((ConnectType = 'AnyXPJ' or ConnectType = 'Anybody_Noa' or ConnectType = 'Anybody'))",
-	} {
-		if got := CrossPlay(anyFilter("7", ct), false); got != want { // relayUp false: xplay_jp still bridges
-			t.Fatalf("%s: got %q", ct, got)
+	for _, ct := range []string{"Anybody_Noa", "Anybody", "Friends", "Server"} {
+		if f := anyFilter("7", ct); CrossPlay(f, true) != f {
+			t.Fatalf("%s rewritten with the relay off", ct)
 		}
 	}
-	// untouched: friend battles, the server-hosted mode, other values, friend match type, self lookups
+	// Relay on but a non-Battle-with-Anyone filter stays untouched.
 	for _, f := range []string{
-		anyFilter("7", "Friends"),
-		anyFilter("7", "Server"),
-		anyFilter("7", "AnybodyX"),
-		anyFilter("7", "Anybody_No"),
 		"dwc_mver = 90 and dwc_pid != 7 and dwc_mtype = 2 and (ConnectType = 'Anybody')",
 		"dwc_pid = 7",
 	} {
-		if got := CrossPlay(f, false); got != f {
-			t.Fatalf("%q rewritten to %q", f, got)
+		on := Default
+		on.RelayCrossRegion = true
+		SetConfigForTest(on)
+		if got := CrossPlay(f, true); got != f {
+			t.Fatalf("%q rewritten", f)
 		}
-	}
-	SetConfigForTest(Default)
-	if f := anyFilter("7", "Anybody_Noa"); CrossPlay(f, true) != f {
-		t.Fatal("rewritten with both flags off")
 	}
 }
 
@@ -81,14 +72,5 @@ func TestCrossPlayTestAllowlist(t *testing.T) {
 	// A searcher not on the list is left direct (would otherwise meet an unrelayed console).
 	if f := anyFilter("999", "Anybody_Noa"); CrossPlay(f, true) != f {
 		t.Fatal("unlisted searcher widened under the test allowlist")
-	}
-}
-
-func TestCrossPlayJPKeyFromFile(t *testing.T) {
-	if c := loadFile(t, `{"enabled": false}`); c.XplayJP {
-		t.Fatal("xplay_jp on without its key")
-	}
-	if c := loadFile(t, `{"xplay_jp": true}`); !c.XplayJP {
-		t.Fatal("xplay_jp key not read")
 	}
 }

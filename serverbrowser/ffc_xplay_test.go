@@ -46,15 +46,6 @@ func TestCrossPlayJPMatrix(t *testing.T) {
 
 	run("both off", off, false, map[string]string{"1:Anybody_Noa": "5", "2:Anybody": "6", "3:AnyXPJ": "7", "4:Friends": ""})
 
-	xpj := off
-	xpj.XplayJP = true
-	run("xplay_jp", xpj, false, map[string]string{
-		"1:Anybody_Noa": "3,5,7",     // stock US: US + patched JP, never stock JP (2, 6)
-		"2:Anybody":     "3,6,7",     // stock JP: JP + patched JP, never stock US (1, 5)
-		"3:AnyXPJ":      "1,2,5,6,7", // patched JP: everybody (not friend-battle hosts)
-		"4:Friends":     "",
-	})
-
 	relay := off
 	relay.RelayCrossRegion = true // patch retired: stock US and stock JP now meet (relayed), no AnyXPJ bridge
 	run("relay", relay, true, map[string]string{

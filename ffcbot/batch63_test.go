@@ -33,9 +33,13 @@ func TestBatch63UpdatesChannelConfig(t *testing.T) {
 	}
 }
 
-// Batch 64: the feature card names the Japanese cross-play patch.
-func TestBatch64CrossPlayLine(t *testing.T) {
-	if d := featureListEmbed().Description; !strings.Contains(d, "Playing the Japanese version? The cross-play patch at **66.42.113.101/ffc/jp** lets you battle English players too.") || len(d) > 4096 {
+// The JP ROM patch is retired: the feature card must no longer mention it or the /ffc/jp page.
+func TestFeatureCardNoRetiredPatch(t *testing.T) {
+	d := featureListEmbed().Description
+	if strings.Contains(d, "/ffc/jp") || strings.Contains(d, "cross-play patch") {
+		t.Fatal("feature card still mentions the retired JP cross-play patch")
+	}
+	if len(d) > 4096 {
 		t.Fatal(len(d))
 	}
 }

@@ -91,9 +91,6 @@ type Config struct {
 	// exactly one patch file (*.xdelta, *.bps or *.ips) and an optional notes.txt shown on the page. Absent = "ffc_patch"
 	// in the server working dir. No file there = the page and download are 404.
 	FFCPatchDir string `xml:"ffcPatchDir"`
-	// FFCPatchDirJP (2026-12-17): the same for the separate Japanese page /ffc/jp (cross-play patch for the JP game),
-	// same rules; its notes.txt should also give the server's DNS. Absent = "ffc_patch_jp".
-	FFCPatchDirJP string `xml:"ffcPatchDirJP"`
 
 	// AdminLoopbackOnly (ops audit 2026-12-02): true = the admin routes (/api/ban, /api/unban, /api/kick,
 	// /api/ffc/admin/...) answer 404 unless the TCP peer is loopback (RemoteAddr only; X-Forwarded-For is ignored).
@@ -324,9 +321,6 @@ func GetConfig() Config {
 
 	if config.FFCPatchDir == "" {
 		config.FFCPatchDir = "ffc_patch"
-	}
-	if config.FFCPatchDirJP == "" {
-		config.FFCPatchDirJP = "ffc_patch_jp"
 	}
 
 	if config.QR2StrictIP == nil {

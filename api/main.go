@@ -58,7 +58,6 @@ func StartServer(reload bool) {
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
 	ownerContactName = config.OwnerContactName // batch 28: the restore page's contact (ffc_restore_fc_page.go)
 	ffcPatchUS.dir = config.FFCPatchDir
-	ffcPatchJP.dir = config.FFCPatchDirJP
 	adminLoopbackOnly = config.AdminLoopbackOnly
 	sourceRepoURL = config.SourceURL
 	ffcTableCatalogDir = config.BalanceEditor.CatalogDir
@@ -124,8 +123,6 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
 	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)  // player patch page (unlisted, no login; ffc_patch.go)
 	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile) // the patch file itself
-	mux.HandleFunc("/ffc/jp", HandleFFCPatchJPPage)   // separate Japanese page: cross-play patch for the JP game (ffc_patch_jp.go)
-	mux.HandleFunc("/ffc/jp/", HandleFFCPatchJPFile)  // its file
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", adminGuard(HandleFFCDashboard))
 	mux.HandleFunc("/api/ffc/admin/bonus", adminGuard(HandleFFCBonus))

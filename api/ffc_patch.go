@@ -25,11 +25,8 @@ import (
 // Player patch pages (rollout 2026-11-30; Japanese page 2026-12-17): unlisted, no login, like /ffc/restore_fc.
 //   GET /ffc/patch          US page: file name, size, SHA-256, download link, short how-to
 //   GET /ffc/patch/<name>   the US patch file itself (attachment)
-//   GET /ffc/jp             separate Japanese page for the スーパーカセキホリダー cross-play patch (all text in Japanese,
-//                           Japanese footer and error texts; ffc_patch_jp.go). The two pages do not link each other.
-//   GET /ffc/jp/<name>      the JP patch file itself
-// Each slot is an ffcPatchSlot with its own data folder outside git (config.xml <ffcPatchDir>, default "ffc_patch";
-// <ffcPatchDirJP>, default "ffc_patch_jp", both in the server working dir). A folder must hold exactly ONE regular file
+// The slot is an ffcPatchSlot with its own data folder outside git (config.xml <ffcPatchDir>, default "ffc_patch",
+// in the server working dir). A folder must hold exactly ONE regular file
 // named like a patch (*.xdelta, *.bps, *.ips, <= 64 chars) and at most ffcPatchMaxBytes; zero, several, a symlink or an
 // oversized file = both routes of that slot 404 (logged once per change). An optional notes.txt (<= ffcPatchNotesMax
 // bytes, shown as escaped plain text) carries release details such as the base ROM checksum. Stop serving = move the
@@ -47,12 +44,17 @@ var (
 	ffcPatchNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	ffcPatchExts   = []string{".xdelta", ".bps", ".ips"}
 
-	// ffcPatchUS is the original /ffc/patch slot (US game); main.go sets dir from config.
+	// ffcPatchUS is the /ffc/patch slot (US game); main.go sets dir from config.
 	ffcPatchUS = &ffcPatchSlot{name: "FFC patch page", route: "/ffc/patch", dir: "ffc_patch", pageItem: "page", page: ffcPatchPageHTML,
 		dlLog: "FFC patch downloaded:"}
-	// ffcPatchJP is the separate Japanese /ffc/jp slot (JP game, cross-play patch); main.go sets dir from config.
-	ffcPatchJP = &ffcPatchSlot{name: "FFC JP patch page", route: "/ffc/jp", dir: "ffc_patch_jp", pageItem: "page_jp", page: ffcPatchJPPageHTML,
-		dlLog: "FFC JP patch downloaded:", footer: sourceFooterHTMLJa, msg404: ffcPatchJP404, msg429: ffcPatchJP429}
+
+	// ffcPatcherURLs: the only outside addresses the patch page links (batch 66): Delta Patcher (PC), UniPatcher
+	// (Android, Google Play), Rom Patcher JS (iPhone/iPad and any browser). Links only; nothing is loaded from them.
+	ffcPatcherURLs = []string{
+		"https://github.com/marco-calautti/DeltaPatcher/releases",
+		"https://play.google.com/store/apps/details?id=org.emunix.unipatcher",
+		"https://www.marcrobledo.com/RomPatcher.js/",
+	}
 )
 
 // ffcPatchSlot is one patch page + its file: a data folder, the page route (the file is served under route + "/"),
@@ -249,12 +251,6 @@ func HandleFFCPatchPage(w http.ResponseWriter, r *http.Request) { ffcPatchUS.han
 
 // HandleFFCPatchFile: GET /ffc/patch/<name> (the current file's name only).
 func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) { ffcPatchUS.handleFile(w, r) }
-
-// HandleFFCPatchJPPage: GET /ffc/jp (separate Japanese page).
-func HandleFFCPatchJPPage(w http.ResponseWriter, r *http.Request) { ffcPatchJP.handlePage(w, r) }
-
-// HandleFFCPatchJPFile: GET /ffc/jp/<name> (the current JP file's name only).
-func HandleFFCPatchJPFile(w http.ResponseWriter, r *http.Request) { ffcPatchJP.handleFile(w, r) }
 
 // notFound answers 404 in the slot's language.
 func (s *ffcPatchSlot) notFound(w http.ResponseWriter, r *http.Request) {
