@@ -7,9 +7,9 @@ func anyFilter(pid, ct string) string {
 	return "dwc_mver = 90 and dwc_pid != " + pid + " and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_mresv != dwc_pid and (ConnectType = '" + ct + "')"
 }
 
-func TestCrossPlayJPRewrite(t *testing.T) {
+func TestCrossPlayLegacyXplayJP(t *testing.T) {
 	on := Default
-	on.XplayJP = true
+	on.XplayJP = true // relay off: identical to the old CrossPlayJP (AnyXPJ bridge)
 	SetConfigForTest(on)
 	defer SetConfigForTest(Default)
 	pre := "dwc_mver = 90 and dwc_pid != 7 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_mresv != dwc_pid and "
@@ -18,7 +18,7 @@ func TestCrossPlayJPRewrite(t *testing.T) {
 		"Anybody":     pre + "((ConnectType = 'Anybody' or ConnectType = 'AnyXPJ'))",
 		"AnyXPJ":      pre + "((ConnectType = 'AnyXPJ' or ConnectType = 'Anybody_Noa' or ConnectType = 'Anybody'))",
 	} {
-		if got := CrossPlayJP(anyFilter("7", ct)); got != want {
+		if got := CrossPlay(anyFilter("7", ct)); got != want {
 			t.Fatalf("%s: got %q", ct, got)
 		}
 	}
@@ -31,13 +31,36 @@ func TestCrossPlayJPRewrite(t *testing.T) {
 		"dwc_mver = 90 and dwc_pid != 7 and dwc_mtype = 2 and (ConnectType = 'Anybody')",
 		"dwc_pid = 7",
 	} {
-		if got := CrossPlayJP(f); got != f {
+		if got := CrossPlay(f); got != f {
 			t.Fatalf("%q rewritten to %q", f, got)
 		}
 	}
 	SetConfigForTest(Default)
-	if f := anyFilter("7", "Anybody_Noa"); CrossPlayJP(f) != f {
-		t.Fatal("rewritten with xplay_jp off")
+	if f := anyFilter("7", "Anybody_Noa"); CrossPlay(f) != f {
+		t.Fatal("rewritten with both flags off")
+	}
+}
+
+func TestCrossPlayRelayStockToStock(t *testing.T) {
+	on := Default
+	on.RelayCrossRegion = true // relay on, xplay_jp off: stock US <-> stock JP, no AnyXPJ
+	SetConfigForTest(on)
+	defer SetConfigForTest(Default)
+	pre := "dwc_mver = 90 and dwc_pid != 7 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_mresv != dwc_pid and "
+	for ct, want := range map[string]string{
+		"Anybody_Noa": pre + "((ConnectType = 'Anybody_Noa' or ConnectType = 'Anybody'))",
+		"Anybody":     pre + "((ConnectType = 'Anybody' or ConnectType = 'Anybody_Noa'))",
+	} {
+		if got := CrossPlay(anyFilter("7", ct)); got != want {
+			t.Fatalf("%s: got %q", ct, got)
+		}
+	}
+	// Friend battles and self lookups stay direct even with the relay on.
+	if f := anyFilter("7", "Friends"); CrossPlay(f) != f {
+		t.Fatal("friend battle rewritten by the relay")
+	}
+	if f := "dwc_pid = 7"; CrossPlay(f) != f {
+		t.Fatal("self lookup rewritten by the relay")
 	}
 }
 

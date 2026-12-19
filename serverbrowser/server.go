@@ -184,7 +184,7 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 			servers = answerSelfLookup(moduleName, queryGame, match[1], callerPublicIP)
 		} else {
 			if queryGame == ffcmatch.GameName {
-				servers, held = ffcPrepare(moduleName, ffcmatch.CrossPlayJP(ffcmatch.WidenHostState(filter)))
+				servers, held = ffcPrepare(moduleName, ffcmatch.CrossPlay(ffcmatch.WidenHostState(filter)))
 			} else {
 				servers = filterServers(moduleName, qr2.GetSessionServers(), queryGame, filter)
 			}
