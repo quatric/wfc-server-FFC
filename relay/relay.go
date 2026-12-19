@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"wwfc/logging"
 	"wwfc/relay/xplay"
 )
 
@@ -25,7 +26,19 @@ type pair struct {
 	regA, regB xplay.Region
 	links      [2]*link
 	pendingFor [2][][]byte
+	created    time.Time
 }
+
+// Bounds for the public relay port. idleTimeout drops a link that has gone quiet (a live GT2 battle sends
+// keepalives well within this); pairTTL forgets a registered match the consoles never connected for;
+// maxLinks caps concurrent links so a spoofed-source flood cannot exhaust memory. FFC's real cross-region
+// volume is a handful at once, so these never limit real play.
+// vars (not consts) so tests can shrink them.
+var (
+	idleTimeout = 90 * time.Second
+	pairTTL     = 5 * time.Minute
+	maxLinks    = 4096
+)
 
 // Relay owns the UDP endpoint and all live links. A single mutex guards every map and all link state;
 // network writes are collected while held and flushed after unlocking, so no I/O happens under the lock.
@@ -64,7 +77,7 @@ func (r *Relay) Endpoint() string { return r.endpoint }
 // connect. natneg calls this when it marks a session for relay (both profiles resolved via
 // qr2.GameCodeOf). Safe to call again for the same match.
 func (r *Relay) ExpectPair(pidA uint32, regA xplay.Region, pidB uint32, regB xplay.Region) {
-	p := &pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB}
+	p := &pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now()}
 	r.mu.Lock()
 	r.pairs[pidA] = p
 	r.pairs[pidB] = p
@@ -123,19 +136,32 @@ func (r *Relay) readLoop() {
 			}
 		}
 		dgram := append([]byte(nil), buf[:n]...)
-
-		var out []outPacket
-		r.mu.Lock()
-		key := addr.String()
-		l := r.links[key]
-		if l == nil {
-			l = newLink(r, addr, key)
-			r.links[key] = l
-		}
-		l.handle(dgram, &out)
-		r.mu.Unlock()
-		r.flush(out)
+		r.flush(r.dispatch(dgram, addr))
 	}
+}
+
+// dispatch handles one datagram under the relay lock, recovering from any panic so a malformed packet to
+// the public port can never take down the backend. Returns the datagrams to send after the lock is dropped.
+func (r *Relay) dispatch(dgram []byte, addr netAddr) (out []outPacket) {
+	defer func() {
+		if e := recover(); e != nil {
+			logging.Error("RELAY", "recovered from a panic handling a datagram:", e)
+			out = nil
+		}
+	}()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := addr.String()
+	l := r.links[key]
+	if l == nil {
+		if len(r.links) >= maxLinks {
+			return nil // at capacity: drop rather than grow unbounded
+		}
+		l = newLink(r, addr, key)
+		r.links[key] = l
+	}
+	l.handle(dgram, &out)
+	return out
 }
 
 func (r *Relay) tickLoop() {
@@ -147,15 +173,38 @@ func (r *Relay) tickLoop() {
 		case <-r.stop:
 			return
 		case now := <-t.C:
-			var out []outPacket
-			r.mu.Lock()
-			for _, l := range r.links {
-				l.retransmit(&out, now, r.timeout)
-			}
-			r.mu.Unlock()
-			r.flush(out)
+			r.flush(r.tick(now))
 		}
 	}
+}
+
+// tick retransmits unacked reliable messages and evicts idle links and expired, never-connected pairs,
+// under the lock and recovering from any panic. Returns datagrams to send after the lock is dropped.
+func (r *Relay) tick(now time.Time) (out []outPacket) {
+	defer func() {
+		if e := recover(); e != nil {
+			logging.Error("RELAY", "recovered from a panic in the tick loop:", e)
+			out = nil
+		}
+	}()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, l := range r.links {
+		if now.Sub(l.lastSeen) > idleTimeout {
+			delete(r.links, key)
+			if l.pr != nil && l.idx >= 0 && l.idx < 2 {
+				l.pr.links[l.idx] = nil
+			}
+			continue
+		}
+		l.retransmit(&out, now, r.timeout)
+	}
+	for pid, p := range r.pairs {
+		if now.Sub(p.created) > pairTTL && p.links[0] == nil && p.links[1] == nil {
+			delete(r.pairs, pid)
+		}
+	}
+	return out
 }
 
 func (r *Relay) flush(out []outPacket) {
