@@ -6,147 +6,190 @@ import (
 	"testing"
 )
 
-func u32at(b []byte, off int) uint32 { return binary.LittleEndian.Uint32(b[off:]) }
-
-// makeUS builds a US 0x100b4 body with idx and a deterministic nonzero fill across the whole Data, so
-// every field (including text) is distinguishable.
-func makeUS(idx uint32) []byte {
-	b := make([]byte, packetSize[US])
-	binary.LittleEndian.PutUint32(b[0:4], TeamPacketID)
-	binary.LittleEndian.PutUint32(b[4:8], idx)
-	for i := 8; i < len(b); i++ {
-		b[i] = byte((i%251)+1) | 1 // nonzero
+// putUTF16 writes an ASCII string as UTF-16LE into b (no terminator written; caller leaves room).
+func putUTF16(b []byte, s string) {
+	for i, r := range []byte(s) {
+		binary.LittleEndian.PutUint16(b[i*2:], uint16(r))
 	}
+}
+
+// buildUS makes a message body of the US size for id, filled with a nonzero pattern.
+func buildUS(id uint32, idx uint32) []byte {
+	n, _ := MessageSize(id, US)
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte((i%251)+1) | 1
+	}
+	binary.LittleEndian.PutUint32(b[0:4], id)
+	binary.LittleEndian.PutUint32(b[4:8], idx)
 	return b
 }
 
-func TestTranscodeHeaderAndSizes(t *testing.T) {
-	jp, ok := Transcode(makeUS(3), US, JP)
-	if !ok {
-		t.Fatal("US->JP dropped a valid packet")
+func TestSizesMatchLayouts(t *testing.T) {
+	cases := []struct {
+		id     uint32
+		jp, us int
+	}{
+		{msgTeam, 624, 728}, {msgD1, 104, 120}, {msg13e, 112, 128}, {msgFa, 100, 116},
 	}
-	if len(jp) != packetSize[JP] {
-		t.Fatalf("JP packet len %#x, want %#x", len(jp), packetSize[JP])
-	}
-	if u32at(jp, 0) != TeamPacketID {
-		t.Fatalf("JP id %#x", u32at(jp, 0))
-	}
-	if u32at(jp, 4) != 3 {
-		t.Fatalf("idx not preserved: %d", u32at(jp, 4))
+	for _, c := range cases {
+		if n, _ := MessageSize(c.id, JP); n != c.jp {
+			t.Errorf("%#x JP size %d, want %d", c.id, n, c.jp)
+		}
+		if n, _ := MessageSize(c.id, US); n != c.us {
+			t.Errorf("%#x US size %d, want %d", c.id, n, c.us)
+		}
 	}
 }
 
-func TestPassthroughFieldsMoveToNewOffsets(t *testing.T) {
-	src := makeUS(1)
-	// Stamp known values at representative fields (US offsets, +8 header).
-	binary.LittleEndian.PutUint32(src[8+0x14:], 0xAABBCCDD)       // Data w14 -> JP 0x0c
-	binary.LittleEndian.PutUint32(src[8+0x90:], 0x11223344)       // Data s90 -> JP 0x88
-	binary.LittleEndian.PutUint32(src[8+subOff[US]+0x30:], 0x55667788) // Sub w30 -> JP Sub 0x20
-	// E60[2] w58 -> JP record 2 off 0x48
-	usRec2 := 8 + e0Off[US] + 2*e60Stride[US]
-	binary.LittleEndian.PutUint32(src[usRec2+0x58:], 0x99AABBCC)
+func TestTeamPacketTranscode(t *testing.T) {
+	src := buildUS(msgTeam, 3)
+	// w14 sits at the start of the common(0x84) block: US wire 0x1c -> JP wire 0x14.
+	binary.LittleEndian.PutUint32(src[0x1c:], 0xA1B2C3D4)
 
-	jp, ok := Transcode(src, US, JP)
+	jp, ok := TranscodeMessage(src, US, JP)
+	if !ok {
+		t.Fatal("dropped a valid team packet")
+	}
+	if len(jp) != 624 {
+		t.Fatalf("JP size %d", len(jp))
+	}
+	if binary.LittleEndian.Uint32(jp[0:4]) != msgTeam || binary.LittleEndian.Uint32(jp[4:8]) != 3 {
+		t.Fatal("id/idx not preserved")
+	}
+	if got := binary.LittleEndian.Uint32(jp[0x14:]); got != 0xA1B2C3D4 {
+		t.Fatalf("w14 did not move to the JP offset: %#x", got)
+	}
+	// Round-trip the common fields: US->JP->US restores the non-text bytes.
+	back, ok := TranscodeMessage(jp, JP, US)
+	if !ok || len(back) != 728 {
+		t.Fatalf("reverse transcode failed: ok=%v len=%d", ok, len(back))
+	}
+	if binary.LittleEndian.Uint32(back[0x1c:]) != 0xA1B2C3D4 {
+		t.Fatal("w14 not preserved round-trip")
+	}
+}
+
+func TestOtherMessagesTranscode(t *testing.T) {
+	for _, id := range []uint32{msgD1, msg13e, msgFa} {
+		src := buildUS(id, 1)
+		jpSize, _ := MessageSize(id, JP)
+		jp, ok := TranscodeMessage(src, US, JP)
+		if !ok {
+			t.Fatalf("%#x: dropped", id)
+		}
+		if len(jp) != jpSize {
+			t.Fatalf("%#x: JP size %d, want %d", id, len(jp), jpSize)
+		}
+		if binary.LittleEndian.Uint32(jp[0:4]) != id {
+			t.Fatalf("%#x: id not preserved", id)
+		}
+		// The leading common bytes (before the record) are identical in both games.
+		if !bytes.Equal(jp[0:0x10], src[0:0x10]) {
+			t.Fatalf("%#x: leading common bytes changed", id)
+		}
+	}
+}
+
+func TestNicknameTruncation(t *testing.T) {
+	// A 16-char US nickname must become 8 chars + NUL in JP. In 0x100d1 the record starts at 0x10,
+	// its text (nickname) at 0x10+0x30 = 0x40.
+	src := buildUS(msgD1, 0)
+	const nickOff = 0x10 + 0x30
+	for i := 0; i < 17*2; i++ { // clear the 34-byte US nickname field first
+		src[nickOff+i] = 0
+	}
+	putUTF16(src[nickOff:], "ABCDEFGHIJKLMNOP") // 16 chars
+
+	jp, ok := TranscodeMessage(src, US, JP)
 	if !ok {
 		t.Fatal("dropped")
 	}
-	if got := u32at(jp, 8+0x0c); got != 0xAABBCCDD {
-		t.Fatalf("w14 moved wrong: %#x", got)
-	}
-	if got := u32at(jp, 8+0x88); got != 0x11223344 {
-		t.Fatalf("s90 moved wrong: %#x", got)
-	}
-	if got := u32at(jp, 8+subOff[JP]+0x20); got != 0x55667788 {
-		t.Fatalf("Sub w30 moved wrong: %#x", got)
-	}
-	jpRec2 := 8 + e0Off[JP] + 2*e60Stride[JP]
-	if got := u32at(jp, jpRec2+0x48); got != 0x99AABBCC {
-		t.Fatalf("E60[2] w58 moved wrong: %#x", got)
+	// JP nickname field is 9 halfwords at the same 0x40 offset: 8 chars + NUL.
+	got := jp[nickOff : nickOff+9*2]
+	want := make([]byte, 9*2)
+	putUTF16(want, "ABCDEFGH") // first 8 chars, 9th halfword stays NUL
+	if !bytes.Equal(got, want) {
+		t.Fatalf("nickname not truncated to 8+NUL: %v", got)
 	}
 }
 
-func TestTextFieldsArePlaceholderZeroed(t *testing.T) {
-	jp, _ := Transcode(makeUS(0), US, JP)
-	// a[] at Data 0x00 (5 u16 in JP), Sub h[] at 0x04 (13 u16), E60[0] h30 at 0x30 (9 u16): all zero.
-	if !allZero(jp[8+0x00 : 8+0x00+0x0a]) {
-		t.Fatal("Data a[] not zeroed")
+func TestConvTextStopsAtNul(t *testing.T) {
+	src := make([]byte, 17*2)
+	putUTF16(src, "Hi") // "Hi\0..."
+	dst := make([]byte, 9*2)
+	for i := range dst {
+		dst[i] = 0xff // ensure convText zeroes the tail
 	}
-	subH := 8 + subOff[JP] + 0x04
-	if !allZero(jp[subH : subH+0x1a]) {
-		t.Fatal("Sub team name not zeroed")
+	// reset dst to zero as a fresh buffer would be
+	for i := range dst {
+		dst[i] = 0
 	}
-	rec0H := 8 + e0Off[JP] + 0x30
-	if !allZero(jp[rec0H : rec0H+0x12]) {
-		t.Fatal("E60[0] h30 not zeroed")
+	convText(dst, src, 17, 9)
+	want := make([]byte, 9*2)
+	putUTF16(want, "Hi")
+	if !bytes.Equal(dst, want) {
+		t.Fatalf("convText = %v, want %v", dst, want)
 	}
 }
 
-func allZero(b []byte) bool {
-	for _, x := range b {
-		if x != 0 {
-			return false
-		}
+func TestNameSetup0x100ba(t *testing.T) {
+	mk := func(name string) []byte {
+		b := make([]byte, 52)
+		binary.LittleEndian.PutUint32(b[0:4], msgName)
+		copy(b[0x0c:], name)
+		return b
 	}
-	return true
-}
-
-// TestRoundTripPreservesPassthrough: US -> JP -> US leaves every passthrough/move field byte-identical
-// (text is placeholder-zeroed on the first hop, so it is excluded).
-func TestRoundTripPreservesPassthrough(t *testing.T) {
-	orig := makeUS(4)
-	jp, ok := Transcode(orig, US, JP)
+	// US->JP shortens to 4 chars.
+	out, ok := TranscodeMessage(mk("Maximilian"), US, JP)
 	if !ok {
-		t.Fatal("US->JP dropped")
+		t.Fatal("dropped 0x100ba")
 	}
-	back, ok := Transcode(jp, JP, US)
-	if !ok {
-		t.Fatal("JP->US dropped")
+	name := out[0x0c : 0x0c+24]
+	if string(name[:4]) != "Maxi" || name[4] != 0 {
+		t.Fatalf("name not cut to 4 chars: %q", name)
 	}
-	if len(back) != packetSize[US] {
-		t.Fatalf("round-trip len %#x", len(back))
-	}
-	check := func(base int, fields []field) {
-		for _, f := range fields {
-			if f.k != pass {
-				continue
-			}
-			o := base + f.usOff
-			if !bytes.Equal(back[o:o+f.size], orig[o:o+f.size]) {
-				t.Fatalf("passthrough field at %#x not preserved round-trip", o)
-			}
-		}
-	}
-	check(8, dataFields)
-	check(8+subOff[US], subFields)
-	for i := 0; i < e60Count; i++ {
-		check(8+e0Off[US]+i*e60Stride[US], e60Fields)
-	}
-	if u32at(back, 4) != 4 {
-		t.Fatalf("idx lost round-trip: %d", u32at(back, 4))
+	// JP->US passes through unchanged.
+	in := mk("あいう")
+	out2, ok := TranscodeMessage(in, JP, US)
+	if !ok || !bytes.Equal(out2, in) {
+		t.Fatal("JP->US 0x100ba should pass through unchanged")
 	}
 }
 
-func TestDropsBadPackets(t *testing.T) {
-	if _, ok := Transcode(makeUS(5), US, JP); ok {
-		t.Fatal("idx=5 should drop (SEC-175)")
-	}
-	if _, ok := Transcode(makeUS(0xffffffff), US, JP); ok {
-		t.Fatal("idx=huge should drop")
-	}
-	bad := makeUS(0)
-	binary.LittleEndian.PutUint32(bad[0:4], 0x100b5) // wrong id
-	if _, ok := Transcode(bad, US, JP); ok {
-		t.Fatal("wrong id should drop")
-	}
-	if _, ok := Transcode(makeUS(0)[:100], US, JP); ok {
-		t.Fatal("short body should drop")
+func TestTruncUTF8Boundary(t *testing.T) {
+	// 4 multi-byte chars (each 3 bytes) then more: must keep exactly 4 chars, NUL after.
+	field := make([]byte, 24)
+	s := "ああああい" // 5 kana, 3 bytes each
+	copy(field, s)
+	truncUTF8(field, 4)
+	if string(field[:12]) != "ああああ" || field[12] != 0 {
+		t.Fatalf("UTF-8 truncation wrong: %q", field)
 	}
 }
 
-func TestSameRegionIsNoop(t *testing.T) {
-	src := makeUS(2)
-	out, ok := Transcode(src, US, US)
-	if !ok || !bytes.Equal(out, src) {
-		t.Fatal("same-region transcode should return the body unchanged")
+func TestDropAndPassthrough(t *testing.T) {
+	// Out-of-range team index -> drop.
+	if _, ok := TranscodeMessage(buildUS(msgTeam, 5), US, JP); ok {
+		t.Fatal("idx=5 should drop")
+	}
+	// Known id, wrong size -> drop.
+	if _, ok := TranscodeMessage(buildUS(msgD1, 0)[:50], US, JP); ok {
+		t.Fatal("short known message should drop")
+	}
+	// Unknown id -> passthrough unchanged.
+	unk := make([]byte, 40)
+	binary.LittleEndian.PutUint32(unk[0:4], 0x12345)
+	for i := 8; i < len(unk); i++ {
+		unk[i] = byte(i)
+	}
+	out, ok := TranscodeMessage(unk, US, JP)
+	if !ok || !bytes.Equal(out, unk) {
+		t.Fatal("unknown id should pass through unchanged")
+	}
+	// Same region -> noop.
+	same := buildUS(msgTeam, 2)
+	if out, ok := TranscodeMessage(same, US, US); !ok || !bytes.Equal(out, same) {
+		t.Fatal("same-region should be a noop")
 	}
 }

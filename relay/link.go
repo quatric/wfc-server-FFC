@@ -263,10 +263,11 @@ func (l *link) retransmit(out *[]outPacket, now time.Time, timeout time.Duration
 	}
 }
 
-// transcodeAppPayload walks the MMultiplayerMessageHub framing (XPLAY_TEAM_PACKET_0x100b4.md §1:
-// Hdr{u16 len; u16 mask} then [u32 id][...]) and transcodes only a clean 0x100b4 body. Anything it
-// cannot cleanly parse or identify is forwarded byte-for-byte, so the relay never corrupts a packet it
-// does not understand.
+// transcodeAppPayload walks the MMultiplayerMessageHub framing (Hdr{u16 len; u16 mask} then [u32 id][...])
+// and converts each message for the peer's region via xplay.TranscodeMessage: a message whose layout
+// differs US<->JP is re-laid, a same-layout message is forwarded unchanged, and a known message that is
+// malformed (or a 0x100b4 with an out-of-range index) is dropped rather than forwarded corrupt. Anything
+// whose framing cannot be parsed is passed through untouched.
 func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 	if from == to {
 		return payload
@@ -282,16 +283,15 @@ func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 			break // unknown framing: pass the remainder through untouched
 		}
 		body := payload[bodyStart:bodyEnd]
-		if xplay.IsTeamPacket(body) {
-			if nb, ok := xplay.Transcode(body, from, to); ok {
-				out = append(out, byte(len(nb)), byte(len(nb)>>8))
-				out = append(out, mask...)
-				out = append(out, nb...)
-				i = bodyEnd
-				continue
-			}
+		nb, ok := xplay.TranscodeMessage(body, from, to)
+		if !ok {
+			i = bodyEnd // known message, malformed or out-of-range index: drop this frame
+			continue
 		}
-		out = append(out, payload[i:bodyEnd]...) // not a team packet: verbatim frame
+		// nb is the body unchanged for a same-layout/unknown message, or re-laid for a differing one.
+		out = append(out, byte(len(nb)), byte(len(nb)>>8))
+		out = append(out, mask...)
+		out = append(out, nb...)
 		i = bodyEnd
 	}
 	if i < len(payload) {

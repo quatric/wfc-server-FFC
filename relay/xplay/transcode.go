@@ -2,18 +2,20 @@ package xplay
 
 import "encoding/binary"
 
-// Cross-region transcoder for the battle-start team packet 0x100b4, from the verified field tables in
-// docs/online/XPLAY_TEAM_PACKET_0x100b4.md. US (VDEE) and JP (VDEJ) run the same receiver compiled with
-// three shorter u16[] arrays in JP, which shifts every field after each one, so the fix is a whole-packet
-// re-lay: build the target region's layout and copy each stored field to its new offset. The three bitfield
-// words are opaque and move-only (no bit work). The three text arrays are region-specific character data;
-// v1 policy is placeholder (zero-filled) names (owner 2026-12-19) — battles work, names don't cross,
-// no foreign-glyph risk. See §5.
+// Cross-region transcoder for the battle messages whose on-the-wire layout differs between the US (VDEE)
+// and JP (VDEJ) games. Both run the same code compiled with shorter text arrays in JP, so each differing
+// message is re-laid field by field into the target region's layout; every other message is identical in
+// both games and passes through untouched. Layouts and the text rule come from the retired JP cross-play
+// patch (FFC-DECOMP mods/xplay_jp: xplay_core.c + README), which ran these exact conversions live.
 //
-// The relay hands us the reassembled app body: [u32 id][u32 idx][Data] (MMultiplayerMessageHub framing,
-// little-endian). Only id 0x100b4 is transcoded; every other app id passes through untouched upstream.
+// A reassembled message body is [u32 id][u32 side-or-idx][payload], little-endian; offsets below include
+// those 8 bytes. Field vocabulary:
+//
+//	common(n)   n bytes identical in both games (copied through)
+//	pad(n)      n bytes of zero padding
+//	text(j,u)   UTF-16 text: j halfwords in JP, u in US, NUL included
+//	record      one vivosaur record (0x50 JP / 0x60 US): common(0x30) text(9,17) pad(2) common(0x0c)
 
-// Region is the target/source console region.
 type Region int
 
 const (
@@ -21,125 +23,202 @@ const (
 	JP
 )
 
-// TeamPacketID is the app message id this transcoder handles.
-const TeamPacketID uint32 = 0x100b4
-
-// maxSlot is the inclusive upper bound for idx; the receiver indexes self->e[idx] with no bound check
-// (SEC-175), so idx outside 0..4 is dropped.
-const maxSlot = 4
-
-// Packet/Data sizes per region (bytes). Packet = 8-byte [id][idx] header + Data.
-var dataSize = map[Region]int{US: 0x2d0, JP: 0x268}
-var packetSize = map[Region]int{US: 0x2d8, JP: 0x270}
-
-// Nested-block offsets within Data, and the per-vivosaur record stride, per region.
-var subOff = map[Region]int{US: 0x98, JP: 0x90}
-var e0Off = map[Region]int{US: 0xf0, JP: 0xd8}
-var e60Stride = map[Region]int{US: 0x60, JP: 0x50}
-
-const e60Count = 5
-
-type kind int
-
+// Message ids whose layout differs US<->JP.
 const (
-	pass kind = iota // passthrough or move-only word(s): copy bytes to the new offset
-	text             // region-specific u16[] text: placeholder (zero) for v1
+	msgTeam = 0x100b4 // battle-start team; its second word is an entry index (SEC-175: clamp 0..4)
+	msgD1   = 0x100d1
+	msg13e  = 0x1013e
+	msgFa   = 0x100fa
+	msgName = 0x100ba // same size in both games; US->JP shortens the sender name
 )
 
-// field is one stored field, with its offset in each region (relative to its block base).
-type field struct {
-	usOff, jpOff int
-	size         int // bytes (pass)
-	k            kind
+type segKind int
+
+const (
+	kCommon segKind = iota
+	kPad
+	kText
+)
+
+type seg struct {
+	kind         segKind
+	n            int // common/pad byte count
+	jHalf, uHalf int // text halfword counts
 }
 
-func (f field) off(r Region) int {
-	if r == US {
-		return f.usOff
+func common(n int) seg  { return seg{kind: kCommon, n: n} }
+func pad(n int) seg     { return seg{kind: kPad, n: n} }
+func text(j, u int) seg { return seg{kind: kText, jHalf: j, uHalf: u} }
+
+func (s seg) half(r Region) int {
+	if r == JP {
+		return s.jHalf
 	}
-	return f.jpOff
+	return s.uHalf
 }
 
-// Data top-level (relative to Data base). §3a.
-var dataFields = []field{
-	{usOff: 0x00, jpOff: 0x00, k: text},          // a[] player header text
-	{usOff: 0x14, jpOff: 0x0c, size: 4, k: pass}, // w14 bitfield word (move-only)
-	{usOff: 0x18, jpOff: 0x10, size: 0x28, k: pass},
-	{usOff: 0x40, jpOff: 0x38, size: 0x10, k: pass},
-	{usOff: 0x50, jpOff: 0x48, size: 0x0c, k: pass},
-	{usOff: 0x5c, jpOff: 0x54, size: 0x34, k: pass},
-	{usOff: 0x90, jpOff: 0x88, size: 0x08, k: pass},
+// size is the bytes this segment occupies in region r.
+func (s seg) size(r Region) int {
+	if s.kind == kText {
+		return s.half(r) * 2
+	}
+	return s.n
 }
 
-// Team header Sub (relative to Sub base). §3b.
-var subFields = []field{
-	{usOff: 0x00, jpOff: 0x00, size: 4, k: pass},    // p0
-	{usOff: 0x04, jpOff: 0x04, k: text},             // h[] team name
-	{usOff: 0x30, jpOff: 0x20, size: 4, k: pass},    // w30
-	{usOff: 0x34, jpOff: 0x24, size: 0x14, k: pass}, // b34 (20-byte slot entries)
-	{usOff: 0x48, jpOff: 0x38, size: 0x10, k: pass}, // s48 W4
+// recordSegs is the per-vivosaur record R (0x50 JP / 0x60 US).
+var recordSegs = []seg{common(0x30), text(9, 17), pad(2), common(0x0c)}
+
+func withRecords(prefix, suffix []seg, nRecords int) []seg {
+	out := append([]seg{}, prefix...)
+	for i := 0; i < nRecords; i++ {
+		out = append(out, recordSegs...)
+	}
+	return append(out, suffix...)
 }
 
-// Per-vivosaur record E60 (relative to record base). §3c. Fields the receiver ignores are left zero.
-var e60Fields = []field{
-	{usOff: 0x00, jpOff: 0x00, size: 4, k: pass},
-	{usOff: 0x08, jpOff: 0x08, size: 4, k: pass},
-	{usOff: 0x10, jpOff: 0x10, size: 4, k: pass},
-	{usOff: 0x18, jpOff: 0x18, size: 4, k: pass},
-	{usOff: 0x20, jpOff: 0x20, size: 4, k: pass},
-	{usOff: 0x28, jpOff: 0x28, size: 4, k: pass},
-	{usOff: 0x2c, jpOff: 0x2c, size: 4, k: pass},
-	{usOff: 0x30, jpOff: 0x30, k: text}, // h30[] nickname/label
-	{usOff: 0x54, jpOff: 0x44, size: 4, k: pass},
-	{usOff: 0x58, jpOff: 0x48, size: 4, k: pass}, // w58 bitfield word (move-only)
-	{usOff: 0x5c, jpOff: 0x4c, size: 4, k: pass}, // w5c bitfield word (move-only)
+type spec struct {
+	clampIdx bool
+	segs     []seg
 }
 
-// PacketSize is the on-the-wire size of a 0x100b4 packet in the given region (8-byte header + Data).
-func PacketSize(r Region) int { return packetSize[r] }
-
-// IsTeamPacket reports whether a reassembled app body is a 0x100b4 packet.
-func IsTeamPacket(body []byte) bool {
-	return len(body) >= 8 && binary.LittleEndian.Uint32(body[0:4]) == TeamPacketID
+var specs = map[uint32]spec{
+	// C 8 | S 5/9 | Z 2 | C 0x84 | C 4 | S 13/21 | Z 2 | C 4 | C 0x14 | C 0x10 | R x5  (624/728)
+	msgTeam: {clampIdx: true, segs: withRecords(
+		[]seg{common(8), text(5, 9), pad(2), common(0x84), common(4), text(13, 21), pad(2), common(4), common(0x14), common(0x10)},
+		nil, 5)},
+	msgD1:  {segs: withRecords([]seg{common(0x10)}, []seg{common(0x08)}, 1)}, // 104/120
+	msg13e: {segs: withRecords([]seg{common(0x18)}, []seg{common(0x08)}, 1)}, // 112/128
+	msgFa:  {segs: withRecords([]seg{common(0x14)}, nil, 1)},                 // 100/116
 }
 
-// copyFields applies one field table from a source block base to a destination block base.
-func copyFields(dst, src []byte, dstBase, srcBase int, from, to Region, fields []field) {
-	for _, f := range fields {
-		if f.k == text {
-			continue // v1 placeholder: leave the target zero-filled (no glyph risk)
+func sizeOf(segs []seg, r Region) int {
+	n := 0
+	for _, s := range segs {
+		n += s.size(r)
+	}
+	return n
+}
+
+// convText copies a UTF-16 text field with the patch's rule: at most dstHalf-1 characters, stopping at the
+// first NUL, zero-filling the rest so the result always ends in NUL. dst is a fresh (zeroed) slice.
+func convText(dst, src []byte, srcHalf, dstHalf int) {
+	max := dstHalf - 1
+	for i := 0; i < max && i < srcHalf; i++ {
+		lo, hi := src[i*2], src[i*2+1]
+		if lo == 0 && hi == 0 {
+			return // NUL: the rest stays zero
 		}
-		copy(dst[dstBase+f.off(to):dstBase+f.off(to)+f.size], src[srcBase+f.off(from):srcBase+f.off(from)+f.size])
+		dst[i*2], dst[i*2+1] = lo, hi
 	}
 }
 
-// Transcode rewrites a 0x100b4 body from one region's layout to the other's. It returns ok=false (drop
-// the packet, do not forward) when the id is wrong, the body is the wrong length for the source region,
-// or idx is outside 0..4. The returned buffer is a fresh target-region packet.
-func Transcode(body []byte, from, to Region) ([]byte, bool) {
-	if from == to {
-		return body, true // same region never needs the relay/transcode
+// runScript re-lays src (from-region layout) into dst (to-region layout, fresh/zeroed) per segs.
+func runScript(dst, src []byte, from, to Region, segs []seg) bool {
+	di, si := 0, 0
+	for _, s := range segs {
+		switch s.kind {
+		case kCommon:
+			if si+s.n > len(src) || di+s.n > len(dst) {
+				return false
+			}
+			copy(dst[di:di+s.n], src[si:si+s.n])
+			di += s.n
+			si += s.n
+		case kPad:
+			if si+s.n > len(src) || di+s.n > len(dst) {
+				return false
+			}
+			di += s.n // dst already zero
+			si += s.n
+		case kText:
+			sb, db := s.half(from)*2, s.half(to)*2
+			if si+sb > len(src) || di+db > len(dst) {
+				return false
+			}
+			convText(dst[di:di+db], src[si:si+sb], s.half(from), s.half(to))
+			di += db
+			si += sb
+		}
 	}
-	if !IsTeamPacket(body) || len(body) < packetSize[from] {
+	return true
+}
+
+// TranscodeMessage converts one reassembled app message from the sender's region to the receiver's. It
+// returns the (possibly rewritten) body with ok=true to forward, or ok=false to drop it: a known message
+// with the wrong size for the sender's region, or a 0x100b4 whose entry index is out of range (SEC-175).
+// Messages identical in both games, and any unknown id, pass through unchanged.
+func TranscodeMessage(body []byte, from, to Region) ([]byte, bool) {
+	if from == to || len(body) < 8 {
+		return body, true
+	}
+	id := binary.LittleEndian.Uint32(body[0:4])
+	if id == msgName {
+		return transcodeName(body, from, to)
+	}
+	sp, ok := specs[id]
+	if !ok {
+		return body, true // identical layout in both games
+	}
+	if sp.clampIdx && binary.LittleEndian.Uint32(body[4:8]) > 4 {
+		return nil, false // SEC-175: out-of-range entry index
+	}
+	if len(body) != sizeOf(sp.segs, from) {
+		return nil, false // malformed for the sender's region
+	}
+	out := make([]byte, sizeOf(sp.segs, to))
+	if !runScript(out, body, from, to, sp.segs) {
 		return nil, false
-	}
-	idx := binary.LittleEndian.Uint32(body[4:8])
-	if idx > maxSlot {
-		return nil, false // SEC-175: out-of-range slot, drop
-	}
-
-	out := make([]byte, packetSize[to])
-	binary.LittleEndian.PutUint32(out[0:4], TeamPacketID)
-	binary.LittleEndian.PutUint32(out[4:8], idx)
-
-	const hdr = 8 // [id][idx] before Data
-	copyFields(out, body, hdr, hdr, from, to, dataFields)
-	copyFields(out, body, hdr+subOff[to], hdr+subOff[from], from, to, subFields)
-	for i := 0; i < e60Count; i++ {
-		copyFields(out, body,
-			hdr+e0Off[to]+i*e60Stride[to],
-			hdr+e0Off[from]+i*e60Stride[from],
-			from, to, e60Fields)
 	}
 	return out, true
 }
+
+// transcodeName handles 0x100ba: 52 bytes in both games; only US->JP shortens the sender name (UTF-8, a
+// 24-byte field at +0x0c) to 4 characters. JP->US passes through.
+func transcodeName(body []byte, from, to Region) ([]byte, bool) {
+	const size, nameOff, nameLen = 52, 0x0c, 24
+	if len(body) != size {
+		return nil, false
+	}
+	out := append([]byte(nil), body...)
+	if from == US && to == JP {
+		truncUTF8(out[nameOff:nameOff+nameLen], 4)
+	}
+	return out, true
+}
+
+// truncUTF8 cuts a UTF-8 field to maxChars characters: NUL from the start of character maxChars+1 to the
+// end; if no NUL and no such boundary is reached, the last byte is set to NUL. A byte starts a character
+// when (b & 0xC0) != 0x80.
+func truncUTF8(field []byte, maxChars int) {
+	chars := 0
+	for i := 0; i < len(field); i++ {
+		b := field[i]
+		if b == 0 {
+			return // already terminated within the limit
+		}
+		if b&0xC0 != 0x80 { // character start
+			if chars == maxChars {
+				for j := i; j < len(field); j++ {
+					field[j] = 0
+				}
+				return
+			}
+			chars++
+		}
+	}
+	field[len(field)-1] = 0 // no NUL found
+}
+
+// MessageSize is the on-the-wire size of a size-varying message id in region r (tests/tools).
+func MessageSize(id uint32, r Region) (int, bool) {
+	sp, ok := specs[id]
+	if !ok {
+		return 0, false
+	}
+	return sizeOf(sp.segs, r), true
+}
+
+// TeamPacketID and PacketSize are kept for the relay's end-to-end test.
+const TeamPacketID uint32 = msgTeam
+
+func PacketSize(r Region) int { n, _ := MessageSize(msgTeam, r); return n }
