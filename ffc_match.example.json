@@ -10,7 +10,6 @@
   "widen_hoststate": false,
   "hold_empty_ms": 0,
   "hold_max_concurrent": 64,
-  "xplay_jp": false,
   "relay_cross_region": false,
   "relay_listen_addr": "",
   "relay_public_endpoint": "",
