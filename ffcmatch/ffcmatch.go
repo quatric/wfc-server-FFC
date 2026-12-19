@@ -79,6 +79,18 @@ type Config struct {
 	// from the decomp design doc + JP ROM map). Off until that lands. Same-region matches stay direct P2P. This flag
 	// only gates WHICH matches relay; it delivers no code to any console.
 	RelayCrossRegion bool `json:"relay_cross_region"`
+
+	// RelayListenAddr / RelayPublicEndpoint (batch 68): where the cross-region relay binds (host:port, e.g.
+	// ":27903") and the public IPv4 "a.b.c.d:port" natneg hands both consoles as the peer address. The relay
+	// starts only when RelayCrossRegion is on AND both are set, so it is inert by default. RelayCrossRegion
+	// still gates which matches actually relay.
+	RelayListenAddr     string `json:"relay_listen_addr"`
+	RelayPublicEndpoint string `json:"relay_public_endpoint"`
+
+	// RelayTestProfiles (batch 68): when non-empty, only matches where BOTH profile ids are in this list are
+	// relayed, so a cross-region pair can be tried on specific consoles before a global rollout. Empty = every
+	// cross-region pair relays. Read live, so it (and relay_cross_region) can be changed with no restart.
+	RelayTestProfiles []uint32 `json:"relay_test_profiles"`
 }
 
 // Suggested on-values for the friend-match keys (FFC.md).

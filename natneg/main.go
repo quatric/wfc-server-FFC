@@ -12,7 +12,9 @@ import (
 	"time"
 	"wwfc/common"
 	"wwfc/ffclimit"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
+	"wwfc/relay"
 
 	"github.com/logrusorgru/aurora/v3"
 )
@@ -82,6 +84,13 @@ type NATNEGSession struct {
 	// session simply measures its next gap fresh.
 	lastPreinit    map[byte]time.Time
 	speedupFlagged bool
+
+	// RelayEndpoint (batch 68): set once, to the cross-region relay's public address, when this session's
+	// pair is a different-region FFC match and the relay is on (connect.go relayEndpointFor). Non-empty makes
+	// sendConnectRequestPacket hand both consoles the relay's address instead of each other's. Empty for every
+	// normal (same-region or relay-off) session, so behaviour is unchanged when the feature is off. FFC
+	// battles are 1v1, so there is only ever one pair per session.
+	RelayEndpoint string
 }
 
 type NATNEGClient struct {
@@ -120,6 +129,18 @@ func StartServer(reload bool) {
 
 	natnegConn = conn
 	inShutdown.Store(false)
+
+	// Cross-region relay (batch 68): start the GT2 relay endpoint whenever both addresses are configured —
+	// independent of relay_cross_region, so that flag stays a LIVE on/off switch (re-read every ~5s by
+	// relayEndpointFor) for engagement, flippable with no restart. With the flag off the relay just listens
+	// and engages nothing; with both addresses unset it never starts and every relay path is a no-op.
+	if fc := ffcmatch.GetConfig(); fc.RelayListenAddr != "" && fc.RelayPublicEndpoint != "" {
+		if err := relay.Start(fc.RelayListenAddr, fc.RelayPublicEndpoint); err != nil {
+			logging.Error("NATNEG", "cross-region relay failed to start:", aurora.BrightRed(err.Error()))
+		} else {
+			logging.Notice("NATNEG", "cross-region relay listening, peer endpoint", aurora.BrightCyan(fc.RelayPublicEndpoint))
+		}
+	}
 
 	if reload {
 		// Load state
@@ -178,6 +199,7 @@ func StartServer(reload bool) {
 
 func Shutdown() {
 	inShutdown.Store(true)
+	relay.Shutdown()
 	common.ShouldNotError(natnegConn.Close())
 	waitGroup.Wait()
 
