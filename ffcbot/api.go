@@ -309,3 +309,16 @@ func (a *ServerAPI) DismissRestoreReview(ctx context.Context, ref int64, modID s
 func (a *ServerAPI) UndoRestoreReview(ctx context.Context, ref int64, modID string) error {
 	return a.do(ctx, "POST", "/api/ffc/bot/restore_review/undo", map[string]any{"mod_id": modID, "ref": ref}, nil)
 }
+
+// CrossRegionOn reports whether the server has cross-region relay play on (public /api/ffc/online, field
+// cross_region). /crosscode refuses while it is off, so friends are never handed codes that would make them
+// battle direct and crash.
+func (a *ServerAPI) CrossRegionOn(ctx context.Context) (bool, error) {
+	var out struct {
+		CrossRegion bool `json:"cross_region"`
+	}
+	if err := a.do(ctx, "GET", "/api/ffc/online", nil, &out); err != nil {
+		return false, err
+	}
+	return out.CrossRegion, nil
+}
