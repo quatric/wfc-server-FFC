@@ -10,6 +10,10 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
+// maxFriendsPerSession bounds the per-session friend lists (FFC s222/s223: the game re-sends one addbuddy per saved
+// friend at every login; 512 is above any DS game's friend roster).
+const maxFriendsPerSession = 512
+
 func removeFromUint32Array(arrayPointer *[]uint32, index int) {
 	array := *arrayPointer
 	arrayLength := len(array)
@@ -102,8 +106,11 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 		return
 	}
 
-	// TODO: Add a limit
 	if !g.isFriendAdded(uint32(newProfileId)) {
+		if len(g.FriendList) >= maxFriendsPerSession {
+			logging.Error(g.ModuleName, "Friend list full")
+			return
+		}
 		g.FriendList = append(g.FriendList, uint32(newProfileId))
 	}
 
@@ -127,7 +134,10 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 	}
 
 	// Friends are now mutual!
-	// TODO: Add a limit
+	if !authorized && (len(g.AuthFriendList) >= maxFriendsPerSession || len(newSession.AuthFriendList) >= maxFriendsPerSession) {
+		logging.Error(g.ModuleName, "Authorized friend list full")
+		return
+	}
 	if !authorized {
 		g.AuthFriendList = append(g.AuthFriendList, uint32(newProfileId))
 		newSession.AuthFriendList = append(newSession.AuthFriendList, g.User.ProfileId)
