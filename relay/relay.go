@@ -27,6 +27,7 @@ type pair struct {
 	links      [2]*link
 	pendingFor [2][]queuedMsg
 	created    time.Time
+	rec        *recorder // batch 75: timing + message log for this match
 }
 
 // Bounds for the public relay port. idleTimeout drops a link that has gone quiet (a live GT2 battle sends
@@ -49,6 +50,9 @@ type Relay struct {
 	links map[string]*link
 	rng   *rand.Rand
 
+	active  map[*pair]bool // every registered match not yet finished, for recording (batch 75)
+	arrival time.Time      // when the datagram being dispatched was read (relay processing time)
+
 	endpoint string // public ip:port natneg hands the consoles as the peer address
 	timeout  time.Duration
 	tickEvy  time.Duration
@@ -62,6 +66,7 @@ func NewRelay(publicEndpoint string) *Relay {
 	return &Relay{
 		pairs:    map[uint32]*pair{},
 		links:    map[string]*link{},
+		active:   map[*pair]bool{},
 		rng:      rand.New(rand.NewSource(time.Now().UnixNano())),
 		endpoint: publicEndpoint,
 		timeout:  250 * time.Millisecond,
@@ -78,7 +83,9 @@ func (r *Relay) Endpoint() string { return r.endpoint }
 // qr2.GameCodeOf). Safe to call again for the same match.
 func (r *Relay) ExpectPair(pidA uint32, regA xplay.Region, pidB uint32, regB xplay.Region) {
 	p := &pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now()}
+	p.rec = newRecorder(p)
 	r.mu.Lock()
+	r.active[p] = true
 	r.pairs[pidA] = p
 	r.pairs[pidB] = p
 	r.mu.Unlock()
@@ -120,6 +127,22 @@ func (r *Relay) Close() {
 		_ = r.conn.Close()
 	}
 	r.wg.Wait()
+	// Write out any match still in progress (a restart happens only on an empty server, so this is rare).
+	r.mu.Lock()
+	var left []*recorder
+	for p := range r.active {
+		if p.rec != nil && p.rec.connected && !p.rec.done {
+			p.rec.done = true
+			left = append(left, p.rec)
+		}
+		p.rec = nil
+		delete(r.active, p)
+	}
+	r.mu.Unlock()
+	now := time.Now()
+	for _, rc := range left {
+		rc.finish(now)
+	}
 }
 
 func (r *Relay) readLoop() {
@@ -127,6 +150,7 @@ func (r *Relay) readLoop() {
 	buf := make([]byte, 2048)
 	for {
 		n, addr, err := r.conn.ReadFromUDP(buf)
+		got := time.Now()
 		if err != nil {
 			select {
 			case <-r.stop:
@@ -136,13 +160,18 @@ func (r *Relay) readLoop() {
 			}
 		}
 		dgram := append([]byte(nil), buf[:n]...)
-		r.flush(r.dispatch(dgram, addr))
+		r.flush(r.dispatchAt(dgram, addr, got))
 	}
 }
 
 // dispatch handles one datagram under the relay lock, recovering from any panic so a malformed packet to
 // the public port can never take down the backend. Returns the datagrams to send after the lock is dropped.
 func (r *Relay) dispatch(dgram []byte, addr netAddr) (out []outPacket) {
+	return r.dispatchAt(dgram, addr, time.Time{})
+}
+
+// dispatchAt is dispatch with the time the datagram was read, so the relay's own processing time is measured.
+func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []outPacket) {
 	defer func() {
 		if e := recover(); e != nil {
 			logging.Error("RELAY", "recovered from a panic handling a datagram:", e)
@@ -151,6 +180,8 @@ func (r *Relay) dispatch(dgram []byte, addr netAddr) (out []outPacket) {
 	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.arrival = got
+	defer func() { r.arrival = time.Time{} }()
 	key := addr.String()
 	l := r.links[key]
 	if l == nil {
@@ -202,6 +233,21 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	for pid, p := range r.pairs {
 		if now.Sub(p.created) > pairTTL && p.links[0] == nil && p.links[1] == nil {
 			delete(r.pairs, pid)
+		}
+	}
+	// A match is over once both its consoles have gone (idle-evicted above), or it never connected at all.
+	for p := range r.active {
+		if p.links[0] != nil || p.links[1] != nil {
+			continue
+		}
+		if (p.rec != nil && p.rec.connected) || now.Sub(p.created) > pairTTL {
+			delete(r.active, p)
+			rc := p.rec
+			p.rec = nil // no link can reach it now; write it off the lock
+			if rc != nil && rc.connected && !rc.done {
+				rc.done = true
+				go rc.finish(now)
+			}
 		}
 	}
 	return out

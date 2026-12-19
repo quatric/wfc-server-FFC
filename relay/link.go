@@ -24,9 +24,11 @@ type outPacket struct {
 }
 
 type outMsg struct {
-	seq      uint16
-	data     []byte
-	lastSent time.Time
+	seq       uint16
+	data      []byte
+	lastSent  time.Time
+	firstSent time.Time // for round-trip samples (batch 75)
+	resent    bool      // a resent message's ack is ambiguous, so it gives no sample (Karn)
 }
 
 type link struct {
@@ -112,7 +114,8 @@ func (l *link) enqueueReliable(out *[]outPacket, t byte, payload []byte) {
 	if len(l.pending) >= maxPending {
 		l.pending = l.pending[1:] // drop the oldest unacked rather than grow without bound
 	}
-	l.pending = append(l.pending, &outMsg{seq: seq, data: data, lastSent: time.Now()})
+	now := time.Now()
+	l.pending = append(l.pending, &outMsg{seq: seq, data: data, lastSent: now, firstSent: now})
 	*out = append(*out, outPacket{data: data, addr: l.addr})
 }
 
@@ -121,14 +124,29 @@ func (l *link) sendUnreliable(out *[]outPacket, t byte, payload []byte) {
 }
 
 // ack removes every pending message up to and including ackSeq (wrap-aware).
+// The newest message it acks, if it was sent only once, gives one round-trip sample for this leg.
 func (l *link) ack(ackSeq uint16) {
 	kept := l.pending[:0]
+	var newest *outMsg
 	for _, m := range l.pending {
 		if gt2.SNDiff(ackSeq, m.seq) < 0 {
 			kept = append(kept, m) // ackSeq is behind this seq -> still unacked
+		} else if newest == nil || m.firstSent.After(newest.firstSent) {
+			newest = m
 		}
 	}
 	l.pending = kept
+	if rc := l.rec(); rc != nil && newest != nil && !newest.resent {
+		addSample(&rc.legs[l.idx].rttMs, float64(time.Since(newest.firstSent).Microseconds())/1000)
+	}
+}
+
+// rec is this link's match recorder, or nil (unbound link, or tests without one).
+func (l *link) rec() *recorder {
+	if l.pr == nil || l.idx < 0 || l.idx > 1 {
+		return nil
+	}
+	return l.pr.rec
 }
 
 // detectPrefix sets the per-connection prefix length from the first datagram (GT2_WIRE_SPEC.md §2:
@@ -186,8 +204,14 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 	case gt2.SNDiff(frame.Seq, l.recvExpected) < 0:
 		// Already delivered; re-ack so a stuck sender moves on.
 		l.sendUnreliable(out, gt2.TypeAck, le16(l.recvExpected-1))
+		if rc := l.rec(); rc != nil {
+			rc.legs[l.idx].dupIn++
+		}
 	default:
 		// Future seq: drop and let the sender retransmit in order.
+		if rc := l.rec(); rc != nil {
+			rc.legs[l.idx].futureIn++
+		}
 	}
 }
 
@@ -241,6 +265,7 @@ func (l *link) bindToPair(pid uint32) {
 	}
 	l.bound = true
 	p.links[l.idx] = l
+	p.rec.linkUp(l.idx, time.Now())
 }
 
 // peer returns the other link of this match, or nil if it is not up yet.
@@ -299,6 +324,8 @@ func (l *link) recvUnreliable(p []byte, out *[]outPacket) {
 // unreliable message kind is 1 (always game data).
 func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]outPacket) {
 	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
+	now := time.Now()
+	l.rec().message(l.idx, reliable, kind, msg, now)
 	pe := l.peer()
 	if pe == nil {
 		if l.pr != nil && len(l.pr.pendingFor[1-l.idx]) < maxQueued {
@@ -313,6 +340,9 @@ func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]out
 		return
 	}
 	pe.sendMessage(out, m)
+	if rc := l.rec(); rc != nil && !l.r.arrival.IsZero() {
+		addSample(&rc.procUs, float64(time.Since(l.r.arrival).Nanoseconds())/1000)
+	}
 }
 
 // sendMessage delivers one message to this link's console, transcoding game data from the source region to
@@ -372,6 +402,10 @@ func (l *link) retransmit(out *[]outPacket, now time.Time, timeout time.Duration
 	for _, m := range l.pending {
 		if now.Sub(m.lastSent) >= timeout {
 			m.lastSent = now
+			m.resent = true
+			if rc := l.rec(); rc != nil {
+				rc.legs[l.idx].retransmits++
+			}
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})
 		}
 	}
