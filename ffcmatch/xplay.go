@@ -2,6 +2,7 @@ package ffcmatch
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -31,12 +32,24 @@ var reConnectType = regexp.MustCompile(`\bConnectType\s*=\s*'(` + ConnectTypeUS 
 var relayCounterpart = map[string]string{ConnectTypeUS: ConnectTypeJP, ConnectTypeJP: ConnectTypeUS}
 
 // CrossPlay widens a Battle-with-Anyone filter's ConnectType term per the active cross-region config.
-func CrossPlay(filter string) string {
-	if _, ok := SearcherPid(filter); !ok {
+// relayUp is whether the relay endpoint is actually running (the caller passes relay.Default() != nil): the
+// stock US<->JP widening engages ONLY when the relay is up, so widened matches are always relayed and never
+// meet directly (which would crash). When relay_test_profiles is set, only a searcher on that list is
+// widened — matching the engagement gate in natneg, so a non-test searcher is never paired cross-region.
+func CrossPlay(filter string, relayUp bool) string {
+	pid, ok := SearcherPid(filter)
+	if !ok {
 		return filter
 	}
 	c := GetConfig()
-	relay, xpj := c.RelayCrossRegion, c.XplayJP
+	relay := relayUp && c.RelayCrossRegion
+	if relay && len(c.RelayTestProfiles) > 0 {
+		n, err := strconv.ParseUint(pid, 10, 32)
+		if err != nil || !containsU32(c.RelayTestProfiles, uint32(n)) {
+			relay = false // searcher off the test allowlist: do not pair it cross-region
+		}
+	}
+	xpj := c.XplayJP
 	if !relay && !xpj {
 		return filter
 	}
