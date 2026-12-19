@@ -32,13 +32,14 @@ func dialConsole(t *testing.T, relayAddr net.Addr, pid uint32, seed int64) *simC
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &simConsole{t: t, conn: c, rng: rand.New(rand.NewSource(seed)), pid: pid, sendSeq: 1, seen: map[uint16]bool{}}
+	// Batch 78: like the GameSpy SDK, both sides start at seq 0 and each expects the other's first message at 0.
+	return &simConsole{t: t, conn: c, rng: rand.New(rand.NewSource(seed)), pid: pid, sendSeq: 0, recvInit: true, seen: map[uint16]bool{}}
 }
 
 func (c *simConsole) sendReliable(typ byte, payload []byte) {
 	ack := uint16(0)
 	if c.recvInit {
-		ack = c.recvExpected - 1
+		ack = c.recvExpected // next seq expected (gt2Message.c)
 	}
 	_, _ = c.conn.Write(gt2.BuildReliable(0, typ, c.sendSeq, ack, payload))
 	c.sendSeq++
@@ -62,17 +63,14 @@ func (c *simConsole) readFrame() (gt2.Frame, bool) {
 		if !ok || !f.Reliable {
 			continue
 		}
-		if !c.recvInit {
-			c.recvExpected, c.recvInit = f.Seq, true
+		// Batch 78: strict, like a real console: only the expected seq is delivered; anything else is re-acked
+		// with the next seq expected and skipped (a future seq waits for the gap to be filled).
+		if f.Seq != c.recvExpected {
+			c.sendAck(c.recvExpected)
+			continue
 		}
-		c.sendAck(f.Seq)
-		if c.seen[f.Seq] {
-			continue // retransmit of something already handled
-		}
-		c.seen[f.Seq] = true
-		if f.Seq == c.recvExpected {
-			c.recvExpected++
-		}
+		c.recvExpected++
+		c.sendAck(c.recvExpected)
 		return f, true
 	}
 }

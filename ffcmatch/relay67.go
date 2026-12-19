@@ -44,7 +44,9 @@ func RelayAllowedForPair(codeA, codeB string, pidA, pidB uint32) bool {
 	if !CrossRegionCodes(codeA, codeB) && !(c.RelayAll && knownFFCRegion(codeA) && knownFFCRegion(codeB)) {
 		return false
 	}
-	if len(c.RelayTestProfiles) == 0 {
+	// Batch 78: a cross-region pair always relays when the relay is on: matchmaking can pair a listed searcher
+	// with an unlisted host, and direct it would crash. The test list only scopes same-region relaying.
+	if len(c.RelayTestProfiles) == 0 || CrossRegionCodes(codeA, codeB) {
 		return true
 	}
 	return containsU32(c.RelayTestProfiles, pidA) && containsU32(c.RelayTestProfiles, pidB)
