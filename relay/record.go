@@ -1,0 +1,277 @@
+package relay
+
+import (
+	"bufio"
+	"compress/gzip"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"wwfc/logging"
+	"wwfc/relay/xplay"
+)
+
+// Batch 75: the relay records every relayed (cross-region) match. Per match it measures each leg's network
+// round trip (relay <-> console), retransmits and duplicates (loss), and the relay's own processing time, and
+// keeps a log of every message each console sent, as raw bytes in the sender's own layout, for later decoding
+// (team, vivosaurs, turn-by-turn actions). When the match ends the record is written as one gzipped JSON-lines
+// file under RecordDir and a one-line summary goes to the log. Profile ids only: no addresses are stored.
+
+// RecordDir is where match records are written, relative to the working directory (/opt/wfc). Empty disables
+// writing (the summary is still logged). A var so tests can point it at a temp dir.
+var RecordDir = "logs/relay"
+
+// Caps keep one match (or a hostile peer on the public port) from using unbounded memory or disk.
+var (
+	recMaxBytes   = 32 << 20 // raw message bytes kept per match; beyond this only counts are kept
+	recMaxSamples = 20000    // timing samples kept per series
+	recDirMax     = int64(2 << 30)
+)
+
+type legStats struct {
+	rttMs       []float64 // relay -> console -> relay, from acks of messages sent once (Karn: resent ones are skipped)
+	retransmits int       // reliable messages the relay had to resend to this console
+	dupIn       int       // reliable messages from this console that arrived again (it resent: our ack or its send was lost)
+	futureIn    int       // reliable messages from this console that arrived ahead of a gap (a loss on the way in)
+	msgsIn      int
+	bytesIn     int
+	connected   time.Time
+}
+
+// recEvent is one message a console sent, as the relay received it (before transcoding).
+type recEvent struct {
+	T    float64 `json:"t"`    // ms since the match was registered
+	From int     `json:"from"` // 0 = player A, 1 = player B
+	Rel  bool    `json:"rel"`  // reliable (DWC) or unreliable
+	Kind uint16  `json:"kind"` // DWC kind: 1 game data, 2-4 DWC matching
+	Hex  string  `json:"hex"`
+}
+
+type recorder struct {
+	start     time.Time
+	pids      [2]uint32
+	regs      [2]xplay.Region
+	legs      [2]legStats
+	procUs    []float64 // datagram arrival -> forwarded message handed to the peer, microseconds
+	events    []recEvent
+	bytes     int
+	dropped   int // messages not kept because of recMaxBytes
+	connected bool
+	done      bool
+	last      time.Time // last message from either console: the match's end (eviction comes later)
+}
+
+func newRecorder(p *pair) *recorder {
+	return &recorder{start: p.created, pids: [2]uint32{p.pidA, p.pidB}, regs: [2]xplay.Region{p.regA, p.regB}}
+}
+
+func addSample(s *[]float64, v float64) {
+	if len(*s) < recMaxSamples {
+		*s = append(*s, v)
+	}
+}
+
+func (rc *recorder) linkUp(idx int, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	rc.connected = true
+	rc.last = now
+	if rc.legs[idx].connected.IsZero() {
+		rc.legs[idx].connected = now
+	}
+}
+
+func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	rc.last = now
+	rc.legs[idx].msgsIn++
+	rc.legs[idx].bytesIn += len(msg)
+	if rc.bytes+len(msg) > recMaxBytes {
+		rc.dropped++
+		return
+	}
+	rc.bytes += len(msg)
+	rc.events = append(rc.events, recEvent{
+		T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, Hex: hex.EncodeToString(msg),
+	})
+}
+
+func pct(s []float64, p float64) float64 {
+	if len(s) == 0 {
+		return 0
+	}
+	c := append([]float64(nil), s...)
+	sort.Float64s(c)
+	i := int(p * float64(len(c)-1))
+	return c[i]
+}
+
+func minOf(s []float64) float64 {
+	if len(s) == 0 {
+		return 0
+	}
+	m := s[0]
+	for _, v := range s {
+		if v < m {
+			m = v
+		}
+	}
+	return m
+}
+
+// LegSummary is one console's side of a relayed match.
+type LegSummary struct {
+	PID          uint32  `json:"pid"`
+	Region       string  `json:"region"`
+	RTTSamples   int     `json:"rtt_samples"`
+	RTTMinMs     float64 `json:"rtt_min_ms"`
+	RTTP50Ms     float64 `json:"rtt_p50_ms"`
+	RTTP95Ms     float64 `json:"rtt_p95_ms"`
+	RTTMaxMs     float64 `json:"rtt_max_ms"`
+	Retransmits  int     `json:"retransmits"`
+	DuplicatesIn int     `json:"duplicates_in"`
+	GapsIn       int     `json:"gaps_in"`
+	MessagesIn   int     `json:"messages_in"`
+	BytesIn      int     `json:"bytes_in"`
+}
+
+// Summary is the header line of a match record (and the basis of the log line).
+type Summary struct {
+	Start      time.Time     `json:"start"`
+	DurationS  float64       `json:"duration_s"`
+	Legs       [2]LegSummary `json:"legs"`
+	ProcP50Us  float64       `json:"relay_proc_p50_us"`
+	ProcP99Us  float64       `json:"relay_proc_p99_us"`
+	ProcMaxUs  float64       `json:"relay_proc_max_us"`
+	OneWayMs   float64       `json:"relayed_one_way_typical_ms"` // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
+	OneWayMin  float64       `json:"relayed_one_way_best_ms"`    // same from the minimum RTTs
+	Events     int           `json:"events"`
+	Dropped    int           `json:"events_not_kept"`
+	RecordFile string        `json:"-"`
+}
+
+func regionName(r xplay.Region) string {
+	if r == xplay.JP {
+		return "JP"
+	}
+	return "US"
+}
+
+func (rc *recorder) summary(end time.Time) Summary {
+	s := Summary{Start: rc.start.UTC(), DurationS: end.Sub(rc.start).Seconds(), Events: len(rc.events), Dropped: rc.dropped,
+		ProcP50Us: pct(rc.procUs, .5), ProcP99Us: pct(rc.procUs, .99), ProcMaxUs: pct(rc.procUs, 1)}
+	for i := 0; i < 2; i++ {
+		g := rc.legs[i]
+		s.Legs[i] = LegSummary{PID: rc.pids[i], Region: regionName(rc.regs[i]), RTTSamples: len(g.rttMs),
+			RTTMinMs: minOf(g.rttMs), RTTP50Ms: pct(g.rttMs, .5), RTTP95Ms: pct(g.rttMs, .95), RTTMaxMs: pct(g.rttMs, 1),
+			Retransmits: g.retransmits, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn}
+	}
+	s.OneWayMs = (s.Legs[0].RTTP50Ms+s.Legs[1].RTTP50Ms)/2 + s.ProcP50Us/1000
+	s.OneWayMin = (s.Legs[0].RTTMinMs+s.Legs[1].RTTMinMs)/2 + s.ProcP50Us/1000
+	return s
+}
+
+func (s Summary) logLine() string {
+	return fmt.Sprintf("relayed match %d(%s) vs %d(%s) %.0fs: one-way typical %.1fms best %.1fms | leg A rtt min/p50/p95 %.1f/%.1f/%.1fms resent %d | leg B %.1f/%.1f/%.1fms resent %d | relay p50 %.0fus p99 %.0fus | %d msgs",
+		s.Legs[0].PID, s.Legs[0].Region, s.Legs[1].PID, s.Legs[1].Region, s.DurationS, s.OneWayMs, s.OneWayMin,
+		s.Legs[0].RTTMinMs, s.Legs[0].RTTP50Ms, s.Legs[0].RTTP95Ms, s.Legs[0].Retransmits,
+		s.Legs[1].RTTMinMs, s.Legs[1].RTTP50Ms, s.Legs[1].RTTP95Ms, s.Legs[1].Retransmits,
+		s.ProcP50Us, s.ProcP99Us, s.Events)
+}
+
+// finish logs the summary and writes the record. Called once, off the relay lock (the recorder is no longer
+// reachable from the relay by then).
+func (rc *recorder) finish(end time.Time) {
+	if rc == nil || !rc.connected {
+		return
+	}
+	if !rc.last.IsZero() && rc.last.Before(end) {
+		end = rc.last
+	}
+	s := rc.summary(end)
+	logging.Notice("RELAY", s.logLine())
+	if RecordDir == "" {
+		return
+	}
+	if err := writeRecord(RecordDir, s, rc.events); err != nil {
+		logging.Error("RELAY", "writing match record:", err)
+	}
+}
+
+func writeRecord(dir string, s Summary, events []recEvent) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%s_%d_%d.jsonl.gz", s.Start.Format("20060102-150405"), s.Legs[0].PID, s.Legs[1].PID)
+	tmp := filepath.Join(dir, "."+name+".tmp")
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	if err != nil {
+		return err
+	}
+	zw := gzip.NewWriter(f)
+	bw := bufio.NewWriter(zw)
+	enc := json.NewEncoder(bw)
+	err = enc.Encode(struct {
+		Summary Summary `json:"summary"`
+	}{s})
+	for i := 0; err == nil && i < len(events); i++ {
+		err = enc.Encode(events[i])
+	}
+	if err == nil {
+		err = bw.Flush()
+	}
+	if e := zw.Close(); err == nil {
+		err = e
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		return err
+	}
+	pruneRecords(dir, recDirMax)
+	return nil
+}
+
+// pruneRecords deletes the oldest records while the directory is over max bytes.
+func pruneRecords(dir string, max int64) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type fi struct {
+		name string
+		size int64
+	}
+	var fs []fi
+	var total int64
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl.gz") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		fs = append(fs, fi{e.Name(), info.Size()})
+		total += info.Size()
+	}
+	sort.Slice(fs, func(i, j int) bool { return fs[i].name < fs[j].name }) // names start with the UTC time
+	for i := 0; total > max && i < len(fs); i++ {
+		if os.Remove(filepath.Join(dir, fs[i].name)) == nil {
+			total -= fs[i].size
+		}
+	}
+}
