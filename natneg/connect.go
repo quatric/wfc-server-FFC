@@ -3,9 +3,14 @@ package natneg
 import (
 	"encoding/binary"
 	"net"
+	"strconv"
 	"time"
 	"wwfc/common"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
+	"wwfc/qr2"
+	"wwfc/relay"
+	"wwfc/relay/xplay"
 
 	"github.com/logrusorgru/aurora/v3"
 )
@@ -47,6 +52,14 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 			att := session.decideSameHome(moduleName, sender, destination)
 			useLocal := att != nil && att.useLocal
 
+			// Cross-region relay (batch 68): decide once whether this pair goes through the server relay. When
+			// it does, both consoles are handed the relay's address instead of each other's. Off / same-region
+			// / unresolved all leave this "", i.e. normal direct P2P with no behaviour change.
+			if session.RelayEndpoint == "" {
+				session.RelayEndpoint = relayEndpointFor(moduleName, sender, destination)
+			}
+			relayEndpoint := session.RelayEndpoint
+
 			fast, slow, fastTries, maxTries := connectResend, connectSlowResend, connectFastTries, connectMaxTries
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
 				for try := 1; try <= maxTries; try++ {
@@ -63,12 +76,12 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 
 					if !destination.ConnectAck && destination.ConnectingIndex == sender.Index {
 						check = true
-						sender.sendConnectRequestPacket(natnegConn, destination, session.Version, useLocal)
+						sender.sendConnectRequestPacket(natnegConn, destination, session.Version, useLocal, relayEndpoint)
 					}
 
 					if !sender.ConnectAck && sender.ConnectingIndex == destination.Index {
 						check = true
-						destination.sendConnectRequestPacket(natnegConn, sender, session.Version, useLocal)
+						destination.sendConnectRequestPacket(natnegConn, sender, session.Version, useLocal, relayEndpoint)
 					}
 
 					session.mutex.RUnlock()
@@ -88,12 +101,54 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 	}
 }
 
+// relayEndpointFor decides whether this pair should go through the server cross-region relay. It resolves
+// each console's profile and region from its public address (the same qr2 lookup same-home uses), and if the
+// relay is running and the pairing is two different FFC regions, registers the pair with the relay and
+// returns the relay's public address for both consoles. It returns "" — meaning normal direct P2P — in every
+// other case, including when either side cannot be resolved, so a detection miss never breaks a normal match.
+func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) string {
+	r := relay.Default()
+	if r == nil || !ffcmatch.GetConfig().RelayCrossRegion {
+		return "" // relay not running, or engagement switched off (live, re-read every ~5s)
+	}
+	pidA, okA := qr2.ProfileIDByAddr(sender.ServerIP)
+	pidB, okB := qr2.ProfileIDByAddr(destination.ServerIP)
+	if !okA || !okB || pidA == pidB {
+		return ""
+	}
+	gameA, gameB := qr2.GameCodeOf(pidA), qr2.GameCodeOf(pidB)
+	a, errA := strconv.ParseUint(pidA, 10, 32)
+	b, errB := strconv.ParseUint(pidB, 10, 32)
+	if errA != nil || errB != nil {
+		return ""
+	}
+	if !ffcmatch.RelayAllowedForPair(gameA, gameB, uint32(a), uint32(b)) {
+		return "" // not cross-region, feature off, or not in the test allowlist
+	}
+	r.ExpectPair(uint32(a), regionOf(gameA), uint32(b), regionOf(gameB))
+	logging.Notice(moduleName, "Cross-region relay for", aurora.BrightCyan(pidA), "and", aurora.BrightCyan(pidB))
+	return r.Endpoint()
+}
+
+// regionOf maps an FFC game code to the transcoder's region. RelayWanted has already confirmed the code is
+// one of the two FFC releases, so anything but the JP code is the US side.
+func regionOf(gameCode string) xplay.Region {
+	if gameCode == ffcmatch.GameCodeJP {
+		return xplay.JP
+	}
+	return xplay.US
+}
+
 // sendConnectRequestPacket tells destination where to reach client: client's public address, or with useLocal
-// (same-home pair, same_home.go) the private address client reported in its INIT.
-func (client *NATNEGClient) sendConnectRequestPacket(conn net.PacketConn, destination *NATNEGClient, version byte, useLocal bool) {
+// (same-home pair, same_home.go) the private address client reported in its INIT. For a relayed cross-region
+// match, relayEndpoint is non-empty and both consoles are pointed at the relay instead (batch 68).
+func (client *NATNEGClient) sendConnectRequestPacket(conn net.PacketConn, destination *NATNEGClient, version byte, useLocal bool, relayEndpoint string) {
 	peerAddr := client.ServerIP
 	if useLocal {
 		peerAddr = client.LocalIP
+	}
+	if relayEndpoint != "" {
+		peerAddr = relayEndpoint
 	}
 	connectHeader := createPacketHeader(version, NNConnectRequest, destination.Cookie)
 	connectHeader = append(connectHeader, common.IPFormatBytes(peerAddr)...)

@@ -23,8 +23,32 @@ func CrossRegionCodes(a, b string) bool {
 	return knownFFCRegion(a) && knownFFCRegion(b) && a != b
 }
 
-// RelayWanted: this pairing should be relayed: the feature is on and the two sides are different FFC regions. The
-// caller resolves each profile id to its live game code (qr2.GameCodeOf) and passes them here.
+// RelayWanted: the feature is on and the two sides are different FFC regions (ignores the test allowlist).
+// The caller resolves each profile id to its live game code (qr2.GameCodeOf) and passes them here.
 func RelayWanted(codeA, codeB string) bool {
 	return GetConfig().RelayCrossRegion && CrossRegionCodes(codeA, codeB)
+}
+
+// RelayAllowedForPair decides whether this specific pair should relay now. It is RelayWanted plus the test
+// allowlist: when relay_test_profiles is set, ONLY matches where both profile ids are in that list relay, so
+// a cross-region pair can be validated on chosen consoles before global rollout (empty list = all
+// cross-region pairs). Read live (every ~5s), so the allowlist and the on/off flag both change with no restart.
+func RelayAllowedForPair(codeA, codeB string, pidA, pidB uint32) bool {
+	c := GetConfig()
+	if !c.RelayCrossRegion || !CrossRegionCodes(codeA, codeB) {
+		return false
+	}
+	if len(c.RelayTestProfiles) == 0 {
+		return true
+	}
+	return containsU32(c.RelayTestProfiles, pidA) && containsU32(c.RelayTestProfiles, pidB)
+}
+
+func containsU32(xs []uint32, v uint32) bool {
+	for _, x := range xs {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

@@ -32,3 +32,40 @@ func TestRelayWantedGate(t *testing.T) {
 		t.Fatal("same region never relays")
 	}
 }
+
+func TestRelayAllowedForPair(t *testing.T) {
+	old := GetConfig()
+	defer SetConfigForTest(old)
+
+	on := old
+	on.RelayCrossRegion = true
+	on.RelayTestProfiles = nil
+	SetConfigForTest(on)
+	if !RelayAllowedForPair("VDEE", "VDEJ", 100, 200) {
+		t.Fatal("empty allowlist: every cross-region pair relays")
+	}
+	if RelayAllowedForPair("VDEE", "VDEE", 100, 200) {
+		t.Fatal("same region never relays")
+	}
+
+	// With an allowlist, only pairs whose BOTH ids are listed relay.
+	restricted := on
+	restricted.RelayTestProfiles = []uint32{100, 200}
+	SetConfigForTest(restricted)
+	if !RelayAllowedForPair("VDEE", "VDEJ", 100, 200) {
+		t.Fatal("both ids listed: should relay")
+	}
+	if RelayAllowedForPair("VDEE", "VDEJ", 100, 999) {
+		t.Fatal("one id not listed: must not relay")
+	}
+	if RelayAllowedForPair("VDEE", "VDEJ", 1, 2) {
+		t.Fatal("neither id listed: must not relay")
+	}
+
+	off := restricted
+	off.RelayCrossRegion = false
+	SetConfigForTest(off)
+	if RelayAllowedForPair("VDEE", "VDEJ", 100, 200) {
+		t.Fatal("feature off: never relays even if listed")
+	}
+}
