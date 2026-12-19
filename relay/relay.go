@@ -38,6 +38,7 @@ type pair struct {
 	hasCookie   bool
 	firstAccept time.Time
 	dialed      bool
+	fellBack    bool // batch 79: this pair was marked to go direct next time
 }
 
 // Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
@@ -364,6 +365,7 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	// A match is over once both its consoles have gone (idle-evicted above), or it never connected at all.
 	for p := range r.active {
 		r.maybeDial(p, now, &out)
+		r.checkGTUp(p, now)
 		r.judge(p, now)
 		if p.links[0] != nil || p.links[1] != nil {
 			continue

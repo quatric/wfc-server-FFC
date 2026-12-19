@@ -8,6 +8,7 @@ import (
 	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
+	"wwfc/relay"
 
 	"github.com/logrusorgru/aurora/v3"
 )
@@ -47,6 +48,11 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 			return
 		}
 		client.Result[client.ConnectingIndex] = result
+		// Batch 79: a relayed attempt that failed sends this pair's retry direct, as soon as the first console
+		// reports it (relay.MarkDirect; cross-region pairs are never sent direct, see relayEndpointFor).
+		if session.RelayEndpoint != "" && result != 1 {
+			markRelayFailed(client.ServerIP, connecting.ServerIP)
+		}
 		client.ConnectingIndex = clientIndex
 		client.ConnectAck = false
 
@@ -85,4 +91,18 @@ func isValidIPv4Port(s string) bool {
 	}
 	p, err := strconv.Atoi(port)
 	return err == nil && p >= 0 && p <= 0xffff
+}
+
+// markRelayFailed resolves the two consoles' profiles and marks the pair to go direct next time (batch 79).
+func markRelayFailed(addrA, addrB string) {
+	pa, okA := qr2.ProfileIDByAddr(addrA)
+	pb, okB := qr2.ProfileIDByAddr(addrB)
+	if !okA || !okB {
+		return
+	}
+	a, errA := strconv.ParseUint(pa, 10, 32)
+	b, errB := strconv.ParseUint(pb, 10, 32)
+	if errA == nil && errB == nil {
+		relay.MarkDirect(uint32(a), uint32(b), "natneg reported a failed relayed connection")
+	}
 }
