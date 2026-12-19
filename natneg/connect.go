@@ -132,10 +132,18 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 		return ""
 	}
 	if !ffcmatch.RelayAllowedForPair(gameA, gameB, uint32(a), uint32(b)) {
-		return "" // not cross-region, feature off, or not in the test allowlist
+		return "" // not cross-region (and relay_all off), feature off, or not in the test allowlist
+	}
+	cross := ffcmatch.CrossRegionCodes(gameA, gameB)
+	if !cross && !r.SameRegionAllowed() {
+		return "" // batch 76 safety switch: recent relayed matches failed, same-region pairs go direct for now
 	}
 	r.ExpectPair(uint32(a), regionOf(gameA), uint32(b), regionOf(gameB))
-	logging.Notice(moduleName, "Cross-region relay for", aurora.BrightCyan(pidA), "and", aurora.BrightCyan(pidB))
+	what := "Cross-region relay for"
+	if !cross {
+		what = "Same-region relay (recording) for"
+	}
+	logging.Notice(moduleName, what, aurora.BrightCyan(pidA), "and", aurora.BrightCyan(pidB))
 	return r.Endpoint()
 }
 
