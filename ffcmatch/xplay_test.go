@@ -18,7 +18,7 @@ func TestCrossPlayLegacyXplayJP(t *testing.T) {
 		"Anybody":     pre + "((ConnectType = 'Anybody' or ConnectType = 'AnyXPJ'))",
 		"AnyXPJ":      pre + "((ConnectType = 'AnyXPJ' or ConnectType = 'Anybody_Noa' or ConnectType = 'Anybody'))",
 	} {
-		if got := CrossPlay(anyFilter("7", ct)); got != want {
+		if got := CrossPlay(anyFilter("7", ct), false); got != want { // relayUp false: xplay_jp still bridges
 			t.Fatalf("%s: got %q", ct, got)
 		}
 	}
@@ -31,12 +31,12 @@ func TestCrossPlayLegacyXplayJP(t *testing.T) {
 		"dwc_mver = 90 and dwc_pid != 7 and dwc_mtype = 2 and (ConnectType = 'Anybody')",
 		"dwc_pid = 7",
 	} {
-		if got := CrossPlay(f); got != f {
+		if got := CrossPlay(f, false); got != f {
 			t.Fatalf("%q rewritten to %q", f, got)
 		}
 	}
 	SetConfigForTest(Default)
-	if f := anyFilter("7", "Anybody_Noa"); CrossPlay(f) != f {
+	if f := anyFilter("7", "Anybody_Noa"); CrossPlay(f, true) != f {
 		t.Fatal("rewritten with both flags off")
 	}
 }
@@ -51,16 +51,36 @@ func TestCrossPlayRelayStockToStock(t *testing.T) {
 		"Anybody_Noa": pre + "((ConnectType = 'Anybody_Noa' or ConnectType = 'Anybody'))",
 		"Anybody":     pre + "((ConnectType = 'Anybody' or ConnectType = 'Anybody_Noa'))",
 	} {
-		if got := CrossPlay(anyFilter("7", ct)); got != want {
+		if got := CrossPlay(anyFilter("7", ct), true); got != want {
 			t.Fatalf("%s: got %q", ct, got)
 		}
 	}
 	// Friend battles and self lookups stay direct even with the relay on.
-	if f := anyFilter("7", "Friends"); CrossPlay(f) != f {
+	if f := anyFilter("7", "Friends"); CrossPlay(f, true) != f {
 		t.Fatal("friend battle rewritten by the relay")
 	}
-	if f := "dwc_pid = 7"; CrossPlay(f) != f {
+	if f := "dwc_pid = 7"; CrossPlay(f, true) != f {
 		t.Fatal("self lookup rewritten by the relay")
+	}
+	// Relay configured on but not actually running (relayUp=false): must NOT widen -> no direct crash.
+	if f := anyFilter("7", "Anybody_Noa"); CrossPlay(f, false) != f {
+		t.Fatal("widened while the relay endpoint is not running")
+	}
+}
+
+func TestCrossPlayTestAllowlist(t *testing.T) {
+	on := Default
+	on.RelayCrossRegion = true
+	on.RelayTestProfiles = []uint32{100, 200}
+	SetConfigForTest(on)
+	defer SetConfigForTest(Default)
+	// A searcher on the list is widened for the relay.
+	if got := CrossPlay(anyFilter("100", "Anybody_Noa"), true); got == anyFilter("100", "Anybody_Noa") {
+		t.Fatal("listed searcher not widened")
+	}
+	// A searcher not on the list is left direct (would otherwise meet an unrelayed console).
+	if f := anyFilter("999", "Anybody_Noa"); CrossPlay(f, true) != f {
+		t.Fatal("unlisted searcher widened under the test allowlist")
 	}
 }
 

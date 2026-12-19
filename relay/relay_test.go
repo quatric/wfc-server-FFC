@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math/rand"
@@ -125,10 +126,10 @@ func (c *simConsole) recvApp() []byte {
 	}
 }
 
-// frame wraps an app body in the MMultiplayerMessageHub framing the relay parses.
-func frame(mask uint16, body []byte) []byte {
-	out := binary.LittleEndian.AppendUint16(nil, uint16(len(body)))
-	out = binary.LittleEndian.AppendUint16(out, mask)
+// frame wraps an app body in the app framing the relay parses: [u8 kind=1][u8 type][u16 len incl header].
+func frame(typ byte, body []byte) []byte {
+	out := []byte{frameKindApp, typ}
+	out = binary.LittleEndian.AppendUint16(out, uint16(len(body)+4))
 	return append(out, body...)
 }
 
@@ -159,21 +160,21 @@ func TestRelayEndToEnd(t *testing.T) {
 	jp.handshake()
 
 	// US console sends a team packet (to be transcoded to JP) and a non-team frame (to pass through).
-	other := frame(0xabcd, []byte{0x00, 0x02, 0x00, 0x00, 0xde, 0xad}) // id 0x200, not a team packet
-	payload := append(frame(0x1234, usTeamPacket(3, 0xA1B2C3D4)), other...)
+	other := frame(0x34, []byte{0x00, 0x02, 0x00, 0x00, 0xde, 0xad}) // id 0x200, not a transcoded message
+	payload := append(frame(0x12, usTeamPacket(3, 0xA1B2C3D4)), other...)
 	us.sendApp(payload)
 
 	got := jp.recvApp()
 
-	// First frame: transcoded to JP layout.
-	flen := int(binary.LittleEndian.Uint16(got[0:]))
-	if flen != xplay.PacketSize(xplay.JP) {
-		t.Fatalf("transcoded frame len %#x, want JP %#x", flen, xplay.PacketSize(xplay.JP))
+	// First frame: [kind][type][u16 len incl header], transcoded to JP layout.
+	if got[0] != frameKindApp || got[1] != 0x12 {
+		t.Fatalf("kind/type not preserved: %#x %#x", got[0], got[1])
 	}
-	if binary.LittleEndian.Uint16(got[2:]) != 0x1234 {
-		t.Fatalf("mask not preserved: %#x", binary.LittleEndian.Uint16(got[2:]))
+	flen := int(binary.LittleEndian.Uint16(got[2:]))
+	if flen != xplay.PacketSize(xplay.JP)+4 {
+		t.Fatalf("transcoded frame len %#x, want JP+4 %#x", flen, xplay.PacketSize(xplay.JP)+4)
 	}
-	body := got[4 : 4+flen]
+	body := got[4:flen]
 	if binary.LittleEndian.Uint32(body[0:]) != xplay.TeamPacketID {
 		t.Fatalf("not a team packet after transcode")
 	}
@@ -184,9 +185,9 @@ func TestRelayEndToEnd(t *testing.T) {
 		t.Fatalf("w14 did not move to JP offset: %#x", got)
 	}
 
-	// Second frame: non-team, byte-for-byte unchanged.
-	rest := got[4+flen:]
-	if want := other; len(rest) != len(want) || binary.LittleEndian.Uint16(rest[0:]) != uint16(len(want)-4) {
+	// Second frame: non-transcoded, byte-for-byte unchanged.
+	rest := got[flen:]
+	if !bytes.Equal(rest, other) {
 		t.Fatalf("passthrough frame mangled: %v", rest)
 	}
 }
@@ -216,11 +217,11 @@ func TestRelayReverseDirectionTranscodes(t *testing.T) {
 	jp.sendApp(frame(0x1, jpBody))
 
 	got := us.recvApp()
-	flen := int(binary.LittleEndian.Uint16(got[0:]))
-	if flen != xplay.PacketSize(xplay.US) {
-		t.Fatalf("reverse transcode len %#x, want US %#x", flen, xplay.PacketSize(xplay.US))
+	flen := int(binary.LittleEndian.Uint16(got[2:]))
+	if flen != xplay.PacketSize(xplay.US)+4 {
+		t.Fatalf("reverse transcode len %#x, want US+4 %#x", flen, xplay.PacketSize(xplay.US)+4)
 	}
-	body := got[4 : 4+flen]
+	body := got[4:flen]
 	if v := binary.LittleEndian.Uint32(body[8+0x14:]); v != 0x0BADF00D {
 		t.Fatalf("JP w14 did not move to US offset: %#x", v)
 	}

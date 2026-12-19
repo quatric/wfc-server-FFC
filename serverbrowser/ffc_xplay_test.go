@@ -31,12 +31,12 @@ func TestCrossPlayJPMatrix(t *testing.T) {
 		sort.Strings(p)
 		return strings.Join(p, ",")
 	}
-	run := func(label string, c ffcmatch.Config, want map[string]string) {
+	run := func(label string, c ffcmatch.Config, relayUp bool, want map[string]string) {
 		ffcmatch.SetConfigForTest(c)
 		defer ffcmatch.SetConfigForTest(ffcmatch.Default)
 		for q, w := range want {
 			me, ct, _ := strings.Cut(q, ":")
-			if got := pids(ffcSearch("test", ffcmatch.CrossPlay(filter(me, ct)))); got != w {
+			if got := pids(ffcSearch("test", ffcmatch.CrossPlay(filter(me, ct), relayUp))); got != w {
 				t.Fatalf("%s %s searching: got [%s], want [%s]", label, q, got, w)
 			}
 		}
@@ -44,11 +44,11 @@ func TestCrossPlayJPMatrix(t *testing.T) {
 	off := ffcmatch.Default
 	off.Enabled = false
 
-	run("both off", off, map[string]string{"1:Anybody_Noa": "5", "2:Anybody": "6", "3:AnyXPJ": "7", "4:Friends": ""})
+	run("both off", off, false, map[string]string{"1:Anybody_Noa": "5", "2:Anybody": "6", "3:AnyXPJ": "7", "4:Friends": ""})
 
 	xpj := off
 	xpj.XplayJP = true
-	run("xplay_jp", xpj, map[string]string{
+	run("xplay_jp", xpj, false, map[string]string{
 		"1:Anybody_Noa": "3,5,7",     // stock US: US + patched JP, never stock JP (2, 6)
 		"2:Anybody":     "3,6,7",     // stock JP: JP + patched JP, never stock US (1, 5)
 		"3:AnyXPJ":      "1,2,5,6,7", // patched JP: everybody (not friend-battle hosts)
@@ -57,10 +57,13 @@ func TestCrossPlayJPMatrix(t *testing.T) {
 
 	relay := off
 	relay.RelayCrossRegion = true // patch retired: stock US and stock JP now meet (relayed), no AnyXPJ bridge
-	run("relay", relay, map[string]string{
+	run("relay", relay, true, map[string]string{
 		"1:Anybody_Noa": "2,5,6", // stock US: US + stock JP (relayed), not AnyXPJ (3, 7)
 		"2:Anybody":     "1,5,6", // stock JP: JP + stock US (relayed)
 		"3:AnyXPJ":      "7",     // a stray AnyXPJ only meets another AnyXPJ
 		"4:Friends":     "",
 	})
+
+	// Relay configured on but the endpoint is not running (relayUp=false): no widening, stock stays apart.
+	run("relay down", relay, false, map[string]string{"1:Anybody_Noa": "5", "2:Anybody": "6"})
 }
