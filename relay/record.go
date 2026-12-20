@@ -32,15 +32,16 @@ var (
 	recMaxSamples    = 20000   // timing samples kept per series
 	recDirMax        = int64(2 << 30)
 	recMaxAge        = 90 * 24 * time.Hour
-	recMaxEvents     = 100000 // batch 78: events kept per match, whatever their size
-	recEventOverhead = 64     // bytes counted per event on top of its payload // records hold names, nicknames and full battle logs: deleted after 90 days
+	dsAckDelay       = 100 * time.Millisecond // the DS's ack delay (decomp, gti2SendAck), taken off the typical RTT
+	recMaxEvents     = 100000                 // batch 78: events kept per match, whatever their size
+	recEventOverhead = 64                     // bytes counted per event on top of its payload // records hold names, nicknames and full battle logs: deleted after 90 days
 )
 
 type legStats struct {
 	rttMs       []float64 // relay -> console -> relay, from acks of messages sent once (Karn: resent ones are skipped)
 	retransmits int       // reliable messages the relay had to resend to this console
 	dupIn       int       // reliable messages from this console that arrived again (it resent: our ack or its send was lost)
-	futureIn    int       // reliable messages from this console that arrived ahead of a gap (a loss on the way in)
+	futureIn    int       // reliable messages from this console that arrived ahead of a gap (a loss on the way in); held since batch 80
 	msgsIn      int
 	bytesIn     int
 	connected   time.Time
@@ -188,6 +189,7 @@ type LegSummary struct {
 	RTTP50Ms     float64 `json:"rtt_p50_ms"`
 	RTTP95Ms     float64 `json:"rtt_p95_ms"`
 	RTTMaxMs     float64 `json:"rtt_max_ms"`
+	RTTP50NetMs  float64 `json:"rtt_p50_net_ms"` // batch 80: p50 less the DS's delayed ack (never below the minimum)
 	Retransmits  int     `json:"retransmits"`
 	DuplicatesIn int     `json:"duplicates_in"`
 	GapsIn       int     `json:"gaps_in"`
@@ -241,16 +243,26 @@ func (rc *recorder) summary(end time.Time) Summary {
 			s.FirstGone = 1
 		}
 	}
-	s.OneWayMs = (s.Legs[0].RTTP50Ms+s.Legs[1].RTTP50Ms)/2 + s.ProcP50Us/1000
+	// Batch 80: the DS acks a reliable message dsAckDelay after it arrives (gti2SendAck, decomp), so an ack-timed
+	// round trip includes that wait. The typical figure uses p50 less that delay, never below the measured minimum;
+	// the raw p50 stays in the legs.
+	for i := range s.Legs {
+		net := s.Legs[i].RTTP50Ms - float64(dsAckDelay.Milliseconds())
+		if net < s.Legs[i].RTTMinMs {
+			net = s.Legs[i].RTTMinMs
+		}
+		s.Legs[i].RTTP50NetMs = net
+	}
+	s.OneWayMs = (s.Legs[0].RTTP50NetMs+s.Legs[1].RTTP50NetMs)/2 + s.ProcP50Us/1000
 	s.OneWayMin = (s.Legs[0].RTTMinMs+s.Legs[1].RTTMinMs)/2 + s.ProcP50Us/1000
 	return s
 }
 
 func (s Summary) logLine() string {
-	return fmt.Sprintf("relayed match %d(%s) vs %d(%s) %.0fs: one-way typical %.1fms best %.1fms | leg A rtt min/p50/p95 %.1f/%.1f/%.1fms resent %d | leg B %.1f/%.1f/%.1fms resent %d | relay p50 %.0fus p99 %.0fus | %d msgs",
+	return fmt.Sprintf("relayed match %d(%s) vs %d(%s) %.0fs: one-way typical %.1fms best %.1fms | leg A rtt min/p50net/p95 %.1f/%.1f/%.1fms resent %d | leg B %.1f/%.1f/%.1fms resent %d | relay p50 %.0fus p99 %.0fus | %d msgs",
 		s.Legs[0].PID, s.Legs[0].Region, s.Legs[1].PID, s.Legs[1].Region, s.DurationS, s.OneWayMs, s.OneWayMin,
-		s.Legs[0].RTTMinMs, s.Legs[0].RTTP50Ms, s.Legs[0].RTTP95Ms, s.Legs[0].Retransmits,
-		s.Legs[1].RTTMinMs, s.Legs[1].RTTP50Ms, s.Legs[1].RTTP95Ms, s.Legs[1].Retransmits,
+		s.Legs[0].RTTMinMs, s.Legs[0].RTTP50NetMs, s.Legs[0].RTTP95Ms, s.Legs[0].Retransmits,
+		s.Legs[1].RTTMinMs, s.Legs[1].RTTP50NetMs, s.Legs[1].RTTP95Ms, s.Legs[1].Retransmits,
 		s.ProcP50Us, s.ProcP99Us, s.Events)
 }
 
