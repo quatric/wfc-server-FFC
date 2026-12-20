@@ -30,6 +30,7 @@ type outMsg struct {
 	lastSent  time.Time
 	firstSent time.Time // for round-trip samples (batch 75)
 	resent    bool      // a resent message's ack is ambiguous, so it gives no sample (Karn)
+	typ       byte      // GT2 type: handshake messages resend sooner (batch 81)
 }
 
 type link struct {
@@ -68,8 +69,45 @@ type link struct {
 
 	// Batch 80: reliable messages that arrived ahead of a gap, held until it is filled; and the last Nack sent.
 	ooo      map[uint16]gt2.Frame
+	oooAt    map[uint16]time.Time // when each held message arrived (batch 81)
+	curHold  time.Duration        // set while a held message is delivered, for the record
 	nackFor  uint16
 	lastNack time.Time
+	lastPing time.Time // the relay's own GT2 Ping (batch 81)
+
+	firstChallenge []byte // the console's ClientChallenge on this link (batch 81)
+}
+
+// endReason records why the match ended, the first time a link of it ends (batch 81).
+func (l *link) endReason(why string) {
+	if rc := l.rec(); rc != nil && rc.endWhy == "" {
+		rc.endWhy, rc.endLeg, rc.endAt = why, l.idx, time.Now()
+	}
+}
+
+// Batch 81: the relay pings each connected console itself every pingEvery, so the record has a true round trip
+// (a Pong comes straight back; acks wait 100 ms on the DS). The payload is "time" and the relay's clock in ms,
+// which the console echoes (gti2HandlePing).
+var pingEvery = 3 * time.Second
+
+func (l *link) maybePing(out *[]outPacket, now time.Time) {
+	if !l.accepted || l.dead || now.Sub(l.lastPing) < pingEvery {
+		return
+	}
+	l.lastPing = now
+	p := append([]byte("time"), 0, 0, 0, 0)
+	binary.BigEndian.PutUint32(p[4:], uint32(now.Sub(l.r.epoch).Milliseconds()))
+	l.sendUnreliable(out, gt2.TypePing, p)
+}
+
+func (l *link) pong(p []byte) {
+	if len(p) < 8 || string(p[:4]) != "time" {
+		return // the console's own ping round trip, not ours
+	}
+	sent := l.r.epoch.Add(time.Duration(binary.BigEndian.Uint32(p[4:8])) * time.Millisecond)
+	if rtt := time.Since(sent); rtt >= 0 && rtt < time.Minute {
+		l.rec().ping(l.idx, float64(rtt.Microseconds())/1000, time.Now())
+	}
 }
 
 // maxOutOfOrder caps the messages held per link while waiting for a lost one; nackEvery spaces repeat Nacks for
@@ -143,12 +181,13 @@ func (l *link) enqueueReliable(out *[]outPacket, t byte, payload []byte) {
 		// so the link is marked dead instead (evicted at the next tick) and the oldest is dropped meanwhile.
 		l.pending = l.pending[1:]
 		if !l.dead {
+			l.endReason("stopped_acking")
 			l.dead = true
 			logging.Warn("RELAY", "a console stopped acking; dropping its link")
 		}
 	}
 	now := time.Now()
-	l.pending = append(l.pending, &outMsg{seq: seq, data: data, lastSent: now, firstSent: now})
+	l.pending = append(l.pending, &outMsg{seq: seq, data: data, lastSent: now, firstSent: now, typ: t})
 	*out = append(*out, outPacket{data: data, addr: l.addr})
 }
 
@@ -223,6 +262,9 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 				l.ack(gt2.Order.Uint16(frame.Payload))
 			}
 		case gt2.TypeNack:
+			if rc := l.rec(); rc != nil {
+				rc.legs[l.idx].nacksIn++
+			}
 			// Batch 78: the console is missing [min, max] (max optional): resend those now.
 			if len(frame.Payload) >= 2 {
 				lo := gt2.Order.Uint16(frame.Payload)
@@ -235,7 +277,9 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 		case gt2.TypePing:
 			l.sendUnreliable(out, gt2.TypePong, frame.Payload) // batch 78: a Pong echoes the Ping's payload
 		case gt2.TypeClosed:
-			l.closed(out) // batch 78: the console has closed this connection
+			l.closedWhy(out, "closed") // batch 78: the console has closed this connection
+		case gt2.TypePong:
+			l.pong(frame.Payload) // batch 81: the answer to the relay's own Ping
 		}
 		return
 	}
@@ -256,9 +300,12 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 			if !ok || l.dead {
 				break
 			}
+			l.curHold = time.Since(l.oooAt[l.recvExpected])
 			delete(l.ooo, l.recvExpected)
+			delete(l.oooAt, l.recvExpected)
 			l.recvExpected++
 			l.deliver(f, out)
+			l.curHold = 0
 		}
 		l.sendUnreliable(out, gt2.TypeAck, ackBytes(l.recvExpected))
 	case gt2.SNDiff(frame.Seq, l.recvExpected) < 0:
@@ -271,21 +318,27 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 		// Batch 80: a message ahead of a gap (one before it was lost) is held, not dropped, and the missing range is
 		// asked for at once with a Nack, so one loss no longer stalls everything behind it until the console's 1 s
 		// resend (first live matches: one leg had 71,633 such arrivals in 54 min).
-		if rc := l.rec(); rc != nil {
-			rc.legs[l.idx].futureIn++
-		}
+		now := time.Now()
 		if d := gt2.SNDiff(frame.Seq, l.recvExpected); d > 0 && d <= maxOutOfOrder {
 			if _, held := l.ooo[frame.Seq]; !held && len(l.ooo) < maxOutOfOrder {
 				if l.ooo == nil {
-					l.ooo = map[uint16]gt2.Frame{}
+					l.ooo, l.oooAt = map[uint16]gt2.Frame{}, map[uint16]time.Time{}
 				}
 				f := frame
 				f.Payload = append([]byte(nil), frame.Payload...) // the datagram buffer is not ours to keep
-				l.ooo[frame.Seq] = f
+				l.ooo[frame.Seq], l.oooAt[frame.Seq] = f, now
+				if rc := l.rec(); rc != nil {
+					rc.legs[l.idx].futureIn++ // batch 81: each held message once, not every resend of it
+				}
 			}
 		}
-		now := time.Now()
 		if l.nackFor != l.recvExpected || now.Sub(l.lastNack) >= nackEvery {
+			if rc := l.rec(); rc != nil {
+				if l.nackFor != l.recvExpected || l.lastNack.IsZero() {
+					rc.legs[l.idx].gaps++
+				}
+				rc.nackOut(l.idx, now)
+			}
 			l.nackFor, l.lastNack = l.recvExpected, now
 			l.sendUnreliable(out, gt2.TypeNack, nackBytes(l.recvExpected, frame.Seq-1))
 		}
@@ -300,6 +353,7 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 			return
 		}
 		cc := frame.Payload[:gt2.ChallengeLen]
+		l.firstChallenge = append([]byte(nil), cc...) // batch 81: a resend of this one is not a new connection
 		resp := gt2.GetResponse(cc, l.r.rng)
 		cs := gt2.GenChallenge(l.r.rng)
 		l.serverChallenge = cs
@@ -375,9 +429,15 @@ func (l *link) connectString() []byte {
 // timeout once connected). The link is retired at the next tick, so a new connection from the same socket
 // starts fresh. Called under the lock.
 func (l *link) closed(out *[]outPacket) {
+	l.closedWhy(out, "close")
+}
+
+// closedWhy is closed with the reason recorded as the match's end (batch 81): close, closed, idle.
+func (l *link) closedWhy(out *[]outPacket, why string) {
 	if l.dead {
 		return
 	}
+	l.endReason(why)
 	l.dead = true
 	if pe := l.peer(); pe != nil && pe.accepted && !pe.dead {
 		pe.sendUnreliable(out, gt2.TypeClosed, nil)
@@ -390,6 +450,8 @@ func (l *link) resendRange(out *[]outPacket, lo, hi uint16) {
 	for _, m := range l.pending {
 		if gt2.SNDiff(m.seq, lo) >= 0 && gt2.SNDiff(hi, m.seq) >= 0 {
 			m.lastSent, m.resent = time.Now(), true
+			l.rec().resent(l.idx, m.lastSent) // batch 81: Nack-triggered resends count too
+			l.refreshAck(m)
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})
 		}
 	}
@@ -474,7 +536,7 @@ func (l *link) recvUnreliable(p []byte, out *[]outPacket) {
 func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]outPacket) {
 	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
 	now := time.Now()
-	l.rec().message(l.idx, reliable, kind, msg, now)
+	l.rec().messageHeld(l.idx, reliable, kind, msg, now, l.curHold)
 	pe := l.peer()
 	if pe == nil {
 		if l.pr != nil && len(l.pr.pendingFor[1-l.idx]) < maxQueued {
@@ -549,12 +611,29 @@ func (l *link) flushQueued(out *[]outPacket) {
 // retransmit resends unacked reliable messages older than the timeout.
 func (l *link) retransmit(out *[]outPacket, now time.Time, timeout time.Duration) {
 	for _, m := range l.pending {
-		if now.Sub(m.lastSent) >= timeout {
+		wait := timeout
+		if m.typ != gt2.TypeAppReliable && m.typ != gt2.TypeClose {
+			wait = handshakeResend // batch 81: the DS answers handshake messages at once
+		}
+		if now.Sub(m.lastSent) >= wait {
 			m.lastSent = now
 			m.resent = true
 			l.rec().resent(l.idx, now)
+			l.refreshAck(m)
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})
 		}
+	}
+}
+
+// handshakeResend is the resend wait for GT2 handshake messages (batch 81). App data keeps the relay's 1 s timer.
+var handshakeResend = 300 * time.Millisecond
+
+// refreshAck rewrites a pending message's piggybacked ack to the current one before it is resent, as
+// gti2ResendMessage does, so a resend never carries a stale ack (batch 81).
+func (l *link) refreshAck(m *outMsg) {
+	p := l.prefixLen
+	if len(m.data) >= p+7 {
+		gt2.Order.PutUint16(m.data[p+5:], l.ackField())
 	}
 }
 

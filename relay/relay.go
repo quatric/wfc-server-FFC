@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math/rand"
 	"net"
@@ -75,9 +76,11 @@ type Relay struct {
 	finishing sync.WaitGroup // match records being written (batch 78)
 	arrival   time.Time      // when the datagram being dispatched was read (relay processing time)
 
-	natPings      int                       // natneg connect pings answered (batch 78)
-	pingAddrs     map[uint32][]*net.UDPAddr // natneg cookie -> the consoles' game sockets, from their pings (batch 78)
-	lastPingReply map[string]time.Time      // per socket, to break the ping echo loop (batch 78, natping.go)
+	natPings        int                       // natneg connect pings answered (batch 78)
+	pingAddrs       map[uint32][]*net.UDPAddr // natneg cookie -> the consoles' game sockets, from their pings (batch 78)
+	lastPingReply   map[string]time.Time      // per socket, to break the ping echo loop (batch 78, natping.go)
+	lastClosedReply map[string]time.Time      // batch 81: Closed replies to unknown addresses, rate-limited
+	epoch           time.Time                 // batch 81: the relay's clock origin for its own Ping payloads
 	// unrecognised-datagram log rate limit (batch 78, natping.go noteUnknown)
 	unknownWindow time.Time
 	unknownLogged int
@@ -95,16 +98,18 @@ type Relay struct {
 // natneg substitutes into NN_CONNECT); it is informational to the relay itself.
 func NewRelay(publicEndpoint string) *Relay {
 	return &Relay{
-		pairs:         map[uint32]*pair{},
-		links:         map[string]*link{},
-		active:        map[*pair]bool{},
-		pingAddrs:     map[uint32][]*net.UDPAddr{},
-		lastPingReply: map[string]time.Time{},
-		rng:           rand.New(rand.NewSource(time.Now().UnixNano())),
-		endpoint:      publicEndpoint,
-		timeout:       time.Second, // batch 80: as the DS does; 250 ms fired before its 100 ms-delayed acks came back
-		tickEvy:       100 * time.Millisecond,
-		stop:          make(chan struct{}),
+		pairs:           map[uint32]*pair{},
+		links:           map[string]*link{},
+		active:          map[*pair]bool{},
+		pingAddrs:       map[uint32][]*net.UDPAddr{},
+		lastClosedReply: map[string]time.Time{},
+		epoch:           time.Now(),
+		lastPingReply:   map[string]time.Time{},
+		rng:             rand.New(rand.NewSource(time.Now().UnixNano())),
+		endpoint:        publicEndpoint,
+		timeout:         time.Second,           // batch 80: as the DS does; 250 ms fired before its 100 ms-delayed acks came back
+		tickEvy:         20 * time.Millisecond, // batch 81: resends and the dial go out within 20 ms of their time
+		stop:            make(chan struct{}),
 	}
 }
 
@@ -127,6 +132,7 @@ func (r *Relay) ExpectPairCookie(cookie uint32, pidA uint32, regA xplay.Region, 
 func (r *Relay) expect(p *pair) {
 	pidA, pidB, regA, regB := p.pidA, p.pidB, p.regA, p.regB
 	p.rec = newRecorder(p)
+	p.rec.cookie = p.cookie
 	p.rec.sameRegion = regA == regB
 	r.mu.Lock()
 	for _, old := range []*pair{r.pairs[pidA], r.pairs[pidB]} {
@@ -149,6 +155,42 @@ func (r *Relay) dropLink(l *link) {
 	if l.pr != nil && l.idx >= 0 && l.idx < 2 && l.pr.links[l.idx] == l {
 		l.pr.links[l.idx] = nil
 	}
+}
+
+// isNewChallenge reports whether a datagram is a ClientChallenge different from the one this link started with.
+func isNewChallenge(d []byte, l *link) bool {
+	f, ok := gt2.ParseControl(d, l.prefixLen)
+	if !ok || !f.Reliable || f.Type != gt2.TypeClientChallenge || len(f.Payload) < gt2.ChallengeLen {
+		return false
+	}
+	return l.firstChallenge == nil || !bytes.Equal(f.Payload[:gt2.ChallengeLen], l.firstChallenge)
+}
+
+// isGT2Type reports whether a datagram is a GT2 control message of type t.
+func isGT2Type(d []byte, t byte) bool {
+	return len(d) >= 3 && d[0] == 0xfe && d[1] == 0xfe && d[2] == t
+}
+
+// closedReplyAllowed limits Closed replies to one per address per closedReplyGap. Under the lock.
+var closedReplyGap = 500 * time.Millisecond
+
+func (r *Relay) closedReplyAllowed(addr *net.UDPAddr, now time.Time) bool {
+	k := addr.String()
+	if t, ok := r.lastClosedReply[k]; ok && now.Sub(t) < closedReplyGap {
+		return false
+	}
+	if len(r.lastClosedReply) >= 4096 {
+		for key, t := range r.lastClosedReply {
+			if now.Sub(t) > time.Minute {
+				delete(r.lastClosedReply, key)
+			}
+		}
+		if len(r.lastClosedReply) >= 4096 {
+			return false
+		}
+	}
+	r.lastClosedReply[k] = now
+	return true
 }
 
 // looksGT2 reports whether a datagram carries the GT2 magic at its start (the DS uses no prefix).
@@ -236,6 +278,9 @@ func (r *Relay) Close() {
 	for p := range r.active {
 		if p.rec != nil && p.rec.connected && !p.rec.done {
 			p.rec.done = true
+			if p.rec.endWhy == "" {
+				p.rec.endWhy, p.rec.endLeg, p.rec.endAt = "shutdown", -1, time.Now()
+			}
 			left = append(left, p.rec)
 		}
 		p.rec = nil
@@ -302,13 +347,24 @@ func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []out
 	// Batch 78: a ClientChallenge on a link that already has a connection is a new connection from the same
 	// socket (DWC keeps one GT2 socket per login: a rematch or retry). Start it on a fresh link; the old sequence
 	// state would make it look like a duplicate and the handshake would never complete.
-	if l != nil && l.recvInit && isClientChallenge(dgram, l.prefixLen) {
+	// Batch 81: only a DIFFERENT challenge is a new connection; a resend of the same one (its answer was late or
+	// lost) is handled on this link as a duplicate, or the handshake would deadlock.
+	if l != nil && l.recvInit && isNewChallenge(dgram, l) {
 		r.dropLink(l)
 		l = nil
 	}
 	if l == nil && !looksGT2(dgram) {
 		r.noteUnknown(dgram) // batch 78: garbage never creates a link (the port is public)
 		return nil
+	}
+	// Batch 81: as GT2 does, only a ClientChallenge starts a connection. Anything else from an address with no
+	// link (a console whose match ended, or junk) is told Closed (rate-limited, never in reply to Closed), so it
+	// takes the clean "connection closed" path instead of talking to a link nobody forwards.
+	if l == nil && !isClientChallenge(dgram, 0) {
+		if !isGT2Type(dgram, gt2.TypeClosed) && r.closedReplyAllowed(addr, time.Now()) {
+			out = append(out, outPacket{data: gt2.BuildUnreliableControl(0, gt2.TypeClosed, nil), addr: addr})
+		}
+		return out
 	}
 	if l == nil {
 		if len(r.links) >= maxLinks {
@@ -348,7 +404,7 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	defer r.mu.Unlock()
 	for key, l := range r.links {
 		if !l.dead && now.Sub(l.lastSeen) > idleTimeout {
-			l.closed(&out) // batch 78: went silent; tell the other console the connection is gone
+			l.closedWhy(&out, "idle") // batch 78: went silent; tell the other console the connection is gone
 		}
 		if l.dead {
 			_ = key
@@ -356,6 +412,7 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 			continue
 		}
 		l.retransmit(&out, now, r.timeout)
+		l.maybePing(&out, now)
 	}
 	for pid, p := range r.pairs {
 		if now.Sub(p.created) > pairTTL && p.links[0] == nil && p.links[1] == nil {

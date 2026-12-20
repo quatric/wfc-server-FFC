@@ -105,7 +105,7 @@ func isNatPing(dgram []byte) bool {
 // wrong). The relay accepts the connecting console, then connects to the waiting one itself, at the game socket
 // its natneg pings came from, sending the connecting console's profile id as the connect string
 // (DWCi_MakeGT2ConnectString "%u"). If a console ever connects by itself first, no dial is made.
-var dialDelay = 100 * time.Millisecond
+var dialDelay = time.Duration(0) // batch 81: dial at the first tick after the connecting console is accepted
 
 // Decomp (2026-12-19): the DS answers every NN_CONNECT_PING once it is past the ping stage and never reads the
 // finished byte; success needs only gotyourdata != 0. The relay's reply is itself a ping, so answering every ping
@@ -184,6 +184,9 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 			pid = p.pidB
 		}
 		l.bindToPair(pid)
+		if p.rec != nil {
+			p.rec.dialLeg, p.rec.dialAt = missing, now // batch 81: which console the relay dialled, and when
+		}
 		l.clientChallenge = gt2.GenChallenge(r.rng)
 		l.enqueueReliable(out, gt2.TypeClientChallenge, l.clientChallenge)
 		logging.Notice("RELAY", "connecting to the waiting console")
