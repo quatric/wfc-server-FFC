@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/hex"
 	"encoding/json"
@@ -41,7 +42,14 @@ type legStats struct {
 	rttMs       []float64 // relay -> console -> relay, from acks of messages sent once (Karn: resent ones are skipped)
 	retransmits int       // reliable messages the relay had to resend to this console
 	dupIn       int       // reliable messages from this console that arrived again (it resent: our ack or its send was lost)
-	futureIn    int       // reliable messages from this console that arrived ahead of a gap (a loss on the way in); held since batch 80
+	futureIn    int       // reliable messages from this console held because they arrived ahead of a gap (each once, batch 81)
+	gaps        int       // distinct gaps in this console's stream (batch 81)
+	nacksIn     int       // Nacks the console sent (batch 81)
+	nacksOut    int       // Nacks the relay sent the console (batch 81)
+	nackAt      []float64 // when the relay sent them
+	pingMs      []float64 // round trips of the relay's own Ping (batch 81): no delayed-ack wait in them
+	pingAt      []float64
+	keepalives  []float64 // times of the game's 4-byte keepalive message, kept compactly (batch 81)
 	msgsIn      int
 	bytesIn     int
 	connected   time.Time
@@ -60,7 +68,9 @@ type recEvent struct {
 	Rel  bool    `json:"rel"`  // reliable (DWC) or unreliable
 	Kind uint16  `json:"kind"` // DWC kind: 1 game data, 2-4 DWC matching
 	Hex  string  `json:"hex"`
-	raw  []byte  // held raw in memory; Hex is filled only when the record is written
+	// HoldMs (batch 81): how long the message waited at the relay for an earlier lost one; T is when it was passed on.
+	HoldMs float64 `json:"hold_ms,omitempty"`
+	raw    []byte  // held raw in memory; Hex is filled only when the record is written
 }
 
 type recorder struct {
@@ -74,12 +84,18 @@ type recorder struct {
 	dropped    int // messages not kept because of recMaxBytes
 	connected  bool
 	done       bool
+	cookie     uint32 // natneg session cookie (batch 81)
+	endWhy     string // close | closed | idle | stopped_acking | shutdown (batch 81)
+	endLeg     int    // the leg whose console ended it (-1 none)
+	endAt      time.Time
+	dialLeg    int // the leg the relay dialled (the console that waited), -1 if none
+	dialAt     time.Time
 	sameRegion bool      // batch 76: relayed only to be recorded (relay_all)
 	last       time.Time // last message from either console: the match's end (eviction comes later)
 }
 
 func newRecorder(p *pair) *recorder {
-	return &recorder{start: p.created, pids: [2]uint32{p.pidA, p.pidB}, regs: [2]xplay.Region{p.regA, p.regB}}
+	return &recorder{start: p.created, pids: [2]uint32{p.pidA, p.pidB}, regs: [2]xplay.Region{p.regA, p.regB}, endLeg: -1, dialLeg: -1}
 }
 
 func addSample(s *[]float64, v float64) {
@@ -100,7 +116,30 @@ func (rc *recorder) linkUp(idx int, now time.Time) {
 }
 
 func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now time.Time) {
+	rc.messageHeld(idx, reliable, kind, msg, now, 0)
+}
+
+// keepaliveMsg is the game's own keepalive (kind 1, type 1, length 4, no id), about 90% of all messages. Batch 81
+// keeps its times in a compact per-leg list instead of a full event each.
+var keepaliveMsg = []byte{0x01, 0x01, 0x04, 0x00}
+
+// messageHeld records a message; hold is how long it waited at the relay for an earlier lost one (batch 81).
+func (rc *recorder) messageHeld(idx int, reliable bool, kind uint16, msg []byte, now time.Time, hold time.Duration) {
 	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	if kind == 1 && bytes.Equal(msg, keepaliveMsg) {
+		rc.last = now
+		g := &rc.legs[idx]
+		if g.firstMsg.IsZero() {
+			g.firstMsg = now
+		}
+		g.lastMsg = now
+		g.msgsIn++
+		g.bytesIn += len(msg)
+		if len(g.keepalives) < recMaxSamples*5 {
+			g.keepalives = append(g.keepalives, rc.ms(now))
+		}
 		return
 	}
 	rc.last = now
@@ -118,9 +157,11 @@ func (rc *recorder) message(idx int, reliable bool, kind uint16, msg []byte, now
 		return
 	}
 	rc.bytes += cost
-	rc.events = append(rc.events, recEvent{
-		T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, raw: msg,
-	})
+	ev := recEvent{T: float64(now.Sub(rc.start).Microseconds()) / 1000, From: idx, Rel: reliable, Kind: kind, raw: msg}
+	if hold > 0 {
+		ev.HoldMs = float64(hold.Microseconds()) / 1000
+	}
+	rc.events = append(rc.events, ev)
 }
 
 // ms is t as milliseconds since the match was registered (0 when t is unset).
@@ -148,6 +189,26 @@ func (rc *recorder) resent(idx int, now time.Time) {
 	rc.legs[idx].retransmits++
 	if len(rc.legs[idx].resentAt) < recMaxSamples {
 		rc.legs[idx].resentAt = append(rc.legs[idx].resentAt, rc.ms(now))
+	}
+}
+
+func (rc *recorder) nackOut(idx int, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	rc.legs[idx].nacksOut++
+	if len(rc.legs[idx].nackAt) < recMaxSamples {
+		rc.legs[idx].nackAt = append(rc.legs[idx].nackAt, rc.ms(now))
+	}
+}
+
+func (rc *recorder) ping(idx int, ms float64, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	if len(rc.legs[idx].pingMs) < recMaxSamples {
+		rc.legs[idx].pingMs = append(rc.legs[idx].pingMs, ms)
+		rc.legs[idx].pingAt = append(rc.legs[idx].pingAt, rc.ms(now))
 	}
 }
 
@@ -182,14 +243,25 @@ func minOf(s []float64) float64 {
 
 // LegSummary is one console's side of a relayed match.
 type LegSummary struct {
-	PID          uint32  `json:"pid"`
-	Region       string  `json:"region"`
-	RTTSamples   int     `json:"rtt_samples"`
-	RTTMinMs     float64 `json:"rtt_min_ms"`
-	RTTP50Ms     float64 `json:"rtt_p50_ms"`
-	RTTP95Ms     float64 `json:"rtt_p95_ms"`
-	RTTMaxMs     float64 `json:"rtt_max_ms"`
-	RTTP50NetMs  float64 `json:"rtt_p50_net_ms"` // batch 80: p50 less the DS's delayed ack (never below the minimum)
+	PID         uint32  `json:"pid"`
+	Region      string  `json:"region"`
+	RTTSamples  int     `json:"rtt_samples"`
+	RTTMinMs    float64 `json:"rtt_min_ms"`
+	RTTP50Ms    float64 `json:"rtt_p50_ms"`
+	RTTP95Ms    float64 `json:"rtt_p95_ms"`
+	RTTMaxMs    float64 `json:"rtt_max_ms"`
+	RTTP50NetMs float64 `json:"rtt_p50_net_ms"` // batch 80: p50 less the DS's delayed ack (never below the minimum)
+	// Batch 81.
+	PingSamples  int     `json:"ping_samples"` // the relay's own Ping round trips (true RTT, no delayed ack)
+	PingMinMs    float64 `json:"ping_min_ms"`
+	PingP50Ms    float64 `json:"ping_p50_ms"`
+	PingP95Ms    float64 `json:"ping_p95_ms"`
+	Gaps         int     `json:"gaps"`      // distinct gaps (losses on the way in)
+	NacksIn      int     `json:"nacks_in"`  // the console asked for a resend
+	NacksOut     int     `json:"nacks_out"` // the relay asked the console for a resend
+	Keepalives   int     `json:"keepalives"`
+	Role         string  `json:"role"`    // connected (called the relay) or dialed (the relay called it)
+	DialMs       float64 `json:"dial_ms"` // when the relay dialled it (dialed role only)
 	Retransmits  int     `json:"retransmits"`
 	DuplicatesIn int     `json:"duplicates_in"`
 	GapsIn       int     `json:"gaps_in"`
@@ -212,7 +284,11 @@ type Summary struct {
 	OneWayMs   float64       `json:"relayed_one_way_typical_ms"` // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
 	OneWayMin  float64       `json:"relayed_one_way_best_ms"`    // same from the minimum RTTs
 	SameRegion bool          `json:"same_region"`                // relayed only for recording (relay_all)
-	FirstGone  int           `json:"first_silent_leg"`           // the leg whose console went silent first (-1 unknown)
+	FirstGone  int           `json:"first_silent_leg"`           // the leg whose console went silent first (-1 unknown); see end_leg
+	Cookie     uint32        `json:"natneg_cookie"`              // batch 81: joins the natneg log lines for this match
+	EndReason  string        `json:"end_reason"`                 // batch 81: close | closed | idle | stopped_acking | shutdown
+	EndLeg     int           `json:"end_leg"`                    // batch 81: the leg whose console ended it (-1 none)
+	EndMs      float64       `json:"end_ms"`
 	Events     int           `json:"events"`
 	Dropped    int           `json:"events_not_kept"`
 	RecordFile string        `json:"-"`
@@ -233,9 +309,15 @@ func (rc *recorder) summary(end time.Time) Summary {
 		s.Legs[i] = LegSummary{PID: rc.pids[i], Region: regionName(rc.regs[i]), RTTSamples: len(g.rttMs),
 			RTTMinMs: minOf(g.rttMs), RTTP50Ms: pct(g.rttMs, .5), RTTP95Ms: pct(g.rttMs, .95), RTTMaxMs: pct(g.rttMs, 1),
 			Retransmits: g.retransmits, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn,
-			ConnectedMs: rc.ms(g.connected), FirstMsgMs: rc.ms(g.firstMsg), LastMsgMs: rc.ms(g.lastMsg), LastHeardMs: rc.ms(g.lastHeard)}
+			ConnectedMs: rc.ms(g.connected), FirstMsgMs: rc.ms(g.firstMsg), LastMsgMs: rc.ms(g.lastMsg), LastHeardMs: rc.ms(g.lastHeard),
+			PingSamples: len(g.pingMs), PingMinMs: minOf(g.pingMs), PingP50Ms: pct(g.pingMs, .5), PingP95Ms: pct(g.pingMs, .95),
+			Gaps: g.gaps, NacksIn: g.nacksIn, NacksOut: g.nacksOut, Keepalives: len(g.keepalives), Role: "connected"}
+		if rc.dialLeg == i {
+			s.Legs[i].Role, s.Legs[i].DialMs = "dialed", rc.ms(rc.dialAt)
+		}
 	}
 	s.SameRegion = rc.sameRegion
+	s.Cookie, s.EndReason, s.EndLeg, s.EndMs = rc.cookie, rc.endWhy, rc.endLeg, rc.ms(rc.endAt)
 	s.FirstGone = -1
 	if a, b := rc.legs[0].lastHeard, rc.legs[1].lastHeard; !a.IsZero() && !b.IsZero() && !a.Equal(b) {
 		s.FirstGone = 0
@@ -254,6 +336,10 @@ func (rc *recorder) summary(end time.Time) Summary {
 		s.Legs[i].RTTP50NetMs = net
 	}
 	s.OneWayMs = (s.Legs[0].RTTP50NetMs+s.Legs[1].RTTP50NetMs)/2 + s.ProcP50Us/1000
+	if s.Legs[0].PingSamples > 0 && s.Legs[1].PingSamples > 0 {
+		// Batch 81: the relay's own Ping is the true round trip; prefer it when both legs have samples.
+		s.OneWayMs = (s.Legs[0].PingP50Ms+s.Legs[1].PingP50Ms)/2 + s.ProcP50Us/1000
+	}
 	s.OneWayMin = (s.Legs[0].RTTMinMs+s.Legs[1].RTTMinMs)/2 + s.ProcP50Us/1000
 	return s
 }
@@ -289,7 +375,8 @@ func (rc *recorder) finish(end time.Time) {
 type timeline struct {
 	Leg    int          `json:"leg"`
 	Series string       `json:"series"`
-	Points [][2]float64 `json:"points"`
+	Points [][2]float64 `json:"points,omitempty"`
+	Times  []float64    `json:"times,omitempty"` // batch 81: event times only (keepalives, nacks)
 }
 
 func (rc *recorder) timelines() []timeline {
@@ -305,6 +392,14 @@ func (rc *recorder) timelines() []timeline {
 			rs.Points = append(rs.Points, [2]float64{t, 1})
 		}
 		out = append(out, rt, rs)
+		// Batch 81 series.
+		pg := timeline{Leg: i, Series: "ping_ms"}
+		for k := range g.pingMs {
+			pg.Points = append(pg.Points, [2]float64{g.pingAt[k], g.pingMs[k]})
+		}
+		out = append(out, pg,
+			timeline{Leg: i, Series: "nack_out", Times: g.nackAt},
+			timeline{Leg: i, Series: "keepalive", Times: g.keepalives})
 	}
 	return out
 }

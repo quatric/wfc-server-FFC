@@ -98,7 +98,7 @@ func TestRelayRecordsMatch(t *testing.T) {
 		}
 		evs = append(evs, e)
 	}
-	if len(tls) != 4 || tls[0].Series != "rtt_ms" || len(tls[0].Points) != s.Legs[0].RTTSamples {
+	if len(tls) != 10 || tls[0].Series != "rtt_ms" || len(tls[0].Points) != s.Legs[0].RTTSamples {
 		t.Fatalf("timelines %+v", tls)
 	}
 	var sawUS, sawJP bool
