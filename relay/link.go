@@ -65,6 +65,24 @@ type link struct {
 	// clientChallenge is the challenge the relay sent, to check the console's answer.
 	outbound        bool
 	clientChallenge []byte
+
+	// Batch 80: reliable messages that arrived ahead of a gap, held until it is filled; and the last Nack sent.
+	ooo      map[uint16]gt2.Frame
+	nackFor  uint16
+	lastNack time.Time
+}
+
+// maxOutOfOrder caps the messages held per link while waiting for a lost one; nackEvery spaces repeat Nacks for
+// the same gap. vars so tests can change them.
+var (
+	maxOutOfOrder = 64
+	nackEvery     = 200 * time.Millisecond
+)
+
+// nackBytes is a Nack payload: the first and last missing seq, in GT2 byte order.
+func nackBytes(lo, hi uint16) []byte {
+	b := gt2.Order.(binary.AppendByteOrder).AppendUint16(nil, lo)
+	return gt2.Order.(binary.AppendByteOrder).AppendUint16(b, hi)
 }
 
 // dwcChunk is the max DWC data chunk (DWCi_InitTransport = 0x5b9). Each reliable DWC message is sent as an
@@ -231,8 +249,18 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 	switch {
 	case frame.Seq == l.recvExpected:
 		l.recvExpected++
-		l.sendUnreliable(out, gt2.TypeAck, ackBytes(l.recvExpected))
 		l.deliver(frame, out)
+		// Batch 80: messages that arrived early are delivered now, in order, as GT2 itself does.
+		for {
+			f, ok := l.ooo[l.recvExpected]
+			if !ok || l.dead {
+				break
+			}
+			delete(l.ooo, l.recvExpected)
+			l.recvExpected++
+			l.deliver(f, out)
+		}
+		l.sendUnreliable(out, gt2.TypeAck, ackBytes(l.recvExpected))
 	case gt2.SNDiff(frame.Seq, l.recvExpected) < 0:
 		// Already delivered; re-ack so a stuck sender moves on.
 		l.sendUnreliable(out, gt2.TypeAck, ackBytes(l.recvExpected))
@@ -240,9 +268,26 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 			rc.legs[l.idx].dupIn++
 		}
 	default:
-		// Future seq: drop and let the sender retransmit in order.
+		// Batch 80: a message ahead of a gap (one before it was lost) is held, not dropped, and the missing range is
+		// asked for at once with a Nack, so one loss no longer stalls everything behind it until the console's 1 s
+		// resend (first live matches: one leg had 71,633 such arrivals in 54 min).
 		if rc := l.rec(); rc != nil {
 			rc.legs[l.idx].futureIn++
+		}
+		if d := gt2.SNDiff(frame.Seq, l.recvExpected); d > 0 && d <= maxOutOfOrder {
+			if _, held := l.ooo[frame.Seq]; !held && len(l.ooo) < maxOutOfOrder {
+				if l.ooo == nil {
+					l.ooo = map[uint16]gt2.Frame{}
+				}
+				f := frame
+				f.Payload = append([]byte(nil), frame.Payload...) // the datagram buffer is not ours to keep
+				l.ooo[frame.Seq] = f
+			}
+		}
+		now := time.Now()
+		if l.nackFor != l.recvExpected || now.Sub(l.lastNack) >= nackEvery {
+			l.nackFor, l.lastNack = l.recvExpected, now
+			l.sendUnreliable(out, gt2.TypeNack, nackBytes(l.recvExpected, frame.Seq-1))
 		}
 	}
 }

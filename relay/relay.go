@@ -102,7 +102,7 @@ func NewRelay(publicEndpoint string) *Relay {
 		lastPingReply: map[string]time.Time{},
 		rng:           rand.New(rand.NewSource(time.Now().UnixNano())),
 		endpoint:      publicEndpoint,
-		timeout:       250 * time.Millisecond,
+		timeout:       time.Second, // batch 80: as the DS does; 250 ms fired before its 100 ms-delayed acks came back
 		tickEvy:       100 * time.Millisecond,
 		stop:          make(chan struct{}),
 	}
