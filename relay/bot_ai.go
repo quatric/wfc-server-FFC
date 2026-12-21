@@ -25,7 +25,7 @@ import (
 // failed() reports it and the bot gives up cleanly.
 //
 // The bot's setup messages come from the serve "team" request: 0x100ba + three 0x100d1 for the picked pool team, and
-// the lobby preview 0x100b4 is built here from the same records (the simulator does not make one): the five 0x60-byte
+// the lobby preview 0x100b4 is built here from the same records (batch 86: on the simulator's own 0x100b4 from 1.2): the five 0x60-byte
 // records at +0xf8 are the 0x100d1 records (+0x10) of the team and of two more vivosaurs (a second "team" request),
 // the five (1, row) pairs at +0xd4 list them, the name is the bot's; the rest of the header is the template's
 // (bot_templates.go, a real legal team).
@@ -144,68 +144,92 @@ func (d *aiDriver) run() {
 }
 
 // teamTimeout: a team request is two replays' worth of work; give it more room than one decision.
+// lobbyBodyLen is the 0x100b4 body length (from its id; the frame adds 4).
+const lobbyBodyLen = 0x2d8
+
 func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time.Second) }
 
-func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, error) {
+// teamRecords asks the AI for a team. It returns the four setup bodies (0x100ba + three 0x100d1) and, from
+// ffc_replay 1.2 on, the simulator's own 0x100b4 lobby body (nil from 1.1, which sends only the four).
+func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []byte, error) {
 	lines, err := d.sim.Do(map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
 		"formation": 0, "name": d.name, "seed": seed, "team_skill": 1}, d.teamTimeout())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, l := range lines {
 		if l.Type() != "team" {
 			continue
 		}
 		msgs, _ := l["messages"].([]any)
-		if len(msgs) != 4 {
+		if len(msgs) != 4 && len(msgs) != 5 {
 			break
 		}
 		var out [][]byte
+		var lobby []byte
 		for i, m := range msgs {
 			mm, _ := m.(map[string]any)
 			h, _ := mm["hex"].(string)
 			b, err := hex.DecodeString(h)
+			if i == 4 { // 1.2: the lobby preview, sent in the lobby only (never added with msg)
+				if err != nil || len(b) != lobbyBodyLen || binary.LittleEndian.Uint32(b) != idTeam ||
+					binary.LittleEndian.Uint32(b[4:]) != botSide {
+					return nil, nil, errors.New("the AI's lobby team is not a side-1 0x100b4")
+				}
+				lobby = b
+				continue
+			}
 			want, sideAt := uint32(idVivosaur), 8 // 0x100d1: side at +8; 0x100ba: side at +4
 			if i == 0 {
 				want, sideAt = idSetup, 4
 			}
 			if err != nil || len(b) < 12 || binary.LittleEndian.Uint32(b) != want || binary.LittleEndian.Uint32(b[sideAt:]) != botSide {
-				return nil, errors.New("the AI's team message is not a side-1 setup message")
+				return nil, nil, errors.New("the AI's team message is not a side-1 setup message")
 			}
 			if i == 0 && len(b) != 0x34 || i > 0 && len(b) != 0x78 {
-				return nil, fmt.Errorf("the AI's team message %d has length %#x", i, len(b))
+				return nil, nil, fmt.Errorf("the AI's team message %d has length %#x", i, len(b))
 			}
 			out = append(out, b)
 		}
-		return out, nil
+		return out, lobby, nil
 	}
-	return nil, errors.New("the AI made no team")
+	return nil, nil, errors.New("the AI made no team")
 }
 
 // buildTeam makes the bot's setup messages and lobby preview for the match's team.
 func (d *aiDriver) buildTeam() error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	setup, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
+	setup, simLobby, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
 	if err != nil {
 		return err
 	}
-	more, err := d.teamRecords([3]int{d.extras[0].Row, d.extras[1].Row, d.team.Rows[0]},
+	more, _, err := d.teamRecords([3]int{d.extras[0].Row, d.extras[1].Row, d.team.Rows[0]},
 		[3]int{d.extras[0].Kaseki, d.extras[1].Kaseki, d.team.Kaseki[0]}, 1)
 	if err != nil {
 		return err
 	}
 	recs := [5][]byte{setup[1][0x10:0x70], setup[2][0x10:0x70], setup[3][0x10:0x70], more[1][0x10:0x70], more[2][0x10:0x70]}
 	rows := [5]int{d.team.Rows[0], d.team.Rows[1], d.team.Rows[2], d.extras[0].Row, d.extras[1].Row}
-	lobby := buildLobbyTeam(d.name, rows, recs)
+	lobby := buildLobbyTeam(simLobby, d.name, rows, recs)
 	d.mu.Lock()
 	d.setup, d.lobby, d.ready = setup, lobby, true
 	d.mu.Unlock()
 	return nil
 }
 
-// buildLobbyTeam builds the bot's 0x100b4 frame from the template header, the bot's name, five rows and records.
-func buildLobbyTeam(name string, rows [5]int, recs [5][]byte) []byte {
-	b := botTeam() // frame: 4-byte frame header, then the body
+// buildLobbyTeam builds the bot's 0x100b4 frame: the bot's name, five rows and records on a base body. Batch 86: the
+// base is the simulator's own 0x100b4 (ffc_replay 1.2: name, rank, three records, everything else 0, so no player's
+// data) when it made one; only with 1.1 does it fall back to the template header from a recorded console.
+func buildLobbyTeam(simBody []byte, name string, rows [5]int, recs [5][]byte) []byte {
+	var b []byte
+	if len(simBody) == lobbyBodyLen {
+		b = make([]byte, 4, 4+lobbyBodyLen)
+		b[0] = 1
+		binary.LittleEndian.PutUint16(b[2:], uint16(4+lobbyBodyLen))
+		b = append(b, simBody...)
+	} else {
+		b = botTeam() // frame: 4-byte frame header, then the body
+	}
 	body := b[4:]
 	binary.LittleEndian.PutUint32(body[4:], botSide)
 	for i := 0x08; i < 0x1a; i++ {
