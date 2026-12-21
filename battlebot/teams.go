@@ -1,0 +1,289 @@
+package battlebot
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"wwfc/ffcmatch"
+	"wwfc/logging"
+)
+
+// Batch 84: the bot's team pool. Every bot match fields one team picked at random from the pool: every entry of every
+// list of every configured file (battle_bot_teams; battle_bot_team_lists narrows it to named lists). The format is the
+// decomp's bot_teams.json: a JSON object of named lists ("boss", "daily", ...), each a list of
+// {"rows":[a,b,c],"kaseki":[k1,k2,k3],"names":[...],"rank_in_list":n}. A file may also be a bare list; keys that are
+// not lists (the 150-team file's "source" and "notes") are ignored. The default pool is the 150 tournament teams
+// (tournament_teams_150.json, list "teams"): "rows"/"kaseki" are the fielded three, "roster_rows"/"roster_kaseki" all
+// five (shown in the lobby preview). Only those fields are read: a "player" field is never read, so no player's name
+// can reach a console or a record.
+
+// Team is one pool entry.
+type Team struct {
+	ID     string // "<file>/<list>/<position in the list, from 1>", for records and logs
+	Rows   [3]int // the fielded three
+	Kaseki [3]int
+	Names  []string
+	Roster int     // the entry's "roster" number (0 if none)
+	Bench  []Extra // the roster's other two vivosaurs (roster_rows minus the fielded three), when the entry has five
+	Lobby  [5]int  // the five rows of the lobby preview (fielded first), filled by PickTeam
+}
+
+const (
+	maxPoolTeams  = 5000
+	maxRow        = 1000 // vivosaur row numbers are small (the game has ~160); anything above is a broken file
+	poolRecheck   = 5 * time.Second
+	defaultFossil = 904 // gold fossil (bot_teams.json: 904 gold / 900 silver)
+)
+
+type poolEntry struct {
+	Rows         []int    `json:"rows"`
+	Kaseki       []int    `json:"kaseki"`
+	Names        []string `json:"names"`
+	Roster       int      `json:"roster"`
+	RosterRows   []int    `json:"roster_rows"`
+	RosterKaseki []int    `json:"roster_kaseki"`
+}
+
+// ParsePool reads one pool file's content. name is the file's short name (used in team ids); lists, when not empty,
+// keeps only those list names. Entries that are not a valid team are skipped and counted in bad.
+func ParsePool(name string, data []byte, lists []string) (teams []Team, bad int, err error) {
+	keep := func(list string) bool {
+		if len(lists) == 0 {
+			return true
+		}
+		for _, l := range lists {
+			if l == list {
+				return true
+			}
+		}
+		return false
+	}
+	var raw any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, 0, err
+	}
+	byList := map[string]json.RawMessage{}
+	switch raw.(type) {
+	case map[string]any:
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(data, &obj); err != nil {
+			return nil, 0, err
+		}
+		byList = obj
+	case []any:
+		byList[""] = json.RawMessage(data)
+	default:
+		return nil, 0, errors.New("not a JSON object or list")
+	}
+	names := make([]string, 0, len(byList))
+	for k := range byList {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, list := range names {
+		if !keep(list) {
+			continue
+		}
+		var entries []json.RawMessage
+		if json.Unmarshal(byList[list], &entries) != nil {
+			continue // not a list (a comment or a version key): not teams
+		}
+		for i, e := range entries {
+			var pe poolEntry
+			if json.Unmarshal(e, &pe) != nil {
+				bad++
+				continue
+			}
+			t, ok := pe.team()
+			if !ok {
+				bad++
+				continue
+			}
+			n := i + 1
+			t.ID = fmt.Sprintf("%s/%s/%d", name, list, n)
+			if list == "" {
+				t.ID = fmt.Sprintf("%s/%d", name, n)
+			}
+			teams = append(teams, t)
+		}
+	}
+	return teams, bad, nil
+}
+
+func (pe poolEntry) team() (Team, bool) {
+	var t Team
+	if len(pe.Rows) != 3 || (len(pe.Kaseki) != 0 && len(pe.Kaseki) != 3) {
+		return t, false
+	}
+	for i, r := range pe.Rows {
+		if r <= 0 || r > maxRow {
+			return t, false
+		}
+		for j := 0; j < i; j++ {
+			if pe.Rows[j] == r {
+				return t, false // the same vivosaur twice is not a legal team
+			}
+		}
+		t.Rows[i] = r
+		t.Kaseki[i] = defaultFossil
+		if len(pe.Kaseki) == 3 {
+			if pe.Kaseki[i] <= 0 || pe.Kaseki[i] > 0xffff {
+				return t, false
+			}
+			t.Kaseki[i] = pe.Kaseki[i]
+		}
+	}
+	t.Names, t.Roster = pe.Names, pe.Roster
+	// The bench: a five-vivosaur roster holding the fielded three and two others (else none: PickTeam borrows two).
+	if len(pe.RosterRows) == 5 && (len(pe.RosterKaseki) == 0 || len(pe.RosterKaseki) == 5) {
+		var bench []Extra
+		fielded, seen := 0, map[int]bool{}
+		for i, r := range pe.RosterRows {
+			if r <= 0 || r > maxRow || seen[r] {
+				bench = nil
+				break
+			}
+			seen[r] = true
+			if r == t.Rows[0] || r == t.Rows[1] || r == t.Rows[2] {
+				fielded++
+				continue
+			}
+			k := defaultFossil
+			if len(pe.RosterKaseki) == 5 {
+				k = pe.RosterKaseki[i]
+			}
+			if k <= 0 || k > 0xffff {
+				bench = nil
+				break
+			}
+			bench = append(bench, Extra{Row: r, Kaseki: k})
+		}
+		if fielded == 3 && len(bench) == 2 {
+			t.Bench = bench
+		}
+	}
+	return t, true
+}
+
+// LoadPool reads every file and returns all their teams (a file that cannot be read is an error: the operator named it).
+func LoadPool(paths []string, lists []string) ([]Team, error) {
+	var all []Team
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, err
+		}
+		name := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+		teams, bad, err := ParsePool(name, data, lists)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", filepath.Base(p), err)
+		}
+		if bad > 0 {
+			logging.Warn("BATTLEBOT", "Team pool", filepath.Base(p)+":", bad, "entries are not valid teams; skipped")
+		}
+		all = append(all, teams...)
+		if len(all) > maxPoolTeams {
+			return nil, fmt.Errorf("team pool has more than %d teams", maxPoolTeams)
+		}
+	}
+	if len(all) == 0 {
+		return nil, errors.New("team pool is empty")
+	}
+	return all, nil
+}
+
+var (
+	poolMu      sync.Mutex
+	poolTeams   []Team
+	poolErr     error
+	poolKey     string
+	poolBase    string
+	poolChecked time.Time
+)
+
+// Pool returns the configured team pool, re-read when the configured files or their modification times change
+// (checked at most every 5 s).
+func Pool() ([]Team, error) {
+	c := ffcmatch.GetConfig()
+	files := c.BattleBotTeamFiles()
+	now := Now()
+	poolMu.Lock()
+	defer poolMu.Unlock()
+	base := strings.Join(files, "\x00") + "\x01" + strings.Join(c.BattleBotTeamLists, "\x00")
+	if base == poolBase && now.Sub(poolChecked) < poolRecheck {
+		return poolTeams, poolErr
+	}
+	poolBase, poolChecked = base, now
+	key := base + "\x02"
+	for _, f := range files {
+		if st, err := os.Stat(f); err == nil {
+			key += st.ModTime().String() + fmt.Sprint(st.Size())
+		}
+		key += "\x00"
+	}
+	if key == poolKey {
+		return poolTeams, poolErr
+	}
+	poolKey = key
+	poolTeams, poolErr = LoadPool(files, c.BattleBotTeamLists)
+	if poolErr != nil {
+		logging.Error("BATTLEBOT", "Team pool:", poolErr.Error())
+	} else {
+		logging.Notice("BATTLEBOT", "Team pool:", len(poolTeams), "teams from", len(files), "file(s)")
+	}
+	return poolTeams, poolErr
+}
+
+// PickTeam returns a random team of the pool and two more vivosaurs (rows not in the team, taken from other pool
+// teams) for the lobby preview, which shows five.
+func PickTeam(rng *rand.Rand) (Team, [2]Extra, error) {
+	teams, err := Pool()
+	if err != nil {
+		return Team{}, [2]Extra{}, err
+	}
+	t := teams[rng.Intn(len(teams))]
+	var extras [2]Extra
+	n := 0
+	used := map[int]bool{t.Rows[0]: true, t.Rows[1]: true, t.Rows[2]: true}
+	if len(t.Bench) == 2 {
+		extras, n = [2]Extra{t.Bench[0], t.Bench[1]}, 2 // the roster's own two
+	}
+	for _, i := range rng.Perm(len(teams)) {
+		if n == 2 {
+			break
+		}
+		for j, r := range teams[i].Rows {
+			if n < 2 && !used[r] {
+				used[r] = true
+				extras[n] = Extra{Row: r, Kaseki: teams[i].Kaseki[j]}
+				n++
+			}
+		}
+		if n == 2 {
+			break
+		}
+	}
+	if n < 2 {
+		return Team{}, extras, errors.New("team pool has too few different vivosaurs for a five-vivosaur lobby team")
+	}
+	t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
+	return t, extras, nil
+}
+
+// Extra is one of the two lobby-only vivosaurs.
+type Extra struct{ Row, Kaseki int }
+
+// ResetPoolForTest drops the cached pool (tests only).
+func ResetPoolForTest() {
+	poolMu.Lock()
+	poolKey, poolBase, poolTeams, poolErr = "", "", nil, nil
+	poolMu.Unlock()
+}

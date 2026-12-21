@@ -90,8 +90,14 @@ type recorder struct {
 	endAt      time.Time
 	dialLeg    int // the leg the relay dialled (the console that waited), -1 if none
 	dialAt     time.Time
-	sameRegion bool      // batch 76: relayed only to be recorded (relay_all)
-	bot        uint32    // batch 83: leg 1 is this battle bot (the relay played it); never ranked
+	sameRegion bool   // batch 76: relayed only to be recorded (relay_all)
+	bot        uint32 // batch 83: leg 1 is this battle bot (the relay played it); never ranked
+	botLevel   string // batch 84: its AI level, pool team id and mode (friend / anyone)
+	botTeam    string
+	botMode    string
+	botRows    []int // the fielded three, then the lobby five (no names, no player)
+	botLobby   []int
+	botRoster  int
 	last       time.Time // last message from either console: the match's end (eviction comes later)
 }
 
@@ -282,15 +288,21 @@ type Summary struct {
 	ProcP50Us  float64       `json:"relay_proc_p50_us"`
 	ProcP99Us  float64       `json:"relay_proc_p99_us"`
 	ProcMaxUs  float64       `json:"relay_proc_max_us"`
-	OneWayMs   float64       `json:"relayed_one_way_typical_ms"` // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
-	OneWayMin  float64       `json:"relayed_one_way_best_ms"`    // same from the minimum RTTs
-	SameRegion bool          `json:"same_region"`                // relayed only for recording (relay_all)
-	FirstGone  int           `json:"first_silent_leg"`           // the leg whose console went silent first (-1 unknown); see end_leg
-	Cookie     uint32        `json:"natneg_cookie"`              // batch 81: joins the natneg log lines for this match
-	BattleBot  uint32        `json:"battle_bot,omitempty"`       // batch 83: leg 1 is this bot profile, played by the server
-	Ranked     *bool         `json:"ranked,omitempty"`           // batch 83: false for a bot match (never counts for ranked)
-	EndReason  string        `json:"end_reason"`                 // batch 81: close | closed | idle | stopped_acking | shutdown
-	EndLeg     int           `json:"end_leg"`                    // batch 81: the leg whose console ended it (-1 none)
+	OneWayMs   float64       `json:"relayed_one_way_typical_ms"`  // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
+	OneWayMin  float64       `json:"relayed_one_way_best_ms"`     // same from the minimum RTTs
+	SameRegion bool          `json:"same_region"`                 // relayed only for recording (relay_all)
+	FirstGone  int           `json:"first_silent_leg"`            // the leg whose console went silent first (-1 unknown); see end_leg
+	Cookie     uint32        `json:"natneg_cookie"`               // batch 81: joins the natneg log lines for this match
+	BattleBot  uint32        `json:"battle_bot,omitempty"`        // batch 83: leg 1 is this bot profile, played by the server
+	Ranked     *bool         `json:"ranked,omitempty"`            // batch 83: false for a bot match (never counts for ranked)
+	BotLevel   string        `json:"battle_bot_level,omitempty"`  // batch 84: the bot's AI level
+	BotTeam    string        `json:"battle_bot_team,omitempty"`   // batch 84: the bot's pool team id
+	BotMode    string        `json:"battle_bot_mode,omitempty"`   // batch 84: friend | anyone
+	BotRows    []int         `json:"battle_bot_rows,omitempty"`   // batch 84: the bot's fielded vivosaur rows
+	BotLobby   []int         `json:"battle_bot_lobby,omitempty"`  // batch 84: the five rows of its lobby preview
+	BotRoster  int           `json:"battle_bot_roster,omitempty"` // batch 84: the pool entry's roster number
+	EndReason  string        `json:"end_reason"`                  // batch 81: close | closed | idle | stopped_acking | shutdown
+	EndLeg     int           `json:"end_leg"`                     // batch 81: the leg whose console ended it (-1 none)
 	EndMs      float64       `json:"end_ms"`
 	Events     int           `json:"events"`
 	Dropped    int           `json:"events_not_kept"`
@@ -323,6 +335,8 @@ func (rc *recorder) summary(end time.Time) Summary {
 	if rc.bot != 0 {
 		no := false
 		s.BattleBot, s.Ranked = rc.bot, &no
+		s.BotLevel, s.BotTeam, s.BotMode = rc.botLevel, rc.botTeam, rc.botMode
+		s.BotRows, s.BotLobby, s.BotRoster = rc.botRows, rc.botLobby, rc.botRoster
 		s.Legs[1].Role = "bot"
 	}
 	s.Cookie, s.EndReason, s.EndLeg, s.EndMs = rc.cookie, rc.endWhy, rc.endLeg, rc.ms(rc.endAt)
@@ -365,7 +379,7 @@ func (s Summary) botNote() string {
 	if s.BattleBot == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" | battle bot %d (not ranked)", s.BattleBot)
+	return fmt.Sprintf(" | battle bot %d %s level %s team %s (not ranked)", s.BattleBot, s.BotMode, s.BotLevel, s.BotTeam)
 }
 
 // finish logs the summary and writes the record. Called once, off the relay lock (the recorder is no longer

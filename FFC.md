@@ -220,32 +220,47 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `widen_hoststate`, `hold_empty_ms`, `xplay_jp` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
   (or no ffc_match.json at all) = off, so deploying a new build never turns them on by itself.
 
-## Battle bot (batch 83, proof of concept; off by default)
-A player adds a bot profile's friend code and hosts a friend battle; the server plays the other console through the
-relay. The bot fields a fixed legal team (a real recorded US team, renamed "FFC Bot") and only ends its turn (no AI
-yet). Package `battlebot` (bookkeeping), `gpcm/battlebot.go` (friend, status, RESERVATION over GP, RESV_OK),
-`qr2/battlebot.go` (reserved search ID, NATNEG cookie push), `natneg/battlebot.go` (CONNECT to the relay),
-`relay/bot.go` (the bot itself, plays side 1 as the guest). Everything sent to a console is standard protocol.
+## Battle bot (batch 83 proof of concept, batch 84 AI; off by default)
+A player adds a bot profile's friend code and hosts a friend battle, or (batch 84, optional) searches in Battle with
+Anyone; the server plays the other console through the relay as the GUEST. Package `battlebot` (bookkeeping, team
+pool, AI processes), `gpcm/battlebot.go` (friend, status, RESERVATION over GP, RESV_OK), `qr2/battlebot.go` (reserved
+search ID, NATNEG cookie push), `qr2/battlebot_anyone.go` (Battle with Anyone), `natneg/battlebot.go` (CONNECT to the
+relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything sent to a console is standard protocol.
 - Keys (ffc_match.json, read live): `battle_bot` (false), `battle_bot_profiles` ([]; only ids 999000000..999099999
-  count, a range no player can hold), `battle_bot_max` (3 matches at once), `battle_bot_join_delay_ms` (8000: the bot
-  reserves this long after the player starts hosting, so a human friend who joins first is never displaced),
-  `battle_bot_battles` (3: then the bot answers "quit"). Needs the relay running (`relay_listen_addr`,
-  `relay_public_endpoint`). US consoles only for now.
-- Flow: addbuddy of a bot id -> mutual at once, bm 4 (+ bm 1 auth text) and the bot's status (online, `NAME=FFC Bot`);
-  getprofile of a bot id answers with the asker's game code. GP status 6 (hosting) with a bot friend -> after the
-  delay the bot sends RESERVATION v90 (type 3, friend, its reserved search ID) every 3 s (10 tries) while the host is
-  still hosting alone -> host RESV_OK -> NATNEG cookie pushed to the host's QR2 session -> the host's INIT gets
-  CONNECT with the relay address (natneg stands in for the guest; only the host's own console may use the cookie)
-  -> the host pings the relay, connects with GT2 -> the relay answers DWC kind 2 with kind 3, then the game.
-- Never ranked: no QR2 group is made, no `ffc_battles` row is written, a result report naming a bot is refused
-  (`nas/dls_result.go`), and the relay record says `battle_bot` and `ranked: false` (log line "battle bot ... (not
-  ranked)").
-- Ends cleanly: anything unexpected mid-battle -> 0x100e5 give-up then quit; otherwise a GT2 Close. The seat is freed
-  when the host leaves, goes silent 30 s, never connects (60 s), or after 90 min.
-- Log lines: `BATTLEBOT` (seat taken / ended and why), `RESERVATION ... (battle bot)`, `RESV_OK to battle bot: check
-  ...`, `Bot ... sends NN cookie`, `Battle bot ... CONNECT to host ... via the relay`, `battle bot ... connected`,
-  `battle bot ... ending the session: ...`. While the bot is on, a real guest's v90 RESERVATION fields are logged too
-  (`RESERVATION fields: ...`, no addresses) to compare with the bot's.
+  count, a range no player can hold; one is enough), `battle_bot_max` (3: bot matches AND AI processes at once),
+  `battle_bot_join_delay_ms` (2000), `battle_bot_battles` (3: then the bot answers "quit"), `battle_bot_level`
+  ("hard"; easy | normal | hard, "boss" = hard), `battle_bot_name` ("FFC Bot", ASCII, max 8), `battle_bot_sim`
+  (/opt/ffc-replay/ffc_replay), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack), `battle_bot_teams`
+  ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
+  `battle_bot_decision_ms` (5000), `battle_bot_mem_mb` (512, RLIMIT_AS per AI process; -1 = none),
+  `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0). Needs the relay running (`relay_listen_addr`,
+  `relay_public_endpoint`). US consoles only.
+- AI (batch 84): one `ffc_replay` serve-mode process per bot match (FFC_SERVE=1, JSON lines; decomp replay/BOT.md),
+  started when the host's NATNEG reaches the relay and killed when the session ends; nice 19, own process group,
+  RLIMIT_AS, own TMPDIR. Every setup/battle message of both sides goes in (`msg`), the bot asks `choose` after the
+  setups and on each of its turns and sends exactly the returned bytes (0x100c9 + 0x100d7 = two commands, one per
+  0x100b9). The keepalive runs on its own while the AI thinks. AI start failure, death, an answer slower than
+  battle_bot_decision_ms, an unexpected answer, a turn disagreement with the console, or a bot turn stalled 20 s ->
+  0x100e5 give-up (or a GT2 Close in the lobby) and the session ends.
+- Team: every match picks one pool entry at random (all lists of all files; the 150 tournament teams by default).
+  `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
+  lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
+  the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
+  pool file's `player` field is never read.
+- Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, if NO other (human) mutual friend of the
+  host is online (else logged "not joining: mutual friend N is online"), the bot sends RESERVATION v90 (type 3,
+  friend) every 3 s -> RESV_OK -> NATNEG cookie -> CONNECT to the relay -> GT2 -> the game.
+- Battle with Anyone (`battle_bot_anyone`): when a US searcher's own server-browser query finds no host at all, no
+  other searcher session exists, and it has searched `battle_bot_anyone_wait_ms`, the server sends it a RESERVATION
+  in the first bot id's name as a QR2 client message (match type 0 = the host's dwc_mtype, from the bot's reserved
+  search ID), resent every 3 s; the host's RESV_OK to that search ID comes back through SendClientMessage -> NATNEG
+  cookie -> relay, as above. While on, real Anyone guests' RESERVATION fields are logged ("RESERVATION fields (QR2)").
+- Never ranked: no QR2 group, no `ffc_battles` row, a result naming a bot is refused (`nas/dls_result.go`); the relay
+  record says `battle_bot`, `ranked: false`, `battle_bot_level`, `battle_bot_team` (file/list/position),
+  `battle_bot_mode`, `battle_bot_rows`, `battle_bot_lobby`, `battle_bot_roster` (no names).
+- Log lines: `BATTLEBOT` (seat taken / ended and why, team pool size), `RESERVATION ... (battle bot)` /
+  `(battle bot, anyone)`, `Battle bot ... joins Battle with Anyone searcher`, `battle bot ... (friend|anyone, level,
+  team) expects host`, `battle bot ... ending the session: AI: ...`, `battle bot AI stopped after N decisions`.
 
 ## Challenges (ffc-decomp ROADMAP #73, server part)
 - `challenges.json` next to the server (`challenges.example.json`; re-read per request): id, title, start/end (UTC),

@@ -29,7 +29,7 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 		// Batch 83: a battle bot has no users row; it is shown with the asker's own game code, like any friend.
 		mutex.Unlock()
 		user = database.User{ProfileId: uint32(profileId), GsbrCode: g.User.GsbrCode}
-		locstring = "MO=1:NAME=" + battlebot.Name
+		locstring = "MO=1:NAME=" + battlebot.BotName()
 	} else if session, ok := sessions[uint32(profileId)]; ok && session.LoggedIn {
 		locstring = session.LocString
 		user = session.User

@@ -43,11 +43,13 @@ func TestPreinitSpeedupFirstPacketNeverFlags(t *testing.T) {
 	buf := setupPreinitLog(t)
 	setupPreinitClock(t)
 	s := &NATNEGSession{Open: true, Version: 3, Cookie: 0x60, Clients: map[byte]*NATNEGClient{}}
-	s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test", 3)
+	// A module name of its own: the log is process-wide, so only this test's lines count (a goroutine left over
+	// from another test may still log; that made this flaky with -count=2).
+	s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test-first", 3)
 	if s.speedupFlagged {
 		t.Fatal("a single PREINIT (no prior to compare against) must not flag")
 	}
-	if strings.Contains(buf.String(), "Speed-up suspected") {
+	if logged(buf.String(), "test-first", "Speed-up suspected") {
 		t.Fatalf("unexpected log on the first PREINIT: %s", buf.String())
 	}
 }
@@ -56,15 +58,15 @@ func TestPreinitSpeedupNormalCadenceNotSuspected(t *testing.T) {
 	buf := setupPreinitLog(t)
 	advance := setupPreinitClock(t)
 	s := &NATNEGSession{Open: true, Version: 3, Cookie: 0x61, Clients: map[byte]*NATNEGClient{}}
-	s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test", 3)
+	s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test-stock", 3)
 	for i := 0; i < 5; i++ {
 		advance(500 * time.Millisecond) // stock cadence
-		s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test", 3)
+		s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test-stock", 3)
 	}
 	if s.speedupFlagged {
 		t.Fatal("stock ~500ms cadence must not be suspected")
 	}
-	if strings.Contains(buf.String(), "Speed-up suspected") {
+	if logged(buf.String(), "test-stock", "Speed-up suspected") {
 		t.Fatalf("unexpected log at stock cadence: %s", buf.String())
 	}
 }
@@ -73,16 +75,16 @@ func TestPreinitSpeedupFastCadenceSuspectedOnce(t *testing.T) {
 	buf := setupPreinitLog(t)
 	advance := setupPreinitClock(t)
 	s := &NATNEGSession{Open: true, Version: 3, Cookie: 0x62, Clients: map[byte]*NATNEGClient{}}
-	s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test", 3)
+	s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test-fast", 3)
 	// 11 PREINITs in ~2s, like the toto/Bucket report: ~200ms apart, well under preinitFastGap.
 	for i := 0; i < 10; i++ {
 		advance(200 * time.Millisecond)
-		s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test", 3)
+		s.handlePreinit(fakeConn{}, testAddr, preinitPacket(0), "test-fast", 3)
 	}
 	if !s.speedupFlagged {
 		t.Fatal("a sustained ~200ms cadence must be suspected")
 	}
-	if got := strings.Count(buf.String(), "Speed-up suspected"); got != 1 {
+	if got := countLogged(buf.String(), "test-fast", "Speed-up suspected"); got != 1 {
 		t.Fatalf("logged %d times, want exactly 1: %s", got, buf.String())
 	}
 	if !strings.Contains(buf.String(), "0x62") && !strings.Contains(buf.String(), "98") {
@@ -107,4 +109,24 @@ func TestPreinitSpeedupPerClientIndexIndependent(t *testing.T) {
 	if s.speedupFlagged {
 		t.Fatalf("client 0 at a stock-ish gap must not flag: %s", buf.String())
 	}
+}
+
+// logged reports whether a log line from module mentions what (log lines can carry colour codes around the module).
+func logged(log, module, what string) bool {
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, module) && strings.Contains(line, what) {
+			return true
+		}
+	}
+	return false
+}
+
+func countLogged(log, module, what string) int {
+	n := 0
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, module) && strings.Contains(line, what) {
+			n++
+		}
+	}
+	return n
 }

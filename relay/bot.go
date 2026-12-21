@@ -22,8 +22,10 @@ import (
 // the host's messages to a second console, it hands them to this state machine, and the bot's own messages go back
 // through the same GT2/DWC send path the relay uses for a forwarded message. No second console is ever dialled.
 //
-// The bot fields a fixed legal team (bot_templates.go) and, on each of its own command turns, ends its turn. Message
-// order, from the relay records of real friend battles and the decomp (artifact 1v2ZS7HnV1vgmh9Fr8iVkq):
+// Batch 84: the bot fields a random team of the pool (battlebot.PickTeam) and plays with the simulator's AI (serve
+// mode, bot_ai.go): every setup and battle message from both sides goes into the AI's battle log, and on each of the
+// bot's commands it sends exactly the bytes the AI chose. The AI also says whose turn it is. Message order, from the
+// relay records of real friend battles and the decomp (artifact 1v2ZS7HnV1vgmh9Fr8iVkq):
 //
 //	DWC: host kind 2 -> bot kind 3 (u32: its half round trip in ms; a small value) -> host kind 4. Then both sides
 //	     send the game keepalive 01 01 04 00 about every 533 ms (the DS drops a link after 20 s with nothing received).
@@ -32,23 +34,25 @@ import (
 //	start: host 0x100e6 + 0x100ba + 3x 0x100d1 -> bot 0x100ba + 3x 0x100d1 (fresh seed) -> 0x100b6 both.
 //	each command: 0x100b9 from both (the bot answers the host's); then the side whose command it is sends 0x100e3(01)
 //	     and an action (0x100c9 / 0x100d7) or 0x100e4 end turn; after an 0x100e4 the other side sends 0x100e3(00).
-//	     Who moves first is decided in the consoles' lockstep sim, which the bot does not run: if the host shows no
-//	     sign of acting within botFirstTurnWait of the first 0x100b9, it is the bot's turn. After that, turns
-//	     alternate at each 0x100e4.
+//	     Who moves first is decided in the consoles' lockstep sim; the bot asks its AI (which runs the same battle
+//	     code) after both setups, and after each host 0x100e4. An AI answer of 0x100c9 + 0x100d7 is two commands:
+//	     one message per 0x100b9.
 //	end: 0x100e5. A give-up comes from the side that gives up only; a knockout from both (the bot echoes it).
 //	after: 0x100b2 {side, u8 1 = rematch / 0 = quit}, each side once, and once more when both chose rematch; then
 //	     back to 0x100b4. To quit the bot sends 0x100b2 0, then closes the GT2 connection.
 //
 // Anything unexpected ends the session cleanly (0x100e5 give-up during a battle, then quit; or a GT2 Close) rather
-// than hang. Results against the bot never count for ranked (battlebot.Listed; the record is marked).
+// than hang: also an AI that fails, is slow (battle_bot_decision_ms) or disagrees with the console about whose turn
+// it is, and a bot turn with nothing happening for botStall. Results against the bot never count for ranked (battlebot.Listed; the record is marked).
 
 // Bot timing. vars so tests can shrink them.
 var (
-	botKeepaliveEvery = 533 * time.Millisecond // the game's own keepalive cadence (relay records)
-	botKind3Ms        = uint32(16)             // the "half round trip" the bot reports in DWC kind 3
-	botFirstTurnWait  = 3 * time.Second        // host shows no sign of acting after the first 0x100b9: bot's turn
-	botMenuDelay      = 700 * time.Millisecond // bot's 0x100e3(01) after its command turn starts
-	botEndTurnDelay   = 1800 * time.Millisecond
+	botKeepaliveEvery = 533 * time.Millisecond  // the game's own keepalive cadence (relay records)
+	botKind3Ms        = uint32(16)              // the "half round trip" the bot reports in DWC kind 3
+	botMenuDelay      = 700 * time.Millisecond  // bot's 0x100e3(01) after its command starts (the host's 0x100b9)
+	botActDelay       = 1800 * time.Millisecond // bot's command at the earliest this long after the 0x100b9
+	botStall          = 20 * time.Second        // the bot's turn and nothing moves for this long: give up
+	botOverWait       = 30 * time.Second        // the AI saw a knockout, the console has not ended the battle: give up
 	botCloseDelay     = 1500 * time.Millisecond // after the bot's quit 0x100b2, before GT2 Close
 	botCloseWait      = 3 * time.Second         // Close sent, Closed never came: drop the link
 	botSilence        = 30 * time.Second        // nothing from the host for this long: end
@@ -90,7 +94,6 @@ type botSend struct {
 	at    time.Time
 	data  []byte // one DWC kind-1 message (whole frames)
 	close bool   // send a GT2 Close instead
-	turn  bool   // this is the bot's end-turn message: its turn is over once sent
 }
 
 type botSession struct {
@@ -112,11 +115,23 @@ type botSession struct {
 
 	// lobby (reset for each rematch; 0x100b3 only once per session)
 	sentReady, sentTeam, sentGo, sentBundle, sentSideReady bool
+	// AI (batch 84)
+	ai                       *aiDriver
+	team                     battlebot.Team
+	level                    string
+	teamWanted, bundleWanted bool // the host is waiting for the bot's lobby team / setup, the AI is still building it
+	aiDown                   bool // an AI failure has been acted on
 	// battle
 	actorKnown bool      // whose command it is, once known
 	botActs    bool      // ... and it is the bot's
-	decideAt   time.Time // first command of a battle: host silent until then -> bot's turn
-	turnQueued bool
+	hostSetup  int       // host 0x100d1 seen in this battle
+	plan       [][]byte  // AI-chosen messages still to send, one per bot command
+	cmdOpen    bool      // the host's 0x100b9 opened a command that is (or may be) the bot's
+	cmdAt      time.Time // ... when
+	menuSent   bool      // the bot's 0x100e3(01) for the open command
+	lastMove   time.Time // last progress in a bot turn (stall guard)
+	simOver    bool      // the AI says the battle is over (knockout / draw)
+	overAt     time.Time // ... since
 	gaveUp     bool
 	// after the battle
 	rematch, sentPost, sentPost2 bool
@@ -127,12 +142,33 @@ type botSession struct {
 
 // ExpectBot registers a bot match: the host console (hostPid, at hostIP, region reg) will connect to the relay after
 // NATNEG with this cookie, and the relay plays botPid against it. natneg calls this when it answers the host's INIT.
-func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xplay.Region, botPid uint32, m *battlebot.Match) {
+// It picks the match's team and starts its AI process; an error (no team, the process cap) registers nothing.
+func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xplay.Region, botPid uint32, m *battlebot.Match) error {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	team, extras, err := battlebot.PickTeam(rng)
+	if err != nil {
+		return err
+	}
+	if battlebot.SimsRunning() >= ffcmatch.GetConfig().BattleBotLimit() {
+		return battlebot.ErrSimFull
+	}
+	c := ffcmatch.GetConfig()
 	p := &pair{pidA: hostPid, pidB: botPid, regA: reg, regB: xplay.US, created: time.Now(), cookie: cookie, hasCookie: true,
 		ipA: append(net.IP(nil), hostIP...)}
-	p.bot = &botSession{r: r, p: p, m: m, rng: rand.New(rand.NewSource(time.Now().UnixNano())), started: time.Now(),
-		maxBattles: ffcmatch.GetConfig().BattleBotBattlesPerSession()}
+	b := &botSession{r: r, p: p, m: m, rng: rng, started: time.Now(), maxBattles: c.BattleBotBattlesPerSession(),
+		team: team, level: battlebot.Level()}
+	b.ai = newAIDriver(b.level, team, extras, battlebot.BotName(), c.BattleBotDecision())
+	p.bot = b
 	r.expect(p)
+	r.mu.Lock()
+	if p.rec != nil {
+		p.rec.bot, p.rec.botLevel, p.rec.botTeam, p.rec.botMode = botPid, b.level, team.ID, m.Mode()
+		p.rec.botRows, p.rec.botLobby, p.rec.botRoster = team.Rows[:], team.Lobby[:], team.Roster
+	}
+	r.mu.Unlock()
+	logging.Notice("RELAY", "battle bot", aurora.Cyan(botPid), "("+m.Mode()+", level", b.level+", team", team.ID+")",
+		"expects host", aurora.Cyan(hostPid))
+	return nil
 }
 
 // botPairFor finds the bot match whose host may connect from addr (a console whose connect string names the bot, or
@@ -255,7 +291,8 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 		}
 		if !b.sentTeam {
 			b.sentTeam = true
-			b.sendGame(out, botTeam())
+			b.teamWanted = true
+			b.sendWanted(out)
 		}
 	case idGo:
 		if b.phase != bpLobby || !b.sentTeam {
@@ -266,14 +303,25 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			b.sentGo = true
 			b.sendGame(out, botMsg(idGo, botSide))
 		}
-	case idScene, idVivosaur:
-		// the host's scene start and its battle vivosaurs: nothing to answer
+	case idScene:
+		// the host's scene start: nothing to answer
+	case idVivosaur:
+		if b.phase != bpBattle || b.hostSetup >= 3 {
+			b.abort(out, "0x100d1 outside the battle setup")
+			return
+		}
+		b.ai.msg(0, body)
+		b.hostSetup++
+		if b.hostSetup == 3 {
+			b.bundleWanted = true
+			b.sendWanted(out)
+		}
 	case idSetup:
 		if b.phase != bpLobby || !b.sentGo {
 			b.abort(out, "0x100ba before both sides said go")
 			return
 		}
-		b.startBattle(out)
+		b.startBattle(out, body)
 	case idSideReady:
 		if b.phase != bpBattle {
 			b.abort(out, "0x100b6 outside a battle")
@@ -289,18 +337,15 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			return
 		}
 		b.sendGame(out, botMsg(idTurnReady, botSide)) // exactly one per command (decomp: a flag, not a counter)
-		switch {
-		case b.actorKnown && b.botActs:
-			b.queueTurn(now)
-		case !b.actorKnown:
-			b.decideAt = now.Add(botFirstTurnWait)
+		if !b.actorKnown || b.botActs {
+			b.cmdOpen, b.cmdAt, b.menuSent = true, now, false // the bot's command (or not known yet)
 		}
 	case idMenu:
 		if b.phase != bpBattle {
 			return // commentary flag only (decomp); harmless anywhere
 		}
 		if len(body) > 4 && body[4] == 1 {
-			if b.actorKnown && b.botActs && !b.turnQueued {
+			if b.actorKnown && b.botActs {
 				b.abort(out, "the host opened its menu during the bot's command")
 				return
 			}
@@ -315,6 +360,7 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			b.abort(out, "the host acted during the bot's command")
 			return
 		}
+		b.ai.msg(0, body)
 		b.hostActs()
 	case idEndTurn:
 		if b.phase != bpBattle {
@@ -325,14 +371,19 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			b.abort(out, "the host ended the bot's turn")
 			return
 		}
+		b.ai.msg(0, body)
 		b.sendGame(out, botMsg(idMenu, 0)) // after an 0x100e4 the other side sends 0x100e3(00)
-		b.actorKnown, b.botActs, b.decideAt = true, true, time.Time{}
+		b.actorKnown, b.botActs, b.plan, b.cmdOpen, b.lastMove = true, true, nil, false, now
+		b.ai.choose()
 	case idEnd:
 		if b.phase != bpBattle {
 			return // a second 0x100e5 after a knockout (both send one)
 		}
 		b.endBattle(out, body)
 	case idPost:
+		if b.phase == bpBattle && b.simOver {
+			b.endBattle(out, nil) // a knockout the host did not announce with 0x100e5: the post-battle exchange starts
+		}
 		b.post(out, body, now)
 	default:
 		noteGameID(id)
@@ -340,56 +391,125 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 	}
 }
 
-// hostActs records that the current command is the host's. A bot turn queued on a wrong first-turn guess (the host's
-// sign came late) is dropped before anything of it that matters is sent.
+// hostActs records that the current command is the host's.
 func (b *botSession) hostActs() {
-	b.actorKnown, b.botActs, b.decideAt = true, false, time.Time{}
-	if b.turnQueued {
-		kept := b.queue[:0]
-		for _, s := range b.queue {
-			if s.close {
-				kept = append(kept, s)
-			}
-		}
-		b.queue, b.turnQueued = kept, false
-	}
+	b.actorKnown, b.botActs, b.cmdOpen = true, false, false
 }
 
-// startBattle answers the host's battle start bundle with the bot's (fresh seed) and resets the battle state.
-func (b *botSession) startBattle(out *[]outPacket) {
+// startBattle takes the host's 0x100ba (the start of its setup) and resets the battle state. The bot answers with its
+// own setup once the host's three 0x100d1 are in (sendWanted).
+func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	b.phase = bpBattle
 	b.battles++
-	b.actorKnown, b.botActs, b.turnQueued, b.gaveUp, b.decideAt = false, false, false, false, time.Time{}
+	b.actorKnown, b.botActs, b.gaveUp, b.simOver = false, false, false, false
+	b.plan, b.cmdOpen, b.hostSetup = nil, false, 0
 	b.sentSideReady = false
-	if !b.sentBundle {
-		b.sentBundle = true
-		b.sendGame(out, botBundle(b.rng.Uint32()|1))
+	if b.battles > 1 {
+		b.ai.reset()
 	}
+	b.ai.msg(0, setup)
 	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "with host", aurora.Cyan(b.p.pidA))
 }
 
-// queueTurn schedules the bot's command: open the menu, then end the turn.
-func (b *botSession) queueTurn(now time.Time) {
-	if b.turnQueued {
+// sendWanted sends the lobby team and the battle setup the host is waiting for, once the AI has built them.
+func (b *botSession) sendWanted(out *[]outPacket) {
+	if !b.teamWanted && !b.bundleWanted {
 		return
 	}
-	b.turnQueued = true
-	b.queue = append(b.queue,
-		botSend{at: now.Add(botMenuDelay), data: botMsg(idMenu, 1)},
-		botSend{at: now.Add(botEndTurnDelay), data: append(botMsg(idEndTurn), botMsg(idMenu, 0)...), turn: true})
+	lobby, setup, ok := b.ai.teamReady()
+	if !ok {
+		return
+	}
+	if b.teamWanted {
+		b.teamWanted = false
+		b.sendGame(out, lobby)
+	}
+	if b.bundleWanted && !b.sentBundle {
+		b.bundleWanted, b.sentBundle = false, true
+		seed := b.rng.Uint32() | 1
+		var msg []byte
+		for i, body := range setup {
+			body = append([]byte(nil), body...)
+			if i == 0 {
+				binary.LittleEndian.PutUint32(body[8:], seed) // a fresh battle seed every battle
+			}
+			b.ai.msg(botSide, body)
+			msg = append(msg, frameBody(body)...)
+		}
+		b.sendGame(out, msg)
+		b.ai.choose() // who moves first, and the bot's first command if it is the bot
+	}
+}
+
+// onAnswer takes the AI's answer to the latest choose.
+func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
+	switch {
+	case len(a.wires) > 0:
+		if b.actorKnown && !b.botActs {
+			b.abort(out, "the AI wants to act during the host's command")
+			return
+		}
+		b.actorKnown, b.botActs, b.plan, b.lastMove = true, true, a.wires, now
+	case a.end == "turn":
+		if b.actorKnown && b.botActs {
+			b.abort(out, "the AI and the console disagree about whose turn it is")
+			return
+		}
+		b.actorKnown, b.botActs, b.cmdOpen = true, false, false
+	default: // ko / draw: the consoles end the battle themselves
+		b.simOver, b.plan, b.overAt = true, nil, now
+		if b.actorKnown && b.botActs {
+			// Over during the bot's own turn with no command left: the game ended the turn by itself and the knockout
+			// (or draw) happens in the turn-end effects, which the console only plays after the bot's 0x100e4. If the
+			// console asks for another command, the bot ends its turn; if the bot's last attack was the knockout, the
+			// console sends 0x100e5 instead.
+			b.plan = [][]byte{binary.LittleEndian.AppendUint32(nil, idEndTurn)}
+		}
+		logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "AI says the battle is over:", a.end, "winner side", aurora.Cyan(a.winner))
+	}
+}
+
+// botCommand runs the bot's open command: its menu, then the AI's next message.
+func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
+	if !b.cmdOpen || !b.actorKnown || !b.botActs || (b.simOver && len(b.plan) == 0) {
+		return
+	}
+	if !b.menuSent {
+		if now.Before(b.cmdAt.Add(botMenuDelay)) {
+			return
+		}
+		b.menuSent = true
+		b.sendGame(out, botMsg(idMenu, 1))
+	}
+	if len(b.plan) == 0 || now.Before(b.cmdAt.Add(botActDelay)) {
+		return
+	}
+	w := b.plan[0]
+	b.plan = b.plan[1:]
+	b.cmdOpen, b.lastMove = false, now
+	b.ai.msg(botSide, w)
+	if binary.LittleEndian.Uint32(w) == idEndTurn {
+		b.sendGame(out, append(frameBody(w), botMsg(idMenu, 0)...))
+		b.botActs = false // the next command is the host's
+		return
+	}
+	b.sendGame(out, frameBody(w))
+	if len(b.plan) == 0 && !b.simOver {
+		b.ai.choose() // the bot keeps the turn until it sends 0x100e4
+	}
 }
 
 // endBattle handles the battle's 0x100e5: body +4 winning side, +8 gave up.
 func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.phase = bpPost
-	b.queue = b.queue[:0] // a queued end turn must not follow the end
-	b.decideAt = time.Time{}
+	b.queue = b.queue[:0]
+	b.plan, b.cmdOpen = nil, false
 	if len(body) >= 12 && body[8] == 0 && !b.gaveUp {
 		// Knockout: both consoles reach it in lockstep and both send 0x100e5. The bot cannot see it coming, so it echoes
 		// the host's verdict. (Not yet seen in a record: every recorded battle ended in a give-up.)
 		b.sendGame(out, frameBody(append([]byte(nil), body...)))
 	}
-	b.rematch = !b.gaveUp && b.battles < b.maxBattles
+	b.rematch = !b.gaveUp && b.battles < b.maxBattles && b.ai.failed() == ""
 	b.sentPost, b.sentPost2 = false, false
 	winner := -1
 	if len(body) >= 8 {
@@ -408,6 +528,9 @@ func (b *botSession) post(out *[]outPacket, body []byte, now time.Time) {
 		return
 	}
 	hostRematch := len(body) > 8 && body[8] == 1
+	if b.ai.failed() != "" {
+		b.rematch = false
+	}
 	if !b.sentPost {
 		b.sentPost = true
 		b.sendGame(out, botPost(b.rematch))
@@ -444,6 +567,8 @@ func (b *botSession) abort(out *[]outPacket, why string) {
 	}
 	logging.Warn("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "ending the session:", why)
 	now := time.Now()
+	b.plan, b.cmdOpen = nil, false
+	b.ai.close() // no more decisions: free the AI process now
 	if b.phase == bpBattle && !b.gaveUp {
 		b.gaveUp = true
 		b.queue = b.queue[:0]
@@ -490,10 +615,31 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 	if now.Sub(b.started) > botMaxSession && b.phase != bpClosing {
 		b.abort(out, "session time limit")
 	}
-	if !b.decideAt.IsZero() && !now.Before(b.decideAt) && !b.actorKnown && b.phase == bpBattle {
-		b.decideAt = time.Time{}
-		b.actorKnown, b.botActs = true, true
-		b.queueTurn(now)
+	if why := b.ai.failed(); why != "" && !b.aiDown && (b.phase == bpLobby || b.phase == bpBattle) {
+		b.aiDown = true
+		b.abort(out, "AI: "+why)
+	}
+	if b.phase == bpLobby || b.phase == bpBattle {
+		b.sendWanted(out)
+	}
+	if b.phase == bpBattle {
+		if a := b.ai.take(); a != nil {
+			b.onAnswer(out, a, now)
+		}
+	}
+	if b.phase == bpBattle {
+		if asked, at := b.ai.pending(); asked && now.Sub(at) > b.ai.timeout+2*time.Second {
+			b.abort(out, "AI: no answer in time")
+		}
+	}
+	if b.phase == bpBattle {
+		b.botCommand(out, now)
+		if b.actorKnown && b.botActs && !b.simOver && now.Sub(b.lastMove) > botStall {
+			b.abort(out, "the bot's turn stalled")
+		}
+		if b.simOver && now.Sub(b.overAt) > botOverWait {
+			b.abort(out, "the battle is over for the AI but the console never ended it")
+		}
 	}
 	kept := b.queue[:0]
 	var due []botSend
@@ -512,9 +658,6 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 			return
 		}
 		b.sendGame(out, s.data)
-		if s.turn {
-			b.turnQueued, b.botActs = false, false // the bot's turn is over: the next command is the host's
-		}
 	}
 	if b.kaOn && !now.Before(b.nextKA) {
 		b.sendGame(out, keepaliveMsg)
@@ -536,6 +679,9 @@ func (b *botSession) finish(why string) {
 	}
 	b.finished = true
 	b.queue = nil
+	if b.ai != nil {
+		b.ai.close()
+	}
 	b.m.End(why)
 }
 
@@ -591,17 +737,7 @@ func mustHex(s string) []byte {
 	return b
 }
 
-var (
-	botTeamBytes   = mustHex(botTeamHex)
-	botBundleBytes = mustHex(botBundleHex)
-)
+var botTeamBytes = mustHex(botTeamHex)
 
-// botTeam is the bot's 0x100b4.
+// botTeam is the template 0x100b4 (its header is the base of every lobby team, buildLobbyTeam).
 func botTeam() []byte { return append([]byte(nil), botTeamBytes...) }
-
-// botBundle is the bot's 0x100ba + three 0x100d1 with the given seed (0x100ba body +0x08).
-func botBundle(seed uint32) []byte {
-	b := append([]byte(nil), botBundleBytes...)
-	binary.LittleEndian.PutUint32(b[4+8:], seed)
-	return b
-}

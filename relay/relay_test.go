@@ -25,6 +25,7 @@ type simConsole struct {
 	recvExpected uint16
 	recvInit     bool
 	seen         map[uint16]bool
+	wait         time.Duration // read deadline per frame (0 = 2 s)
 }
 
 func dialConsole(t *testing.T, relayAddr net.Addr, pid uint32, seed int64) *simConsole {
@@ -53,7 +54,11 @@ func (c *simConsole) sendAck(seq uint16) {
 // control (acks the relay sends us) is consumed and skipped.
 func (c *simConsole) readFrame() (gt2.Frame, bool) {
 	buf := make([]byte, 2048)
-	_ = c.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	wait := c.wait
+	if wait == 0 {
+		wait = 2 * time.Second
+	}
+	_ = c.conn.SetReadDeadline(time.Now().Add(wait))
 	for {
 		n, err := c.conn.Read(buf)
 		if err != nil {

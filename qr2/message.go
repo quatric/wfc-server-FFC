@@ -68,8 +68,9 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 	mutex.Lock()
 	if useSearchID && botSearchIDTaken(destSearchID) {
 		// Batch 83: a battle bot's seat has no QR2 session (the server plays it); nothing is ever sent there.
+		// Batch 84: a Battle with Anyone host's answer to the bot's RESERVATION is handled here.
 		mutex.Unlock()
-		logging.Info(moduleName, "Message for a battle bot's search ID dropped")
+		botClientMessage(moduleName, destSearchID, message)
 		return
 	}
 	if useSearchID {
@@ -281,9 +282,13 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 	}
 
 	destSessionID, packetCount, destAddr := processClientMessage(moduleName, sender, receiver, message, isNatnegPacket, matchData)
+	sendClientMessageTo(moduleName, receiver, destSessionID, packetCount, destAddr, message, true)
+}
 
+// sendClientMessageTo sends one client message to receiver and resends it until acked or clientMessageTimeout; then,
+// with kick, the receiver is dropped (a console that stops acking is gone).
+func sendClientMessageTo(moduleName string, receiver *Session, destSessionID, packetCount uint32, destAddr net.UDPAddr, message []byte, kick bool) {
 	payload := createResponseHeader(ClientMessageRequest, destSessionID)
-
 	payload = append(payload, []byte{0, 0, 0, 0}...)
 	binary.BigEndian.PutUint32(payload[len(payload)-4:], packetCount)
 	payload = append(payload, message...)
@@ -339,6 +344,9 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 			}
 
 			logging.Error(moduleName, "Timed out waiting for ack")
+			if !kick {
+				return
+			}
 			// Kick the player
 			if login := receiver.login; login != nil {
 				gpErrorCallback(login.ProfileID, "network_error")
@@ -389,6 +397,7 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 
 	switch cmd {
 	case common.MatchReservation:
+		logAnyoneResvFields(moduleName, matchData)
 		resvError := checkReservationAllowed(moduleName, sender, receiver, matchData.Reservation.MatchType)
 		if resvError != "ok" {
 			if resvError == "restricted" || resvError == "restricted_join" {

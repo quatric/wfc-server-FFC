@@ -9,8 +9,8 @@ import (
 )
 
 func TestDebugRespectsLevel(t *testing.T) {
-	origLevel := logLevel
-	defer func() { logLevel = origLevel }()
+	origLevel := level()
+	defer func() { SetLevel(origLevel) }()
 
 	var buf bytes.Buffer
 	log.SetOutput(&buf)

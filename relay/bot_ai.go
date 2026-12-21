@@ -1,0 +1,401 @@
+package relay
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math/rand"
+	"strconv"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"wwfc/battlebot"
+	"wwfc/logging"
+
+	"github.com/logrusorgru/aurora/v3"
+)
+
+// Batch 84: the bot's AI link. Each bot match has one aiDriver: a goroutine that owns the match's serve-mode process
+// (battlebot.StartSim) and runs its requests one at a time, so the relay (which drives the bot under its lock, every
+// 20 ms) never waits on the process. The relay queues requests (msg: a game message for the battle log; choose: the
+// bot's next command; reset: a new battle) and polls for the latest choose answer. Any failure (the process will not
+// start, dies, takes longer than battle_bot_decision_ms, or answers something unexpected) is final for the match:
+// failed() reports it and the bot gives up cleanly.
+//
+// The bot's setup messages come from the serve "team" request: 0x100ba + three 0x100d1 for the picked pool team, and
+// the lobby preview 0x100b4 is built here from the same records (the simulator does not make one): the five 0x60-byte
+// records at +0xf8 are the 0x100d1 records (+0x10) of the team and of two more vivosaurs (a second "team" request),
+// the five (1, row) pairs at +0xd4 list them, the name is the bot's; the rest of the header is the template's
+// (bot_templates.go, a real legal team).
+
+type aiOpKind int
+
+const (
+	aiMsg aiOpKind = iota
+	aiChoose
+	aiReset
+)
+
+type aiOp struct {
+	kind aiOpKind
+	side int
+	hex  string
+	seq  uint64
+}
+
+// aiAnswer is one choose answer.
+type aiAnswer struct {
+	seq     uint64
+	wires   [][]byte // game bodies (from the id on) to send, in order; empty if none
+	end     string   // "" | "ko" | "draw" | "turn" (not the bot's turn: waiting is the side to move)
+	waiting int
+	winner  int
+	how     string
+}
+
+type aiDriver struct {
+	level   string
+	timeout time.Duration
+	team    battlebot.Team
+	extras  [2]battlebot.Extra
+	name    string
+	ops     chan aiOp
+	quit    chan struct{}
+
+	mu       sync.Mutex
+	sim      battlebot.Sim
+	ready    bool
+	lobby    []byte   // 0x100b4 frame
+	setup    [][]byte // 0x100ba + 3x 0x100d1 bodies
+	err      string
+	seq      uint64 // last choose asked
+	answer   *aiAnswer
+	askedAt  time.Time
+	closed   bool
+	lastMs   int
+	decision int
+}
+
+// aiQueue bounds the requests waiting for the process (a battle has a few hundred messages; the process keeps up).
+const aiQueue = 512
+
+func newAIDriver(level string, team battlebot.Team, extras [2]battlebot.Extra, name string, timeout time.Duration) *aiDriver {
+	d := &aiDriver{level: level, team: team, extras: extras, name: name, timeout: timeout,
+		ops: make(chan aiOp, aiQueue), quit: make(chan struct{})}
+	go d.run()
+	return d
+}
+
+func (d *aiDriver) fail(why string) {
+	d.mu.Lock()
+	if d.err == "" {
+		d.err = why
+	}
+	sim := d.sim
+	d.mu.Unlock()
+	if sim != nil {
+		sim.Close()
+	}
+}
+
+// failed is the reason the AI cannot go on ("" while it is fine).
+func (d *aiDriver) failed() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.err
+}
+
+func (d *aiDriver) run() {
+	defer func() {
+		if r := recover(); r != nil {
+			d.fail(fmt.Sprint("AI driver panic: ", r))
+		}
+	}()
+	sim, err := battlebot.StartSim()
+	if err != nil {
+		d.fail(err.Error())
+		return
+	}
+	d.mu.Lock()
+	d.sim = sim
+	closed := d.closed
+	d.mu.Unlock()
+	if closed {
+		sim.Close()
+		return
+	}
+	if err := d.buildTeam(); err != nil {
+		d.fail(err.Error())
+		return
+	}
+	for {
+		select {
+		case <-d.quit:
+			return
+		case op := <-d.ops:
+			if err := d.do(op); err != nil {
+				d.fail(err.Error())
+				return
+			}
+		}
+	}
+}
+
+// teamTimeout: a team request is two replays' worth of work; give it more room than one decision.
+func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time.Second) }
+
+func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, error) {
+	lines, err := d.sim.Do(map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
+		"formation": 0, "name": d.name, "seed": seed, "team_skill": 1}, d.teamTimeout())
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range lines {
+		if l.Type() != "team" {
+			continue
+		}
+		msgs, _ := l["messages"].([]any)
+		if len(msgs) != 4 {
+			break
+		}
+		var out [][]byte
+		for i, m := range msgs {
+			mm, _ := m.(map[string]any)
+			h, _ := mm["hex"].(string)
+			b, err := hex.DecodeString(h)
+			want, sideAt := uint32(idVivosaur), 8 // 0x100d1: side at +8; 0x100ba: side at +4
+			if i == 0 {
+				want, sideAt = idSetup, 4
+			}
+			if err != nil || len(b) < 12 || binary.LittleEndian.Uint32(b) != want || binary.LittleEndian.Uint32(b[sideAt:]) != botSide {
+				return nil, errors.New("the AI's team message is not a side-1 setup message")
+			}
+			if i == 0 && len(b) != 0x34 || i > 0 && len(b) != 0x78 {
+				return nil, fmt.Errorf("the AI's team message %d has length %#x", i, len(b))
+			}
+			out = append(out, b)
+		}
+		return out, nil
+	}
+	return nil, errors.New("the AI made no team")
+}
+
+// buildTeam makes the bot's setup messages and lobby preview for the match's team.
+func (d *aiDriver) buildTeam() error {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	setup, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
+	if err != nil {
+		return err
+	}
+	more, err := d.teamRecords([3]int{d.extras[0].Row, d.extras[1].Row, d.team.Rows[0]},
+		[3]int{d.extras[0].Kaseki, d.extras[1].Kaseki, d.team.Kaseki[0]}, 1)
+	if err != nil {
+		return err
+	}
+	recs := [5][]byte{setup[1][0x10:0x70], setup[2][0x10:0x70], setup[3][0x10:0x70], more[1][0x10:0x70], more[2][0x10:0x70]}
+	rows := [5]int{d.team.Rows[0], d.team.Rows[1], d.team.Rows[2], d.extras[0].Row, d.extras[1].Row}
+	lobby := buildLobbyTeam(d.name, rows, recs)
+	d.mu.Lock()
+	d.setup, d.lobby, d.ready = setup, lobby, true
+	d.mu.Unlock()
+	return nil
+}
+
+// buildLobbyTeam builds the bot's 0x100b4 frame from the template header, the bot's name, five rows and records.
+func buildLobbyTeam(name string, rows [5]int, recs [5][]byte) []byte {
+	b := botTeam() // frame: 4-byte frame header, then the body
+	body := b[4:]
+	binary.LittleEndian.PutUint32(body[4:], botSide)
+	for i := 0x08; i < 0x1a; i++ {
+		body[i] = 0
+	}
+	for i, u := range utf16.Encode([]rune(name)) {
+		if i >= 8 {
+			break
+		}
+		binary.LittleEndian.PutUint16(body[0x08+2*i:], u)
+	}
+	for i, r := range rows {
+		binary.LittleEndian.PutUint16(body[0xd4+4*i:], 1)
+		binary.LittleEndian.PutUint16(body[0xd6+4*i:], uint16(r))
+		copy(body[0xf8+0x60*i:0xf8+0x60*(i+1)], recs[i])
+	}
+	return b
+}
+
+func (d *aiDriver) do(op aiOp) error {
+	switch op.kind {
+	case aiMsg:
+		lines, err := d.sim.Do(map[string]any{"op": "msg", "from": op.side, "hex": op.hex}, d.timeout)
+		if err != nil {
+			return err
+		}
+		for _, l := range lines {
+			if l.Type() == "error" {
+				return errors.New("the AI refused a message: " + l.Str("error"))
+			}
+		}
+		if len(lines) == 0 || lines[0].Type() != "ok" {
+			return errors.New("the AI did not take a message")
+		}
+	case aiReset:
+		if _, err := d.sim.Do(map[string]any{"op": "reset"}, d.timeout); err != nil {
+			return err
+		}
+	case aiChoose:
+		start := time.Now()
+		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level}, d.timeout)
+		if err != nil {
+			return err
+		}
+		a, err := parseChoose(lines, botSide)
+		if err != nil {
+			return err
+		}
+		a.seq = op.seq
+		d.mu.Lock()
+		d.answer, d.lastMs = a, int(time.Since(start).Milliseconds())
+		d.decision++
+		d.mu.Unlock()
+	}
+	return nil
+}
+
+// wireIDs are the messages a choose answer may tell the bot to send.
+var wireIDs = map[uint32]int{idAction2: 0x1c, idAction: 0x18, idEndTurn: 0x04}
+
+// parseChoose reads a choose answer for side.
+func parseChoose(lines []Line, side int) (*aiAnswer, error) {
+	a := &aiAnswer{waiting: -1, winner: -1}
+	for _, l := range lines {
+		switch l.Type() {
+		case "error":
+			return nil, errors.New("AI error: " + l.Str("error"))
+		case "wire":
+			b, err := hex.DecodeString(l.Str("hex"))
+			if err != nil || len(b) < 4 {
+				return nil, errors.New("the AI's wire message is not hex")
+			}
+			id := binary.LittleEndian.Uint32(b)
+			n, ok := wireIDs[id]
+			if !ok || len(b) != n {
+				return nil, fmt.Errorf("the AI wants to send %#x (%d bytes)", id, len(b))
+			}
+			if want, err := strconv.ParseUint(l.Str("id"), 0, 32); err != nil || uint32(want) != id {
+				return nil, errors.New("the AI's wire id does not match its bytes")
+			}
+			a.wires = append(a.wires, b)
+		case "end":
+			switch r := l.Str("reason"); r {
+			case "recording_end":
+				a.end, a.waiting = "turn", l.Int("waiting_side")
+			case "ko", "draw":
+				a.end, a.winner = r, l.Int("winner")
+			default:
+				return nil, errors.New("the AI ended with " + r)
+			}
+		case "bot_done":
+			a.how = l.Str("how")
+		}
+	}
+	switch {
+	case len(a.wires) > 0 && a.end != "":
+		return nil, errors.New("the AI answered both a command and an end")
+	case len(a.wires) > 2:
+		return nil, errors.New("the AI answered more than two messages")
+	case len(a.wires) > 0:
+		for i, w := range a.wires {
+			id := binary.LittleEndian.Uint32(w)
+			if id == idEndTurn && i != len(a.wires)-1 {
+				return nil, errors.New("the AI ends its turn before its last message")
+			}
+		}
+		return a, nil
+	case a.end == "turn" && (a.waiting != 1-side):
+		return nil, fmt.Errorf("the AI says side %d is to move but gives no command", a.waiting)
+	case a.end == "":
+		return nil, errors.New("the AI answered neither a command nor an end")
+	}
+	return a, nil
+}
+
+// Line is battlebot.Line (short name for this file).
+type Line = battlebot.Line
+
+func (d *aiDriver) queue(op aiOp) {
+	select {
+	case d.ops <- op:
+	default:
+		d.fail("the AI is too far behind")
+	}
+}
+
+// msg adds one game message (body from the id on) to the AI's battle log. side: 0 = host, 1 = bot.
+func (d *aiDriver) msg(side int, body []byte) {
+	d.queue(aiOp{kind: aiMsg, side: side, hex: hex.EncodeToString(body)})
+}
+
+func (d *aiDriver) reset() {
+	d.mu.Lock()
+	d.seq++ // an answer still coming for the last battle is dropped
+	d.answer, d.askedAt = nil, time.Time{}
+	d.mu.Unlock()
+	d.queue(aiOp{kind: aiReset})
+}
+
+// choose asks for the bot's next command; the answer comes through take. Earlier unanswered asks are superseded.
+func (d *aiDriver) choose() {
+	d.mu.Lock()
+	d.seq++
+	seq := d.seq
+	d.answer = nil
+	d.askedAt = time.Now()
+	d.mu.Unlock()
+	d.queue(aiOp{kind: aiChoose, seq: seq})
+}
+
+// pending reports whether a choose is outstanding, and since when.
+func (d *aiDriver) pending() (bool, time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.askedAt.IsZero(), d.askedAt
+}
+
+// take returns the answer to the latest choose once it is there (once).
+func (d *aiDriver) take() *aiAnswer {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.answer
+	if a == nil || a.seq != d.seq {
+		return nil
+	}
+	d.answer, d.askedAt = nil, time.Time{}
+	return a
+}
+
+// teamReady returns the lobby frame and the setup bodies once built.
+func (d *aiDriver) teamReady() (lobby []byte, setup [][]byte, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lobby, d.setup, d.ready
+}
+
+// close stops the driver and kills the process.
+func (d *aiDriver) close() {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
+	d.closed = true
+	sim := d.sim
+	n, ms := d.decision, d.lastMs
+	d.mu.Unlock()
+	close(d.quit)
+	if sim != nil {
+		sim.Close()
+	}
+	logging.Info("RELAY", "battle bot AI stopped after", aurora.Cyan(n), "decisions (last", aurora.Cyan(ms), "ms)")
+}
