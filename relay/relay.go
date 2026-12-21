@@ -39,8 +39,9 @@ type pair struct {
 	hasCookie   bool
 	firstAccept time.Time
 	dialed      bool
-	fellBack    bool   // batch 79: this pair was marked to go direct next time
-	ipA, ipB    net.IP // batch 82: the public IP natneg saw for each profile (nil = not known)
+	fellBack    bool        // batch 79: this pair was marked to go direct next time
+	ipA, ipB    net.IP      // batch 82: the public IP natneg saw for each profile (nil = not known)
+	bot         *botSession // batch 83: the relay itself plays slot 1 (pidB, a battle bot); nil for two consoles
 }
 
 // Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
@@ -151,7 +152,9 @@ func (r *Relay) expect(p *pair) {
 	}
 	r.active[p] = true
 	r.pairs[pidA] = p
-	r.pairs[pidB] = p
+	if p.bot == nil {
+		r.pairs[pidB] = p // batch 83: a bot plays several hosts at once; its id never selects a match (botPairFor)
+	}
 	r.mu.Unlock()
 }
 
@@ -221,7 +224,7 @@ func (r *Relay) SameRegionAllowed() bool {
 
 // judge counts a match's outcome once for the safety switch. Called under the lock from tick.
 func (r *Relay) judge(p *pair, now time.Time) {
-	if p.judged || p.superseded {
+	if p.judged || p.superseded || p.bot != nil { // batch 83: bot matches never count for the safety switch
 		return
 	}
 	rc := p.rec
@@ -285,6 +288,9 @@ func (r *Relay) Close() {
 	r.mu.Lock()
 	var left []*recorder
 	for p := range r.active {
+		if p.bot != nil {
+			p.bot.finish("shutdown") // batch 83: frees the bot seat
+		}
 		if p.rec != nil && p.rec.connected && !p.rec.done {
 			p.rec.done = true
 			if p.rec.endWhy == "" {
@@ -430,13 +436,23 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	}
 	// A match is over once both its consoles have gone (idle-evicted above), or it never connected at all.
 	for p := range r.active {
+		if p.bot != nil {
+			p.bot.tick(&out, now) // batch 83: the bot's own messages and timers
+		}
 		r.maybeDial(p, now, &out)
 		r.checkGTUp(p, now)
 		r.judge(p, now)
 		if p.links[0] != nil || p.links[1] != nil {
 			continue
 		}
-		if (p.rec != nil && p.rec.connected) || now.Sub(p.created) > pairTTL {
+		botDone := p.bot != nil && p.bot.finished && !p.bot.connected // batch 83: the host never came
+		if (p.rec != nil && p.rec.connected) || now.Sub(p.created) > pairTTL || botDone {
+			if p.bot != nil {
+				p.bot.finish(p.bot.endWhy("the host left"))
+				if r.pairs[p.pidA] == p {
+					delete(r.pairs, p.pidA)
+				}
+			}
 			delete(r.active, p)
 			if p.hasCookie {
 				delete(r.pingAddrs, p.cookie)

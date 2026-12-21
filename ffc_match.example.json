@@ -18,5 +18,10 @@
   "self_lookup_auth_wait_ms": 0,
   "friend_resv_hold_ms": 0,
   "natneg_same_home_shadow": false,
-  "natneg_same_home_local": false
+  "natneg_same_home_local": false,
+  "battle_bot": false,
+  "battle_bot_profiles": [],
+  "battle_bot_max": 3,
+  "battle_bot_join_delay_ms": 8000,
+  "battle_bot_battles": 3
 }

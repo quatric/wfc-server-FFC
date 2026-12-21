@@ -2,6 +2,7 @@ package gpcm
 
 import (
 	"strconv"
+	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/logging"
@@ -24,7 +25,12 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 	locstring := ""
 
 	mutex.Lock()
-	if session, ok := sessions[uint32(profileId)]; ok && session.LoggedIn {
+	if g.isActiveBotFor(uint32(profileId)) && len(g.User.GsbrCode) >= 4 {
+		// Batch 83: a battle bot has no users row; it is shown with the asker's own game code, like any friend.
+		mutex.Unlock()
+		user = database.User{ProfileId: uint32(profileId), GsbrCode: g.User.GsbrCode}
+		locstring = "MO=1:NAME=" + battlebot.Name
+	} else if session, ok := sessions[uint32(profileId)]; ok && session.LoggedIn {
 		locstring = session.LocString
 		user = session.User
 		mutex.Unlock()

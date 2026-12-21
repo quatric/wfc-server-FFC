@@ -66,6 +66,12 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 
 	useSearchID := destSearchID < (1 << 24)
 	mutex.Lock()
+	if useSearchID && botSearchIDTaken(destSearchID) {
+		// Batch 83: a battle bot's seat has no QR2 session (the server plays it); nothing is ever sent there.
+		mutex.Unlock()
+		logging.Info(moduleName, "Message for a battle bot's search ID dropped")
+		return
+	}
 	if useSearchID {
 		receiver = sessionBySearchID[destSearchID]
 	} else {

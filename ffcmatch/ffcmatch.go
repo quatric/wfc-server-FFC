@@ -99,6 +99,52 @@ type Config struct {
 	// control group. Each battle is assigned at random and the arm is logged ("A/B same-region arm=...") so
 	// relayed and direct battles can be compared. 0 or 100+ = every same-region battle relays. Read live.
 	RelayAllPercent int `json:"relay_all_percent"`
+
+	// Battle bot (batch 83, proof of concept, package battlebot): a player who adds a bot profile's friend code and
+	// hosts a friend battle gets the server as the opponent. The server joins as the guest through the relay and
+	// fields a fixed legal team; it only ends its turn (no AI yet). Off unless battle_bot is true AND
+	// battle_bot_profiles lists at least one id; it also needs the relay running (relay_listen_addr and
+	// relay_public_endpoint). Read live. Battles against a bot never count for ranked.
+	BattleBot         bool     `json:"battle_bot"`
+	BattleBotProfiles []uint32 `json:"battle_bot_profiles"` // bot profile ids (999000000..999099999: no player can hold one)
+	// BattleBotMax: at most this many bot matches at once (reserving, connecting or playing). <= 0 = 3.
+	BattleBotMax int `json:"battle_bot_max"`
+	// BattleBotJoinDelayMs: how long after a player starts hosting a friend battle the bot reserves a seat, so a
+	// human friend who joins first is never displaced. <= 0 = 8000.
+	BattleBotJoinDelayMs int `json:"battle_bot_join_delay_ms"`
+	// BattleBotBattles: battles per session; after that many the bot answers "quit" instead of "rematch". <= 0 = 3.
+	BattleBotBattles int `json:"battle_bot_battles"`
+}
+
+// Battle bot defaults (used when a key is missing or <= 0).
+const (
+	DefaultBattleBotMax         = 3
+	DefaultBattleBotJoinDelayMs = 8000
+	DefaultBattleBotBattles     = 3
+)
+
+// BattleBotLimit is the effective battle_bot_max.
+func (c Config) BattleBotLimit() int {
+	if c.BattleBotMax <= 0 {
+		return DefaultBattleBotMax
+	}
+	return c.BattleBotMax
+}
+
+// BattleBotJoinDelay is the effective battle_bot_join_delay_ms.
+func (c Config) BattleBotJoinDelay() time.Duration {
+	if c.BattleBotJoinDelayMs <= 0 {
+		return DefaultBattleBotJoinDelayMs * time.Millisecond
+	}
+	return time.Duration(c.BattleBotJoinDelayMs) * time.Millisecond
+}
+
+// BattleBotBattlesPerSession is the effective battle_bot_battles.
+func (c Config) BattleBotBattlesPerSession() int {
+	if c.BattleBotBattles <= 0 {
+		return DefaultBattleBotBattles
+	}
+	return c.BattleBotBattles
 }
 
 // RelayAllShare is the percentage of same-region battles to relay when relay_all is on (100 when unset).

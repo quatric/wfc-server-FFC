@@ -109,6 +109,11 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 	mutex.Lock()
 	defer mutex.Unlock()
 
+	if g.isActiveBotFor(uint32(newProfileId)) {
+		g.botAddFriend(uint32(newProfileId)) // batch 83: the battle bot accepts at once and is online
+		return
+	}
+
 	authorized := g.isFriendAuthorized(uint32(newProfileId))
 	if !g.User.OpenHost && authorized {
 		logging.Info(g.ModuleName, "Attempt to add a friend who is already authorized")
@@ -278,6 +283,10 @@ func (g *GameSpySession) setStatus(command common.GameSpyCommand) {
 	for _, storedPid := range g.AuthFriendList {
 		g.sendFriendStatus(storedPid)
 	}
+
+	if status == "6" {
+		g.maybeStartBattleBot() // batch 83: hosting a friend battle with a bot as a friend
+	}
 }
 
 func sendMessageToSession(msgType string, from uint32, session *GameSpySession, msg string) {
@@ -341,6 +350,10 @@ func (g *GameSpySession) sendFriendStatus(profileId uint32) {
 }
 
 func (g *GameSpySession) exchangeFriendStatus(profileId uint32) {
+	if g.isActiveBotFor(profileId) {
+		g.sendBotStatusLocked(profileId) // batch 83: the battle bot has no session; its status is fixed
+		return
+	}
 	if session, ok := sessions[profileId]; ok && session.LoggedIn {
 		if session.isFriendAdded(g.User.ProfileId) && session.isFriendAuthorized(g.User.ProfileId) {
 			if session.NeedsExploit && strings.HasPrefix(session.GameCode, "RMC") && len(g.LocString) > 0x14 {
