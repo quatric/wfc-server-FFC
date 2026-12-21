@@ -23,7 +23,10 @@ import (
 // memory limit and niceness. The battle must end in a knockout (or a draw) with both sides agreeing, then the host
 // quits and the bot closes; nothing may hang.
 func TestBattleBotRealAI(t *testing.T) {
-	const sim, pack = ffcmatch.DefaultBattleBotSim, ffcmatch.DefaultBattleBotPack
+	sim, pack := ffcmatch.DefaultBattleBotSim, ffcmatch.DefaultBattleBotPack
+	if v := os.Getenv("FFC_BOT_TEST_SIM"); v != "" { // batch 86: e.g. ffc_replay 1.2 and its sparse pack
+		sim, pack = v, os.Getenv("FFC_BOT_TEST_PACK")
+	}
 	if testing.Short() {
 		t.Skip("-short")
 	}
@@ -46,7 +49,8 @@ func TestBattleBotRealAI(t *testing.T) {
 	}
 	setBotTimingForTest(t)
 	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 1,
-		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 8000})
+		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 8000,
+		BattleBotSim: sim, BattleBotPack: pack})
 	battlebot.ResetForTest()
 	battlebot.ResetPoolForTest()
 	t.Cleanup(func() {
@@ -85,6 +89,9 @@ func TestBattleBotRealAI(t *testing.T) {
 		if l.Type() == "team" {
 			for _, m := range l["messages"].([]any) {
 				b, _ := hex.DecodeString(m.(map[string]any)["hex"].(string))
+				if len(b) >= 4 && binary.LittleEndian.Uint32(b) == idTeam {
+					continue // 1.2 also makes the lobby preview; the battle setup is the other four
+				}
 				dsSetup = append(dsSetup, b)
 			}
 		}
@@ -135,6 +142,13 @@ func TestBattleBotRealAI(t *testing.T) {
 		lobbyRows = append(lobbyRows, int(binary.LittleEndian.Uint16(f[0].body[0xd6+4*i:])))
 	}
 	t.Logf("bot lobby rows %v", lobbyRows)
+	if os.Getenv("FFC_BOT_TEST_SIM") != "" { // batch 86: built on the sim's 0x100b4, so no recorded player's header data
+		for i, c := range f[0].body[0x20:0xd4] {
+			if c != 0 {
+				t.Fatalf("lobby header byte %#x is %#x, want 0 (template data)", 0x20+i, c)
+			}
+		}
+	}
 	ds.sendApp(dsf("go"))
 	expect(idGo)
 	start := dsf("scene")
