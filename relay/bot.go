@@ -112,6 +112,7 @@ type botSession struct {
 	queue      []botSend
 	maxBattles int
 	battles    int
+	endTurns   int // batch 87: 0x100e4s of this battle, both sides (two per round)
 
 	// lobby (reset for each rematch; 0x100b3 only once per session)
 	sentReady, sentTeam, sentGo, sentBundle, sentSideReady bool
@@ -379,6 +380,9 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			return
 		}
 		b.ai.msg(0, body)
+		if b.roundLimit(out) {
+			return
+		}
 		b.sendGame(out, botMsg(idMenu, 0)) // after an 0x100e4 the other side sends 0x100e3(00)
 		b.actorKnown, b.botActs, b.plan, b.cmdOpen, b.lastMove = true, true, nil, false, now
 		b.ai.choose()
@@ -398,6 +402,19 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 	}
 }
 
+// roundLimit counts an end turn and gives up once the battle has run battle_bot_max_rounds full rounds (batch 87:
+// the game has no turn limit, and in 3 of 30 local AI-vs-AI test battles both AIs only ended turns from round 51 on;
+// real relayed battles so far: at most 24 turns). Reports whether it gave up.
+func (b *botSession) roundLimit(out *[]outPacket) bool {
+	b.endTurns++
+	limit := ffcmatch.GetConfig().BattleBotRoundLimit()
+	if limit <= 0 || b.endTurns < 2*limit {
+		return false
+	}
+	b.abort(out, fmt.Sprintf("the battle reached %d rounds", limit))
+	return true
+}
+
 // hostActs records that the current command is the host's.
 func (b *botSession) hostActs() {
 	b.actorKnown, b.botActs, b.cmdOpen = true, false, false
@@ -410,6 +427,7 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	b.battles++
 	b.actorKnown, b.botActs, b.gaveUp, b.simOver = false, false, false, false
 	b.plan, b.cmdOpen, b.hostSetup = nil, false, 0
+	b.endTurns = 0
 	b.sentSideReady = false
 	if b.battles > 1 {
 		b.ai.reset()
@@ -510,6 +528,7 @@ func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
 	if binary.LittleEndian.Uint32(w) == idEndTurn {
 		b.sendGame(out, append(frameBody(w), botMsg(idMenu, 0)...))
 		b.botActs = false // the next command is the host's
+		b.roundLimit(out)
 		return
 	}
 	b.sendGame(out, frameBody(w))
