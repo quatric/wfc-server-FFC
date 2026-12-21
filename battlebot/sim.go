@@ -211,7 +211,26 @@ func (p *simProc) next(deadline time.Time) (Line, error) {
 	}
 }
 
+// Batch 85 (memory audit): every team/state/choose request makes the simulator fork a worker that loads the whole
+// 54 MB data pack, so requests from several bot matches at once multiply memory, while on one CPU core running them
+// in parallel gains nothing. aiSlot lets one such request run at a time across all matches; msg requests (no fork)
+// skip it. A request waits at most aiQueueWait for the slot; its own timeout starts once it has the slot.
+var (
+	aiSlot      = make(chan struct{}, 1)
+	aiQueueWait = 12 * time.Second
+)
+
 func (p *simProc) Do(req map[string]any, timeout time.Duration) ([]Line, error) {
+	if op, _ := req["op"].(string); op != "msg" {
+		select {
+		case aiSlot <- struct{}{}:
+			defer func() { <-aiSlot }()
+		case <-p.quit:
+			return nil, errors.New("the AI process is closed")
+		case <-time.After(aiQueueWait):
+			return nil, errors.New("waited too long for the AI (other bot matches busy)")
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed.Load() {

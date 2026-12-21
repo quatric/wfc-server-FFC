@@ -112,3 +112,30 @@ func TestSimFailures(t *testing.T) {
 		t.Fatalf("die on start: %v", err)
 	}
 }
+
+// Batch 85: one team/state/choose request at a time across all bot matches; msg requests skip the queue, and a
+// request gives up after aiQueueWait.
+func TestAISlotOneAtATime(t *testing.T) {
+	setConfig(t, ffcmatch.Config{BattleBotMax: 2})
+	useFake(t)
+	s, err := StartSim()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	old := aiQueueWait
+	aiQueueWait = 100 * time.Millisecond
+	defer func() { aiQueueWait = old }()
+	aiSlot <- struct{}{} // another match's request is running
+	start := time.Now()
+	if _, err := s.Do(map[string]any{"op": "state"}, time.Second); err == nil || time.Since(start) < 90*time.Millisecond {
+		t.Fatalf("state ran while the slot was taken: %v", err)
+	}
+	<-aiSlot // that request finished
+	if _, err := s.Do(map[string]any{"op": "team", "side": 1, "rows": []int{1, 2, 3}, "name": "FFC Bot"}, 2*time.Second); err != nil {
+		t.Fatalf("team after the slot freed: %v", err)
+	}
+	if len(aiSlot) != 0 {
+		t.Fatal("slot not released after a request")
+	}
+}
