@@ -1,0 +1,259 @@
+package relay
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"io"
+	"log"
+	"net"
+	"os"
+	"testing"
+	"time"
+
+	"wwfc/battlebot"
+	"wwfc/ffcmatch"
+	"wwfc/logging"
+	"wwfc/relay/gt2"
+	"wwfc/relay/xplay"
+)
+
+// Batch 84 integration test with the real simulator (skipped when /opt/ffc-replay is not on this host, or -short): a
+// simulated host DS plays a whole battle against the bot through the relay on loopback. The DS side's commands come
+// from a second serve process (side 0, level easy); the bot plays at its configured level (hard) with the default
+// memory limit and niceness. The battle must end in a knockout (or a draw) with both sides agreeing, then the host
+// quits and the bot closes; nothing may hang.
+func TestBattleBotRealAI(t *testing.T) {
+	const sim, pack = ffcmatch.DefaultBattleBotSim, ffcmatch.DefaultBattleBotPack
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	for _, f := range []string{sim, pack} {
+		if _, err := os.Stat(f); err != nil {
+			t.Skipf("%s not on this host", f)
+		}
+	}
+	pool := ffcmatch.DefaultBattleBotTeams
+	if _, err := os.Stat(pool); err != nil {
+		pool = "/opt/ffc-replay/repo/replay/bot_teams.json"
+		if _, err := os.Stat(pool); err != nil {
+			t.Skip("no team pool on this host")
+		}
+	}
+	if os.Getenv("FFC_BOT_TEST_LOG") != "" { // the server log on stderr, to debug a failure
+		logging.SetLevel(4)
+		log.SetOutput(os.Stderr)
+		defer log.SetOutput(io.Discard)
+	}
+	setBotTimingForTest(t)
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 1,
+		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 8000})
+	battlebot.ResetForTest()
+	battlebot.ResetPoolForTest()
+	t.Cleanup(func() {
+		ffcmatch.SetConfigForTest(ffcmatch.Default)
+		battlebot.ResetForTest()
+		battlebot.ResetPoolForTest()
+		waitSims(t)
+	})
+	if why := battlebot.Ready(); why != "" {
+		t.Fatal(why)
+	}
+
+	// The DS side's own AI process.
+	dsSim, err := battlebot.StartSim()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dsSim.Close()
+	do := func(req map[string]any) []Line {
+		t.Helper()
+		lines, err := dsSim.Do(req, 20*time.Second)
+		if err != nil {
+			t.Fatalf("DS AI: %v", err)
+		}
+		return lines
+	}
+	feed := func(side int, body []byte) {
+		t.Helper()
+		if l := do(map[string]any{"op": "msg", "from": side, "hex": hex.EncodeToString(body)}); l[0].Type() != "ok" {
+			t.Fatalf("DS AI msg: %v", l)
+		}
+	}
+	var dsSetup [][]byte
+	for _, l := range do(map[string]any{"op": "team", "side": 0, "rows": []int{33, 140, 144}, "rank": 20, "formation": 0,
+		"name": "TestDS", "seed": 12345}) {
+		if l.Type() == "team" {
+			for _, m := range l["messages"].([]any) {
+				b, _ := hex.DecodeString(m.(map[string]any)["hex"].(string))
+				dsSetup = append(dsSetup, b)
+			}
+		}
+	}
+	if len(dsSetup) != 4 {
+		t.Fatalf("DS team: %d messages", len(dsSetup))
+	}
+
+	r := NewRelay("")
+	if err := r.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	const host = 600000140
+	m, err := battlebot.Begin(host, testBot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Negotiate(0xabcdef, net.IPv4(127, 0, 0, 1))
+	if err := r.ExpectBot(0xabcdef, host, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m); err != nil {
+		t.Fatal(err)
+	}
+	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 9)}
+	ds.wait = 20 * time.Second // the host runs two simulators and the live server: allow for a stall under load
+	defer ds.conn.Close()
+	ds.handshake()
+	ds.dwcHandshake()
+
+	deadline := time.Now().Add(8 * time.Minute)
+	expect := func(ids ...uint32) []gameFrame {
+		t.Helper()
+		if time.Now().After(deadline) {
+			t.Fatal("battle took too long")
+		}
+		return ds.expect(ids...)
+	}
+
+	// Lobby: the bot's team is its pool team, five legal records.
+	ds.sendApp(dsf("ready"))
+	expect(idReady)
+	ds.sendApp(mustHex(dsTeamHex))
+	f := expect(idTeam)
+	if _, ok := xplay.TranscodeMessage(f[0].body, xplay.US, xplay.US); !ok {
+		t.Fatal("the bot's lobby team fails the relay's message check")
+	}
+	var lobbyRows []int
+	for i := 0; i < 5; i++ {
+		lobbyRows = append(lobbyRows, int(binary.LittleEndian.Uint16(f[0].body[0xd6+4*i:])))
+	}
+	t.Logf("bot lobby rows %v", lobbyRows)
+	ds.sendApp(dsf("go"))
+	expect(idGo)
+	start := dsf("scene")
+	for _, b := range dsSetup {
+		start = append(start, frameBody(b)...)
+		feed(0, b)
+	}
+	ds.sendApp(start)
+	f = expect(idSetup, idVivosaur, idVivosaur, idVivosaur)
+	for _, fr := range f {
+		feed(1, fr.body)
+	}
+	for i := 0; i < 3; i++ {
+		if r := int(binary.LittleEndian.Uint16(f[1+i].body[0x10:])); r < 0 {
+			t.Fatal("bad record")
+		}
+	}
+	ds.sendApp(dsf("sideReady"))
+	expect(idSideReady)
+
+	// The battle. The DS side asks its own AI only on its own turn: asked during the bot's turn, the AI would end that
+	// turn by itself (BOT.md: the game ends a side's turn when nothing is left), which the DS learns from the bot's
+	// 0x100e4 instead.
+	dsCmds, botCmds, botTurn := 0, 0, false
+	var over *aiAnswer
+	for step := 0; over == nil; step++ {
+		if step > 1000 || time.Now().After(deadline) {
+			t.Fatalf("no end after %d steps", step)
+		}
+		if botTurn {
+			ds.sendApp(dsf("turnReady"))
+			expect(idTurnReady)
+			if f := expect(idMenu); f[0].body[4] != 1 {
+				t.Fatalf("bot menu %x", f[0].body)
+			}
+			kind, data := ds.next()
+			fs := gameFrames(data)
+			if kind != 1 || len(fs) == 0 {
+				t.Fatalf("bot command: kind %d %x", kind, data)
+			}
+			switch fs[0].id {
+			case idEnd:
+				t.Fatalf("the bot gave up mid-battle after %d DS / %d bot commands", dsCmds, botCmds)
+			case idAction, idAction2:
+				if len(fs) != 1 {
+					t.Fatalf("bot command %x", data)
+				}
+			case idEndTurn:
+				if len(fs) != 2 || fs[1].id != idMenu {
+					t.Fatalf("bot end turn %x", data)
+				}
+				ds.sendApp(dsf("menuClose"))
+				botTurn = false
+			default:
+				t.Fatalf("bot sent %#x as a command", fs[0].id)
+			}
+			feed(1, fs[0].body)
+			botCmds++
+			if botTurn {
+				for _, l := range do(map[string]any{"op": "state"}) {
+					if l.Type() == "end" && (l.Str("reason") == "ko" || l.Str("reason") == "draw") {
+						over = &aiAnswer{end: l.Str("reason"), winner: l.Int("winner")}
+					}
+				}
+			}
+			continue
+		}
+		lines := do(map[string]any{"op": "choose", "side": 0, "level": "easy"})
+		a, err := parseChoose(lines, 0)
+		if err != nil {
+			t.Fatalf("DS AI choose: %v (%v)", err, lines)
+		}
+		switch {
+		case len(a.wires) > 0:
+			for _, w := range a.wires {
+				ds.sendApp(dsf("turnReady"))
+				expect(idTurnReady)
+				ds.sendApp(dsf("menuOpen"))
+				ds.sendApp(frameBody(w))
+				feed(0, w)
+				dsCmds++
+				if binary.LittleEndian.Uint32(w) == idEndTurn {
+					if f := expect(idMenu); f[0].body[4] != 0 {
+						t.Fatalf("after the DS's end turn: %x", f[0].body)
+					}
+					botTurn = true
+				}
+			}
+		case a.end == "turn":
+			botTurn = true // the bot moves first
+		default:
+			over = a
+		}
+	}
+
+	// Knockout / draw: the DS announces it, the bot echoes it; the DS quits, the bot closes.
+	t.Logf("battle over: %s, winner side %d, after %d DS and %d bot commands", over.end, over.winner, dsCmds, botCmds)
+	winner := uint32(max(over.winner, 0))
+	ds.sendApp(frameBody(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32([]byte{0xe5, 0, 1, 0}, winner), 0)))
+	f = expect(idEnd)
+	if f[0].body[8] != 0 || binary.LittleEndian.Uint32(f[0].body[4:]) != winner {
+		t.Fatalf("bot KO echo %x", f[0].body)
+	}
+	ds.sendApp(frameBody(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32([]byte{0xb2, 0, 1, 0}, 0), 0)))
+	if f := expect(idPost); f[0].body[8] != 0 {
+		t.Fatalf("bot post %x", f[0].body)
+	}
+	for {
+		fr, ok := ds.readFrame()
+		if !ok {
+			t.Fatal("no GT2 Close from the bot")
+		}
+		if fr.Type == gt2.TypeClose {
+			break
+		}
+	}
+	_, _ = ds.conn.Write(gt2.BuildUnreliableControl(0, gt2.TypeClosed, nil))
+	waitFor(t, func() bool { return m.Ended() })
+	if botCmds == 0 || dsCmds == 0 {
+		t.Fatalf("a side never acted: DS %d bot %d", dsCmds, botCmds)
+	}
+}

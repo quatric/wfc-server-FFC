@@ -112,7 +112,11 @@ func ffcPrepare(moduleName string, filter string) ([]map[string]string, *heldQue
 	search := func() []map[string]string {
 		all := sessionServers()
 		servers := filterServers(moduleName, all, ffcmatch.GameName, filter)
+		raw := len(servers)
 		servers = ffcTune(moduleName, all, servers, filter)
+		if anybody && raw == 0 {
+			botAnyone(pid) // batch 84: nobody for this searcher at all: the battle bot may join it (qr2/battlebot_anyone.go)
+		}
 		if hold > 0 { // also non-held answers: see the Pair guard note above
 			servers = guardPairs(pid, servers)
 		}
@@ -268,6 +272,9 @@ func releasePid(pid string, reason string) {
 		h.Release(reason)
 	}
 }
+
+// botAnyone is qr2.MaybeBotAnyone (tests replace it).
+var botAnyone = qr2.MaybeBotAnyone
 
 func init() {
 	qr2.SetMatchCommandHook(func(pid string, cmd byte) {

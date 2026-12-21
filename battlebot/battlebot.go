@@ -1,6 +1,6 @@
-// Package battlebot is the bookkeeping for the server's battle bot (batch 83, proof of concept): which profile ids
-// are bots, the cap on concurrent bot matches, and each match's progress from the bot's RESERVATION to the end of
-// the session. It has no network code; gpcm (friends, status, RESERVATION / RESV_OK), qr2 (the NATNEG cookie),
+// Package battlebot is the bookkeeping for the server's battle bot (batch 83, proof of concept; batch 84: AI
+// processes, sim.go, and the team pool, teams.go): which profile ids are bots, the cap on concurrent bot matches, and
+// each match's progress from the bot's RESERVATION to the end of the session. It has no network code; gpcm (friends, status, RESERVATION / RESV_OK), qr2 (the NATNEG cookie),
 // natneg (CONNECT pointing the console at the relay) and relay (the bot itself, relay/bot.go) drive it.
 //
 // The flow (FEASIBILITY.md, ops 2026-12-21): the player adds a bot's friend code; at its next login the DS sends
@@ -16,6 +16,7 @@ package battlebot
 import (
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -35,8 +36,79 @@ const (
 // ValidBotPID reports whether pid may be configured as a bot.
 func ValidBotPID(pid uint32) bool { return pid >= MinBotPID && pid <= MaxBotPID }
 
-// Name is the bot's name in its status and in its team messages (at most 8 characters: the game's name fields).
+// Name is the bot's default name in its status and in its team messages (at most 8 characters: the game's name
+// fields). battle_bot_name overrides it (BotName). Never a player's name.
 const Name = "FFC Bot"
+
+// BotName is the effective bot name: battle_bot_name if it is printable ASCII (cut to 8 characters), else Name.
+func BotName() string {
+	n := ffcmatch.GetConfig().BattleBotName
+	if n == "" {
+		return Name
+	}
+	for _, r := range n {
+		if r < 0x20 || r > 0x7e || r == '|' || r == '\\' || r == '=' || r == ':' {
+			return Name // would break the GP status string or the game's name field
+		}
+	}
+	if len(n) > 8 {
+		n = n[:8]
+	}
+	return n
+}
+
+// AI levels of the serve mode. "boss" exists in the simulator but is slow and no stronger than hard (owner,
+// 2026-12-21): it is played as hard.
+var levels = map[string]bool{"easy": true, "normal": true, "hard": true}
+
+// DefaultLevel is the level when battle_bot_level is unset.
+const DefaultLevel = "hard"
+
+var levelWarned sync.Map // bad battle_bot_level values already logged
+
+// Level is the effective battle_bot_level for every bot match.
+func Level() string {
+	return levelOf(ffcmatch.GetConfig().BattleBotLevel)
+}
+
+func levelOf(v string) string {
+	if v == "" {
+		return DefaultLevel
+	}
+	if levels[v] {
+		return v
+	}
+	if _, seen := levelWarned.LoadOrStore(v, true); !seen {
+		logging.Warn("BATTLEBOT", "battle_bot_level", v, "is not easy, normal or hard; playing hard")
+	}
+	return DefaultLevel
+}
+
+// Ready reports why the bot cannot play right now ("" = it can): the AI binary and its pack must exist and the team
+// pool must load. Checked before the bot reserves a seat, so a missing file never strands a player.
+func Ready() string {
+	c := ffcmatch.GetConfig()
+	if st, err := os.Stat(c.BattleBotSimPath()); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+		return "the AI binary is missing"
+	}
+	if st, err := os.Stat(c.BattleBotPackPath()); err != nil || st.IsDir() {
+		return "the AI data pack is missing"
+	}
+	if _, err := Pool(); err != nil {
+		return "the team pool does not load"
+	}
+	return ""
+}
+
+// AnyoneBot is the bot id that plays Battle with Anyone: the first valid id of battle_bot_profiles (0 if none).
+func AnyoneBot() uint32 {
+	for _, b := range ffcmatch.GetConfig().BattleBotProfiles {
+		if ValidBotPID(b) {
+			return b
+		}
+	}
+	return 0
+}
 
 // Listed reports whether pid is in battle_bot_profiles (a valid bot id), whether or not the switch is on. Used to keep
 // any result against a bot out of ranked even after the feature is switched off.
@@ -95,6 +167,7 @@ func (s State) String() string {
 type Match struct {
 	Host, Bot uint32
 	Started   time.Time
+	Anyone    bool // batch 84: a Battle with Anyone match (else a friend battle)
 
 	state     State
 	stateAt   time.Time
@@ -107,6 +180,7 @@ type Match struct {
 var (
 	ErrOff      = errors.New("battle bot is off or not a bot id")
 	ErrBusy     = errors.New("host already has a bot match")
+	ErrNotHost  = errors.New("host is not on battle_bot_hosts")
 	ErrFull     = errors.New("all bot seats are taken")
 	ErrCooldown = errors.New("host's last bot match ended moments ago")
 )
@@ -147,9 +221,34 @@ func sweepLocked(now time.Time) {
 
 // Begin claims a bot seat for host. It fails when the bot is off or bot is not an active bot, when host already has
 // a bot match (or just finished one), or when battle_bot_max matches are running.
-func Begin(host, bot uint32) (*Match, error) {
+func Begin(host, bot uint32) (*Match, error) { return begin(host, bot, false) }
+
+// BeginAnyone is Begin for a Battle with Anyone searcher (batch 84).
+func BeginAnyone(host, bot uint32) (*Match, error) { return begin(host, bot, true) }
+
+// Mode is "anyone" or "friend".
+func (m *Match) Mode() string {
+	if m.Anyone {
+		return "anyone"
+	}
+	return "friend"
+}
+
+func begin(host, bot uint32, anyone bool) (*Match, error) {
 	if !IsBot(bot) || host == 0 || host == bot {
 		return nil, ErrOff
+	}
+	if hosts := ffcmatch.GetConfig().BattleBotHosts; len(hosts) > 0 {
+		allowed := false
+		for _, h := range hosts {
+			if h == host {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, ErrNotHost
+		}
 	}
 	limit := ffcmatch.GetConfig().BattleBotLimit()
 	now := Now()
@@ -165,9 +264,9 @@ func Begin(host, bot uint32) (*Match, error) {
 	if len(byHost) >= limit {
 		return nil, ErrFull
 	}
-	m := &Match{Host: host, Bot: bot, Started: now, state: Reserving, stateAt: now}
+	m := &Match{Host: host, Bot: bot, Started: now, state: Reserving, stateAt: now, Anyone: anyone}
 	byHost[host] = m
-	logging.Notice("BATTLEBOT", "Bot", aurora.Cyan(bot), "reserving a seat with host", aurora.Cyan(host), "- active", aurora.Cyan(len(byHost)))
+	logging.Notice("BATTLEBOT", "Bot", aurora.Cyan(bot), "reserving a seat with host", aurora.Cyan(host), "("+m.Mode()+") - active", aurora.Cyan(len(byHost)))
 	return m, nil
 }
 
@@ -290,7 +389,7 @@ func endLocked(m *Match, why string, now time.Time) {
 	if m.cookie != 0 && byCookie[m.cookie] == m {
 		delete(byCookie, m.cookie)
 	}
-	logging.Notice("BATTLEBOT", "Bot", aurora.Cyan(m.Bot), "match with host", aurora.Cyan(m.Host), "ended while", was.String()+":", why,
+	logging.Notice("BATTLEBOT", "Bot", aurora.Cyan(m.Bot), m.Mode(), "match with host", aurora.Cyan(m.Host), "ended while", was.String()+":", why,
 		"after", now.Sub(m.Started).Round(time.Second).String())
 }
 

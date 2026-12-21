@@ -22,7 +22,7 @@ import (
 
 // botStatus is the bot's GP status: online (1), its name in the locstring the way the game writes one.
 func botStatus() string {
-	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.Name + "|ip|0|p|0|qm|0"
+	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.BotName() + "|ip|0|p|0|qm|0"
 }
 
 // botGameCodes: the bot's team is US layout, so for now it only plays US consoles. (The relay could transcode it for
@@ -41,6 +41,7 @@ var (
 	botHostState     = qr2.BattleBotHost
 	botPushCookie    = qr2.PushBotNatnegCookie
 	botReserveSearch = qr2.ReserveBotSearchID
+	botReady         = battlebot.Ready // batch 84: the AI binary, its pack and the team pool are there
 )
 
 // sendBotStatusLocked queues the bot's status to g (and notes it, so the DS accepts the bot's messages). Under mutex.
@@ -79,6 +80,10 @@ func (g *GameSpySession) maybeStartBattleBot() {
 	}
 	for _, pid := range g.AuthFriendList {
 		if battlebot.IsBot(pid) {
+			if why := botReady(); why != "" {
+				logging.Warn(g.ModuleName, "Battle bot", aurora.Cyan(pid), "not joining:", why)
+				return
+			}
 			h := botLoopHooks{sleep: botSleep, hostState: botHostState, reserveSearch: botReserveSearch}
 			go startBattleBot(g.User.ProfileId, pid, h)
 			return
@@ -98,7 +103,7 @@ type botLoopHooks struct {
 func startBattleBot(host, bot uint32, h botLoopHooks) {
 	m, err := battlebot.Begin(host, bot)
 	if err != nil {
-		if err != battlebot.ErrBusy && err != battlebot.ErrCooldown {
+		if err != battlebot.ErrBusy && err != battlebot.ErrCooldown && err != battlebot.ErrNotHost {
 			logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
 		}
 		return
@@ -110,6 +115,13 @@ func startBattleBot(host, bot uint32, h botLoopHooks) {
 // match on in botMatchMessage) or the host is no longer hosting for it.
 func botReserve(m *battlebot.Match, h botLoopHooks) {
 	h.sleep(ffcmatch.GetConfig().BattleBotJoinDelay())
+	if friend := otherFriendOnline(m.Host); friend != 0 {
+		// Batch 84 (owner): never take a room a human friend could join. The host may be waiting for that friend.
+		logging.Notice("GPCM:"+uintStr(m.Host), "Battle bot", aurora.Cyan(m.Bot), "not joining: mutual friend",
+			aurora.Cyan(friend), "is online")
+		m.End("a mutual friend of the host is online")
+		return
+	}
 	check := rand.Uint32() | 1
 	m.SetResvCheck(check)
 	searchID := h.reserveSearch()
@@ -243,6 +255,26 @@ func (g *GameSpySession) botMatchMessage(cmd byte, data common.MatchCommandData,
 		sendMessageToSessionBuffer("1", bot, g, resvDenyMsg)
 		mutex.Unlock()
 	}
+}
+
+// otherFriendOnline returns a mutual friend of host who is online in FFC now and is not a bot (0 if none).
+func otherFriendOnline(host uint32) uint32 {
+	mutex.Lock()
+	defer mutex.Unlock()
+	s, ok := sessions[host]
+	if !ok {
+		return 0
+	}
+	for _, pid := range s.AuthFriendList {
+		if pid == host || battlebot.Listed(pid) || battlebot.ValidBotPID(pid) {
+			continue
+		}
+		f, ok := sessions[pid]
+		if ok && f.LoggedIn && f.GameName == ffcGameName && f.isFriendAuthorized(host) {
+			return pid
+		}
+	}
+	return 0
 }
 
 func containsPID(xs []uint32, v uint32) bool {

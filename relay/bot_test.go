@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"wwfc/battlebot"
+	"wwfc/battlebot/fakesim"
 	"wwfc/ffcmatch"
 	"wwfc/relay/gt2"
 	"wwfc/relay/xplay"
@@ -170,26 +171,66 @@ func (d *simDS) readFrameBy(deadline time.Time) (gt2.Frame, bool) {
 
 func setBotTimingForTest(t *testing.T) {
 	t.Helper()
-	saved := []time.Duration{botKeepaliveEvery, botFirstTurnWait, botMenuDelay, botEndTurnDelay, botCloseDelay, botCloseWait}
-	botKeepaliveEvery, botFirstTurnWait, botMenuDelay, botEndTurnDelay = 150*time.Millisecond, 400*time.Millisecond, 30*time.Millisecond, 80*time.Millisecond
+	saved := []time.Duration{botKeepaliveEvery, botMenuDelay, botActDelay, botCloseDelay, botCloseWait}
+	botKeepaliveEvery, botMenuDelay, botActDelay = 150*time.Millisecond, 30*time.Millisecond, 80*time.Millisecond
 	botCloseDelay, botCloseWait = 50*time.Millisecond, time.Second
 	t.Cleanup(func() {
-		botKeepaliveEvery, botFirstTurnWait, botMenuDelay, botEndTurnDelay, botCloseDelay, botCloseWait =
-			saved[0], saved[1], saved[2], saved[3], saved[4], saved[5]
+		botKeepaliveEvery, botMenuDelay, botActDelay, botCloseDelay, botCloseWait = saved[0], saved[1], saved[2], saved[3], saved[4]
 	})
 }
 
 const testBot = uint32(999000001)
 
-func botConfigForTest(t *testing.T, battles int) {
+// TestMain lets the test binary run as the fake serve process (battlebot/fakesim).
+func TestMain(m *testing.M) {
+	fakesim.Main()
+	os.Exit(m.Run())
+}
+
+// testPool is a small team pool in the bot_teams.json format (two lists).
+const testPool = `{"boss":[{"rank_in_list":1,"rows":[93,128,137],"kaseki":[904,904,904]}],
+ "daily":[{"rank_in_list":1,"rows":[98,128,137],"kaseki":[904,904,904]},{"rank_in_list":2,"rows":[33,140,144]}]}`
+
+// botConfigForTest switches the bot on with a temporary team pool and the fake serve process (fakeEnv: its FAKE_*
+// settings).
+func botConfigForTest(t *testing.T, battles int, fakeEnv ...string) {
 	t.Helper()
-	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: battles})
+	pool := filepath.Join(t.TempDir(), "teams.json")
+	if err := os.WriteFile(pool, []byte(testPool), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: battles,
+		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 2000, BattleBotMemMB: -1}) // a Go fake cannot run under RLIMIT_AS
 	battlebot.ResetForTest()
+	battlebot.ResetPoolForTest()
+	savedCmd := battlebot.SimCommand
+	battlebot.SimCommand = func(ffcmatch.Config) (string, []string, []string) {
+		return fakesim.Command("TestFakeServeNoop", fakeEnv...)
+	}
 	t.Cleanup(func() {
+		battlebot.SimCommand = savedCmd
 		ffcmatch.SetConfigForTest(ffcmatch.Default)
 		battlebot.ResetForTest()
+		battlebot.ResetPoolForTest()
+		waitSims(t)
 	})
 }
+
+// waitSims waits until every AI process of the test has gone.
+func waitSims(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for battlebot.SimsRunning() != 0 {
+		if time.Now().After(deadline) {
+			t.Errorf("%d AI processes still running", battlebot.SimsRunning())
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestFakeServeNoop is the test the fake serve process runs as (fakesim.Main has already taken over then).
+func TestFakeServeNoop(t *testing.T) {}
 
 // startBotMatch brings up a relay with one registered bot match for host and connects the simulated host DS.
 func startBotMatch(t *testing.T, host uint32) (*Relay, *battlebot.Match, *simDS) {
@@ -205,7 +246,9 @@ func startBotMatch(t *testing.T, host uint32) (*Relay, *battlebot.Match, *simDS)
 	if !m.Negotiate(0xc0ffee, net.IPv4(127, 0, 0, 1)) {
 		t.Fatal("negotiate")
 	}
-	r.ExpectBot(0xc0ffee, host, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m)
+	if err := r.ExpectBot(0xc0ffee, host, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m); err != nil {
+		t.Fatal(err)
+	}
 	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 7)}
 	ds.handshake()
 	return r, m, ds
@@ -243,6 +286,11 @@ func (d *simDS) lobby(first bool) {
 	if _, ok := xplay.TranscodeMessage(f[0].body, xplay.US, xplay.US); !ok {
 		d.t.Fatal("bot team fails the relay's own message check")
 	}
+	for i := 0; i < 5; i++ {
+		if binary.LittleEndian.Uint16(f[0].body[0xd4+4*i:]) != 1 || binary.LittleEndian.Uint16(f[0].body[0xd6+4*i:]) == 0 {
+			d.t.Fatalf("bot team vivosaur list %x", f[0].body[0xd4:0xe8])
+		}
+	}
 	d.sendApp(dsf("go"))
 	d.expect(idGo)
 	d.sendApp(append(dsf("scene"), mustHex(dsBundleHex)...))
@@ -259,8 +307,9 @@ func (d *simDS) lobby(first bool) {
 	d.expect(idSideReady)
 }
 
-// botTurn: the host's 0x100b9 opens a bot command: the bot answers 0x100b9, opens its menu, ends its turn.
-func (d *simDS) botTurn() {
+// botCommand: the host's 0x100b9 opens a bot command: the bot answers 0x100b9, opens its menu, then sends what its AI
+// chose (ids). After an end turn the host closes its menu.
+func (d *simDS) botCommand(ids ...uint32) []gameFrame {
 	d.t.Helper()
 	d.sendApp(dsf("turnReady"))
 	d.expect(idTurnReady)
@@ -268,11 +317,40 @@ func (d *simDS) botTurn() {
 	if f[0].body[4] != 1 {
 		d.t.Fatalf("bot menu flag %x", f[0].body)
 	}
-	f = d.expect(idEndTurn, idMenu)
-	if f[1].body[4] != 0 {
-		d.t.Fatalf("bot menu flag after its end turn %x", f[1].body)
+	f = d.expect(ids...)
+	if ids[0] == idEndTurn {
+		if f[1].body[4] != 0 {
+			d.t.Fatalf("bot menu flag after its end turn %x", f[1].body)
+		}
+		d.sendApp(dsf("menuClose"))
 	}
-	d.sendApp(dsf("menuClose"))
+	return f
+}
+
+// botTurn: the fake AI's turn: move, attack, end turn (three commands).
+func (d *simDS) botTurn() {
+	d.t.Helper()
+	d.botCommand(idAction2)
+	d.botCommand(idAction)
+	d.botCommand(idEndTurn, idMenu)
+}
+
+// expectEventually reads the bot's messages until one holds a frame with id (other game messages are skipped).
+func (d *simDS) expectEventually(id uint32) gameFrame {
+	d.t.Helper()
+	for i := 0; i < 50; i++ {
+		kind, data := d.next()
+		if kind != 1 {
+			continue
+		}
+		for _, f := range gameFrames(data) {
+			if f.id == id {
+				return f
+			}
+		}
+	}
+	d.t.Fatalf("no %#x from the bot", id)
+	return gameFrame{}
 }
 
 // hostCommand: one command of the host's own turn (menu, action).
@@ -286,7 +364,7 @@ func (d *simDS) hostCommand(action string) {
 
 func TestBattleBotFullSession(t *testing.T) {
 	setBotTimingForTest(t)
-	botConfigForTest(t, 2)
+	botConfigForTest(t, 2) // fake AI: the host moves first in battle 1, the bot in battle 2
 	dir := t.TempDir()
 	savedDir := RecordDir
 	RecordDir = dir
@@ -300,7 +378,7 @@ func TestBattleBotFullSession(t *testing.T) {
 	ds.dwcHandshake()
 	ds.lobby(true)
 
-	// Battle 1. The host has the first command: it opens its menu at once, so the bot just answers 0x100b9.
+	// Battle 1. The host has the first command (the AI says so): it opens its menu, so the bot just answers 0x100b9.
 	ds.hostCommand("move")
 	ds.hostCommand("attack")
 	ds.sendApp(dsf("turnReady"))
@@ -323,13 +401,9 @@ func TestBattleBotFullSession(t *testing.T) {
 	ds.expect(idPost) // both chose rematch: the second 0x100b2
 	ds.sendApp(dsf("rematch"))
 
-	// Battle 2. The host waits: after botFirstTurnWait with no sign from it, the bot takes the first command.
+	// Battle 2. The AI has the first command: move, attack (two commands), end turn.
 	ds.lobby(false)
-	ds.sendApp(dsf("turnReady"))
-	ds.expect(idTurnReady)
-	f = ds.expect(idMenu)
-	f = ds.expect(idEndTurn, idMenu)
-	ds.sendApp(dsf("menuClose"))
+	ds.botTurn()
 	ds.hostCommand("attack")
 	ds.sendApp(dsf("giveUp"))
 	ds.sendApp(dsf("rematch"))
@@ -377,6 +451,9 @@ func TestBattleBotFullSession(t *testing.T) {
 	s := head.Summary
 	if s.BattleBot != testBot || s.Ranked == nil || *s.Ranked || s.Legs[1].Role != "bot" || s.Legs[1].MessagesIn == 0 {
 		t.Fatalf("record summary: bot %d ranked %v role %q bot msgs %d", s.BattleBot, s.Ranked, s.Legs[1].Role, s.Legs[1].MessagesIn)
+	}
+	if s.BotLevel != "hard" || s.BotMode != "friend" || !strings.HasPrefix(s.BotTeam, "teams/") {
+		t.Fatalf("record summary: level %q mode %q team %q", s.BotLevel, s.BotMode, s.BotTeam)
 	}
 }
 
@@ -436,7 +513,9 @@ func TestBattleBotHostNeverConnects(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Negotiate(0xbeef, net.IPv4(127, 0, 0, 1))
-	r.ExpectBot(0xbeef, 600000103, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m)
+	if err := r.ExpectBot(0xbeef, 600000103, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
 	r.mu.Lock()
 	left := len(r.active) + len(r.pairs)
@@ -456,7 +535,9 @@ func TestBattleBotHostPinned(t *testing.T) {
 	defer r.Close()
 	m, _ := battlebot.Begin(600000104, testBot)
 	m.Negotiate(0xfeed, net.IPv4(127, 0, 0, 1))
-	r.ExpectBot(0xfeed, 600000104, net.IPv4(10, 9, 8, 7), xplay.US, testBot, m) // host is elsewhere
+	if err := r.ExpectBot(0xfeed, 600000104, net.IPv4(10, 9, 8, 7), xplay.US, testBot, m); err != nil { // host is elsewhere
+		t.Fatal(err)
+	}
 	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), 600000104, 8)}
 	defer ds.conn.Close()
 	ds.handshake()
@@ -479,3 +560,82 @@ func waitFor(t *testing.T, cond func() bool) {
 
 // sendUnreliableRaw sends raw unreliable app data (no GT2 header), as the DS sends its 0x83.
 func (c *simConsole) sendUnreliableRaw(b []byte) { _, _ = c.conn.Write(b) }
+
+// The AI process fails mid-battle (dies, hangs past battle_bot_decision_ms, answers garbage or a message it may not
+// send): the bot gives up cleanly (0x100e5, the host wins), quits after the host's 0x100b2, and the process is gone.
+func TestBattleBotAIFailureGivesUp(t *testing.T) {
+	for i, mode := range []string{"die_on_choose", "hang_on_choose", "garbage_on_choose", "bad_wire"} {
+		t.Run(mode, func(t *testing.T) {
+			setBotTimingForTest(t)
+			botConfigForTest(t, 3, "FAKE_MODE="+mode, "FAKE_FIRST=1")
+			c := ffcmatch.GetConfig()
+			c.BattleBotDecisionMs = 400
+			ffcmatch.SetConfigForTest(c)
+			r, m, ds := startBotMatch(t, 600000110+uint32(i))
+			defer r.Close()
+			defer ds.conn.Close()
+			ds.dwcHandshake()
+			ds.lobby(true)
+			ds.sendApp(dsf("turnReady"))
+			f := ds.expectEventually(idEnd)
+			if u32at(f.body, 4) != 0 || f.body[8] != 1 {
+				t.Fatalf("bot give-up %x: want host wins, gave up", f.body)
+			}
+			ds.sendApp(dsf("rematch"))
+			if f = ds.expectEventually(idPost); f.body[8] != 0 {
+				t.Fatalf("after giving up the bot must quit: %x", f.body)
+			}
+			waitFor(t, func() bool { return m.Ended() && battlebot.SimsRunning() == 0 })
+		})
+	}
+}
+
+// The AI process will not even start: the bot never sends a lobby team; it closes the session instead of hanging.
+func TestBattleBotAIStartFailureCloses(t *testing.T) {
+	setBotTimingForTest(t)
+	botConfigForTest(t, 3, "FAKE_MODE=die_on_start")
+	r, m, ds := startBotMatch(t, 600000120)
+	defer r.Close()
+	defer ds.conn.Close()
+	ds.dwcHandshake()
+	ds.sendApp(dsf("ready"))
+	ds.expect(idReady)
+	ds.sendApp(mustHex(dsTeamHex))
+	for {
+		fr, ok := ds.readFrame()
+		if !ok {
+			t.Fatal("no GT2 Close from the bot")
+		}
+		if fr.Type == gt2.TypeClose {
+			break
+		}
+		if fr.Type == gt2.TypeAppReliable && len(fr.Payload) > 8 && bytes.Contains(fr.Payload, []byte{0xb4, 0, 1, 0}) {
+			t.Fatal("the bot sent a lobby team without an AI")
+		}
+	}
+	_, _ = ds.conn.Write(gt2.BuildUnreliableControl(0, gt2.TypeClosed, nil))
+	waitFor(t, func() bool { return m.Ended() && battlebot.SimsRunning() == 0 })
+}
+
+// A knockout the AI saw coming: the host announces it with 0x100e5 (not a give-up) and the bot echoes it.
+func TestBattleBotKnockout(t *testing.T) {
+	setBotTimingForTest(t)
+	botConfigForTest(t, 1, "FAKE_FIRST=1", "FAKE_KO_TURNS=1")
+	r, m, ds := startBotMatch(t, 600000121)
+	defer r.Close()
+	defer ds.conn.Close()
+	ds.dwcHandshake()
+	ds.lobby(true)
+	ds.botTurn()
+	time.Sleep(100 * time.Millisecond) // the AI's "ko" answer
+	ko := frameBody([]byte{0xe5, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0})
+	ds.sendApp(ko)
+	if f := ds.expect(idEnd); f[0].body[8] != 0 || u32at(f[0].body, 4) != 1 {
+		t.Fatalf("bot KO echo %x", f[0].body)
+	}
+	ds.sendApp(dsf("rematch"))
+	if f := ds.expect(idPost); f[0].body[8] != 0 {
+		t.Fatalf("battle_bot_battles 1: the bot quits, got %x", f[0].body)
+	}
+	waitFor(t, func() bool { return m.Ended() })
+}

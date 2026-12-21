@@ -101,27 +101,110 @@ type Config struct {
 	RelayAllPercent int `json:"relay_all_percent"`
 
 	// Battle bot (batch 83, proof of concept, package battlebot): a player who adds a bot profile's friend code and
-	// hosts a friend battle gets the server as the opponent. The server joins as the guest through the relay and
-	// fields a fixed legal team; it only ends its turn (no AI yet). Off unless battle_bot is true AND
+	// hosts a friend battle gets the server as the opponent. The server joins as the guest through the relay; since
+	// batch 84 it fields a random pool team and plays with the ffc_replay AI (serve mode). Off unless battle_bot is true AND
 	// battle_bot_profiles lists at least one id; it also needs the relay running (relay_listen_addr and
 	// relay_public_endpoint). Read live. Battles against a bot never count for ranked.
 	BattleBot         bool     `json:"battle_bot"`
 	BattleBotProfiles []uint32 `json:"battle_bot_profiles"` // bot profile ids (999000000..999099999: no player can hold one)
 	// BattleBotMax: at most this many bot matches at once (reserving, connecting or playing). <= 0 = 3.
 	BattleBotMax int `json:"battle_bot_max"`
-	// BattleBotJoinDelayMs: how long after a player starts hosting a friend battle the bot reserves a seat, so a
-	// human friend who joins first is never displaced. <= 0 = 8000.
+	// BattleBotJoinDelayMs: how long after a player starts hosting a friend battle the bot reserves a seat. <= 0 =
+	// 2000 (batch 84; was 8000). The bot also never joins while another (human) mutual friend of the host is online.
 	BattleBotJoinDelayMs int `json:"battle_bot_join_delay_ms"`
 	// BattleBotBattles: battles per session; after that many the bot answers "quit" instead of "rematch". <= 0 = 3.
 	BattleBotBattles int `json:"battle_bot_battles"`
+
+	// Batch 84: real AI moves, a random team from a pool, Battle with Anyone. Every key read live.
+	// BattleBotSim / BattleBotPack: the ffc_replay binary run in serve mode (one process per bot match) and its data
+	// pack. "" = DefaultBattleBotSim / DefaultBattleBotPack.
+	BattleBotSim  string `json:"battle_bot_sim"`
+	BattleBotPack string `json:"battle_bot_pack"`
+	// BattleBotTeams: team pool files (bot_teams.json format: any number of named lists of {"rows":[a,b,c],
+	// "kaseki":[...]} plus optional "roster_rows"/"roster_kaseki" (all five); every list counts). Empty =
+	// [DefaultBattleBotTeams], the 150 tournament teams. BattleBotTeamLists: only these list names (empty = all lists).
+	BattleBotTeams     []string `json:"battle_bot_teams"`
+	BattleBotTeamLists []string `json:"battle_bot_team_lists"`
+	// BattleBotName: the bot's name (status, team messages); ASCII, at most 8 characters. "" = "FFC Bot".
+	BattleBotName string `json:"battle_bot_name"`
+	// BattleBotLevel: the AI level for every bot match: easy, normal or hard. "" = hard; "boss" is treated as hard.
+	BattleBotLevel string `json:"battle_bot_level"`
+	// BattleBotHosts (batch 84 v2, builder review): when non-empty, the bot joins only these host profile ids (friend
+	// battles and Battle with Anyone), for a scoped live test. Empty = any eligible host.
+	BattleBotHosts []uint32 `json:"battle_bot_hosts"`
+	// BattleBotDecisionMs: the longest the AI may take for one answer before the bot gives up. <= 0 = 5000.
+	BattleBotDecisionMs int `json:"battle_bot_decision_ms"`
+	// BattleBotMemMB: address-space limit (RLIMIT_AS) of each AI process in MB. 0 = 512; < 0 = no limit.
+	BattleBotMemMB int `json:"battle_bot_mem_mb"`
+	// BattleBotAnyone: the bot also joins a lone Battle with Anyone searcher (as the guest). Off unless true.
+	BattleBotAnyone bool `json:"battle_bot_anyone"`
+	// BattleBotAnyoneWaitMs: how long a player must have been searching before the bot joins (0 = at once). The
+	// bot never joins while another searcher is visible.
+	BattleBotAnyoneWaitMs int `json:"battle_bot_anyone_wait_ms"`
 }
 
 // Battle bot defaults (used when a key is missing or <= 0).
 const (
 	DefaultBattleBotMax         = 3
-	DefaultBattleBotJoinDelayMs = 8000
+	DefaultBattleBotJoinDelayMs = 2000
 	DefaultBattleBotBattles     = 3
+	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay"
+	DefaultBattleBotPack        = "/opt/ffc-replay/ffc_replay_usa.pack"
+	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
+	DefaultBattleBotDecisionMs  = 5000
+	DefaultBattleBotMemMB       = 512
 )
+
+// BattleBotSimPath is the effective battle_bot_sim.
+func (c Config) BattleBotSimPath() string {
+	if c.BattleBotSim == "" {
+		return DefaultBattleBotSim
+	}
+	return c.BattleBotSim
+}
+
+// BattleBotPackPath is the effective battle_bot_pack.
+func (c Config) BattleBotPackPath() string {
+	if c.BattleBotPack == "" {
+		return DefaultBattleBotPack
+	}
+	return c.BattleBotPack
+}
+
+// BattleBotTeamFiles is the effective battle_bot_teams.
+func (c Config) BattleBotTeamFiles() []string {
+	if len(c.BattleBotTeams) == 0 {
+		return []string{DefaultBattleBotTeams}
+	}
+	return c.BattleBotTeams
+}
+
+// BattleBotDecision is the effective battle_bot_decision_ms.
+func (c Config) BattleBotDecision() time.Duration {
+	if c.BattleBotDecisionMs <= 0 {
+		return DefaultBattleBotDecisionMs * time.Millisecond
+	}
+	return time.Duration(c.BattleBotDecisionMs) * time.Millisecond
+}
+
+// BattleBotMemBytes is the effective battle_bot_mem_mb in bytes (0 = no limit).
+func (c Config) BattleBotMemBytes() uint64 {
+	switch {
+	case c.BattleBotMemMB < 0:
+		return 0
+	case c.BattleBotMemMB == 0:
+		return DefaultBattleBotMemMB << 20
+	}
+	return uint64(c.BattleBotMemMB) << 20
+}
+
+// BattleBotAnyoneWait is battle_bot_anyone_wait_ms (0 = join at once).
+func (c Config) BattleBotAnyoneWait() time.Duration {
+	if c.BattleBotAnyoneWaitMs <= 0 {
+		return 0
+	}
+	return time.Duration(c.BattleBotAnyoneWaitMs) * time.Millisecond
+}
 
 // BattleBotLimit is the effective battle_bot_max.
 func (c Config) BattleBotLimit() int {
@@ -278,6 +361,19 @@ func SetConfigForTest(c Config) {
 	mu.Lock()
 	cfg, cfgCheck = c, Now().Add(time.Hour)
 	mu.Unlock()
+}
+
+// SearchElapsed is how long pid has been searching in Battle with Anyone (its first query of the current search,
+// as Apply saw it); ok=false when it is not searching.
+func SearchElapsed(pid string) (time.Duration, bool) {
+	now := Now()
+	mu.Lock()
+	defer mu.Unlock()
+	s := searchers[pid]
+	if s == nil || now.Sub(s.last) > SearchGap {
+		return 0, false
+	}
+	return now.Sub(s.first), true
 }
 
 // NoteMatch records that a and b were just matched (QR2 group join).

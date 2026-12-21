@@ -21,7 +21,9 @@ func botOn(t *testing.T, on bool) {
 	c := ffcmatch.Config{BattleBotProfiles: []uint32{testBotPID}, BattleBot: on}
 	ffcmatch.SetConfigForTest(c)
 	battlebot.ResetForTest()
-	t.Cleanup(func() { ffcmatch.SetConfigForTest(ffcmatch.Default); battlebot.ResetForTest() })
+	savedReady := botReady
+	botReady = func() string { return "" } // the AI files are checked by battlebot's own tests
+	t.Cleanup(func() { botReady = savedReady; ffcmatch.SetConfigForTest(ffcmatch.Default); battlebot.ResetForTest() })
 }
 
 func botPlayer(t *testing.T, idx uint64, pid uint32) *GameSpySession {
@@ -167,4 +169,80 @@ func TestBattleBotRefusesReservationToIt(t *testing.T) {
 		t.Fatalf("no RESV_DENY: %q", g.WriteBuffer)
 	}
 	noErrorSent(t, 800834, "reservation to the bot")
+}
+
+// Batch 84: the bot never takes a room while another (human) mutual friend of the host is online; it logs the skip
+// and frees the seat. A friend who has not added the host back, or a bot id, does not count.
+func TestBattleBotSkipsWhenFriendOnline(t *testing.T) {
+	botOn(t, true)
+	g := botPlayer(t, 800840, 600000840)
+	addBot(g)
+	f := botPlayer(t, 800841, 600000841)
+	mutex.Lock()
+	g.FriendList = append(g.FriendList, f.User.ProfileId)
+	g.AuthFriendList = append(g.AuthFriendList, f.User.ProfileId)
+	mutex.Unlock()
+
+	run := func() (*battlebot.Match, int) {
+		t.Helper()
+		battlebot.ResetForTest()
+		reserved := 0
+		h := botLoopHooks{sleep: func(time.Duration) {}, reserveSearch: func() uint64 { reserved++; return 4243 },
+			hostState: func(uint32) (qr2.BotHostState, bool) { return qr2.BotHostState{}, false }}
+		m, err := battlebot.Begin(g.User.ProfileId, testBotPID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		savedTries := botResvTries
+		botResvTries = 1
+		botReserve(m, h)
+		botResvTries = savedTries
+		return m, reserved
+	}
+
+	// f has not authorized g: not a mutual friend, the bot goes ahead (and reserves).
+	if m, n := run(); n != 1 || strings.Contains(m.Why(), "friend") {
+		t.Fatalf("one-way friend: reserved %d, ended %q", n, m.Why())
+	}
+	// Mutual and online: skipped before any RESERVATION.
+	mutex.Lock()
+	f.AuthFriendList = append(f.AuthFriendList, g.User.ProfileId)
+	mutex.Unlock()
+	if m, n := run(); n != 0 || !m.Ended() || !strings.Contains(m.Why(), "mutual friend") {
+		t.Fatalf("mutual friend online: reserved %d, ended %v %q", n, m.Ended(), m.Why())
+	}
+	if battlebot.Active() != 0 {
+		t.Fatal("seat not freed")
+	}
+	// The friend logs out: the bot joins again.
+	mutex.Lock()
+	f.LoggedIn = false
+	mutex.Unlock()
+	if m, n := run(); n != 1 || strings.Contains(m.Why(), "friend") {
+		t.Fatalf("friend offline: reserved %d, ended %q", n, m.Why())
+	}
+}
+
+// A JP host never gets the bot (US teams only for now), and the bot needs its AI files.
+func TestBattleBotUSOnlyAndReady(t *testing.T) {
+	botOn(t, true)
+	g := botPlayer(t, 800842, 600000842)
+	addBot(g)
+	g.GameCode = "VDEJ"
+	mutex.Lock()
+	g.maybeStartBattleBot()
+	mutex.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	if battlebot.ByHost(g.User.ProfileId) != nil {
+		t.Fatal("bot joined a JP host")
+	}
+	g.GameCode = "VDEE"
+	botReady = func() string { return "the AI binary is missing" }
+	mutex.Lock()
+	g.maybeStartBattleBot()
+	mutex.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	if battlebot.ByHost(g.User.ProfileId) != nil {
+		t.Fatal("bot joined without its AI")
+	}
 }

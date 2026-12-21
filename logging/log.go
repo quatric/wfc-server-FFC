@@ -6,19 +6,24 @@ import (
 	"io"
 	"log"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/logrusorgru/aurora/v3"
 )
 
 var (
-	logDir   = "./logs"
-	logLevel = 0
+	logDir = "./logs"
+	// logLevel is read by every log call from many goroutines and set at startup (and by tests), so it is atomic
+	// (batch 84 v2: a test changing it raced with a timer goroutine logging).
+	logLevel atomic.Int32
 )
 
 func SetLevel(level int) {
-	logLevel = level
+	logLevel.Store(int32(level))
 }
+
+func level() int { return int(logLevel.Load()) }
 
 func SetOutput(output string) error {
 	switch output {
@@ -48,7 +53,7 @@ func SetOutput(output string) error {
 }
 
 func Notice(module string, arguments ...any) {
-	if logLevel < 1 {
+	if level() < 1 {
 		return
 	}
 
@@ -62,7 +67,7 @@ func Notice(module string, arguments ...any) {
 }
 
 func Error(module string, arguments ...any) {
-	if logLevel < 2 {
+	if level() < 2 {
 		return
 	}
 
@@ -76,7 +81,7 @@ func Error(module string, arguments ...any) {
 }
 
 func Warn(module string, arguments ...any) {
-	if logLevel < 3 {
+	if level() < 3 {
 		return
 	}
 
@@ -90,7 +95,7 @@ func Warn(module string, arguments ...any) {
 }
 
 func Info(module string, arguments ...any) {
-	if logLevel < 4 {
+	if level() < 4 {
 		return
 	}
 
@@ -104,7 +109,7 @@ func Info(module string, arguments ...any) {
 }
 
 func Debug(module string, arguments ...any) {
-	if logLevel < 5 {
+	if level() < 5 {
 		return
 	}
 

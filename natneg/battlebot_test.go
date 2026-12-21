@@ -3,6 +3,8 @@ package natneg
 import (
 	"encoding/binary"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -28,7 +30,12 @@ func (c *connectRec) WriteTo(p []byte, a net.Addr) (int, error) {
 // A battle bot cookie: the host's INIT is answered with CONNECT to the relay (the bot never negotiates), resent until
 // the host acks, and a console other than the host cannot use the cookie.
 func TestBattleBotConnectToRelay(t *testing.T) {
-	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{999000001}})
+	// A team pool of its own: the default pool lives under /opt on the live host only (builder review of batch 84).
+	pool := filepath.Join(t.TempDir(), "teams.json")
+	if err := os.WriteFile(pool, []byte(`{"teams":[{"rows":[93,128,137],"kaseki":[904,904,904],"roster_rows":[93,128,137,53,69],"roster_kaseki":[904,904,904,904,904]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{999000001}, BattleBotTeams: []string{pool}})
 	battlebot.ResetForTest()
 	defer func() { ffcmatch.SetConfigForTest(ffcmatch.Default); battlebot.ResetForTest() }()
 	if err := relay.Start("127.0.0.1:0", "127.0.0.1:27903"); err != nil {

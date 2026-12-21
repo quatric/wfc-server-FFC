@@ -28,6 +28,9 @@ const botTeamHex = "" +
 	"54e60a026400000088030000500061006300680079000000000000000000000000000000000000000000000000000802" +
 	"0000000045e85304be020000"
 
+// Batch 84: the bot no longer sends this bundle (its setup comes from the AI's "team" request); it is kept as the
+// reference bytes of a real side-1 setup (the tests' fake AI answers with them).
+//
 // botBundleHex is the battle start bundle: 0x100ba (side 1, seed at body +0x08, 8-bit name at +0x0c) then the three
 // 0x100d1 battle vivosaurs (side 1, positions 0-2). The seed is replaced with a fresh random value for every battle.
 const botBundleHex = "" +

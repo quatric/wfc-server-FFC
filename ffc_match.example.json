@@ -22,6 +22,16 @@
   "battle_bot": false,
   "battle_bot_profiles": [],
   "battle_bot_max": 3,
-  "battle_bot_join_delay_ms": 8000,
-  "battle_bot_battles": 3
+  "battle_bot_join_delay_ms": 2000,
+  "battle_bot_battles": 3,
+  "battle_bot_sim": "/opt/ffc-replay/ffc_replay",
+  "battle_bot_pack": "/opt/ffc-replay/ffc_replay_usa.pack",
+  "battle_bot_teams": ["/opt/ffc-replay/repo/replay/tournament_teams_150.json"],
+  "battle_bot_team_lists": [],
+  "battle_bot_name": "FFC Bot",
+  "battle_bot_level": "hard",
+  "battle_bot_decision_ms": 5000,
+  "battle_bot_mem_mb": 512,
+  "battle_bot_anyone": false,
+  "battle_bot_anyone_wait_ms": 0
 }

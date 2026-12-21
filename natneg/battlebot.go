@@ -52,7 +52,11 @@ func (session *NATNEGSession) botConnect(moduleName string, host *NATNEGClient, 
 		m.End("bad host address")
 		return
 	}
-	r.ExpectBot(session.Cookie, m.Host, ip, reg, m.Bot, m)
+	if err := r.ExpectBot(session.Cookie, m.Host, ip, reg, m.Bot, m); err != nil {
+		logging.Warn(moduleName, "Battle bot cannot play:", err.Error())
+		m.End("cannot play: " + err.Error())
+		return
+	}
 	session.RelayEndpoint = r.Endpoint()
 
 	botIndex := byte(1)
