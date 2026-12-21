@@ -153,3 +153,29 @@ func TestTrioModelMatchesTable(t *testing.T) {
 		t.Fatalf("Predict = %v, predict_trio.py gives 0.734092926103629", p)
 	}
 }
+
+// Best (owner: the best counter every time) is the trio with the highest worst case over the host's ten trios.
+func TestBestIsMaximin(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	m := &TrioModel{nv: 220, w: map[int64]float64{}}
+	for r := 1; r < 220; r++ {
+		m.w[int64(r)] = rng.NormFloat64()
+	}
+	for g := 0; g < 50; g++ {
+		var mine, theirs [5]int
+		perm := rng.Perm(200)
+		for i := 0; i < 5; i++ {
+			mine[i], theirs[i] = perm[i]+1, perm[i+5]+1
+		}
+		best, bw := m.Best(mine, theirs)
+		for _, a := range trios(mine) {
+			w := 2.0
+			for _, b := range trios(theirs) {
+				w = math.Min(w, m.Predict(a, b))
+			}
+			if w > bw+1e-12 {
+				t.Fatalf("game %d: %v has worst case %v > Best %v (%v)", g, a, w, best, bw)
+			}
+		}
+	}
+}

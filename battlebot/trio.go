@@ -214,6 +214,27 @@ func (m *TrioModel) Pick(mine, theirs [5]int) (float64, []TrioChoice) {
 	return v, mix
 }
 
+// Best is the pure maximin trio of mine against theirs: the highest worst-case win probability over the host's ten
+// possible trios (ties: the higher average), and that worst case.
+func (m *TrioModel) Best(mine, theirs [5]int) ([3]int, float64) {
+	ta, tb := trios(mine), trios(theirs)
+	var best [3]int
+	bw, ba := -1.0, -1.0
+	for _, a := range ta {
+		w, sum := 2.0, 0.0
+		for _, b := range tb {
+			p := m.Predict(a, b)
+			w = math.Min(w, p)
+			sum += p
+		}
+		avg := sum / float64(len(tb))
+		if w > bw+1e-12 || (math.Abs(w-bw) <= 1e-12 && avg > ba) {
+			best, bw, ba = a, w, avg
+		}
+	}
+	return best, bw
+}
+
 // Sample draws a trio from a mix (weights renormalised).
 func Sample(mix []TrioChoice, rng *rand.Rand) [3]int {
 	tot := 0.0
@@ -314,7 +335,14 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	if len(mix) == 0 {
 		return [3]int{}, "", errors.New("empty pick mix")
 	}
-	t := Sample(mix, rng)
+	// Owner (2026-12-21): "pick the best counters every time". The default is the single best trio: the one whose
+	// worst result against any three the host can field is highest (ties: the higher average). battle_bot_counterpick_mix
+	// samples the Nash mix instead (less predictable).
+	t, worst := m.Best(mine, opp)
+	how := "best"
+	if ffcmatch.GetConfig().BattleBotCounterPickMix {
+		t, how = Sample(mix, rng), "mix"
+	}
 	in := map[int]bool{t[0]: true, t[1]: true, t[2]: true}
 	var out [3]int
 	n := 0
@@ -327,7 +355,7 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	if n != 3 {
 		return [3]int{}, "", errors.New("picked trio is not in the bot's five")
 	}
-	note := fmt.Sprintf("counter-pick %v vs %v: value %.1f%%, mix", out, opp, 100*v)
+	note := fmt.Sprintf("counter-pick (%s) %v vs %v: worst case %.1f%%, game value %.1f%%, mix", how, out, opp, 100*worst, 100*v)
 	for _, c := range mix {
 		note += fmt.Sprintf(" %v:%.2f", c.Rows, c.P)
 	}
