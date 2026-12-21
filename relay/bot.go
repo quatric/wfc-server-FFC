@@ -145,7 +145,7 @@ type botSession struct {
 // It picks the match's team and starts its AI process; an error (no team, the process cap) registers nothing.
 func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xplay.Region, botPid uint32, m *battlebot.Match) error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	team, extras, err := battlebot.PickTeam(rng)
+	team, extras, err := battlebot.PickTeam(rng, m.Anyone)
 	if err != nil {
 		return err
 	}
@@ -292,6 +292,13 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 		if !b.sentTeam {
 			b.sentTeam = true
 			b.teamWanted = true
+			// Batch 87: in a friend battle the bot fields its three against the host's five (preview only, never the
+			// host's real setup). Battle with Anyone has no pick screen: the pool's strongest three, as listed.
+			if !b.m.Anyone {
+				if opp, ok := battlebot.LobbyRows(body); ok {
+					b.ai.pick(opp)
+				}
+			}
 			b.sendWanted(out)
 		}
 	case idGo:
@@ -416,7 +423,7 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 	if !b.teamWanted && !b.bundleWanted {
 		return
 	}
-	lobby, setup, ok := b.ai.teamReady()
+	lobby, setup, ok, setupOK := b.ai.teamReady()
 	if !ok {
 		return
 	}
@@ -424,8 +431,20 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 		b.teamWanted = false
 		b.sendGame(out, lobby)
 	}
-	if b.bundleWanted && !b.sentBundle {
+	if b.bundleWanted && !b.sentBundle && setupOK {
 		b.bundleWanted, b.sentBundle = false, true
+		if !b.m.Anyone {
+			trio, note := b.ai.lastPick()
+			if note != "" {
+				logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), note)
+			}
+			if b.p.rec != nil && len(b.p.rec.botPicks) < 64 {
+				b.p.rec.botPicks = append(b.p.rec.botPicks, note)
+				if len(b.p.rec.botRows) >= 3 {
+					copy(b.p.rec.botRows[:3], trio[:])
+				}
+			}
+		}
 		seed := b.rng.Uint32() | 1
 		var msg []byte
 		for i, body := range setup {
