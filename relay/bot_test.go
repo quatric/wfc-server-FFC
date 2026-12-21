@@ -1,11 +1,14 @@
 package relay
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -638,4 +641,113 @@ func TestBattleBotKnockout(t *testing.T) {
 		t.Fatalf("battle_bot_battles 1: the bot quits, got %x", f[0].body)
 	}
 	waitFor(t, func() bool { return m.Ended() })
+}
+
+// Batch 87 (builder review of 86): with an AI that answers like ffc_replay 1.2 (five team messages), the bot's lobby
+// team is built on the AI's own 0x100b4 body, never on the recorded-console template.
+func TestBattleBotLobbyFromSimV12(t *testing.T) {
+	setBotTimingForTest(t)
+	botConfigForTest(t, 1, "FAKE_V12=1")
+	r, m, ds := startBotMatch(t, 600000102)
+	defer r.Close()
+	defer ds.conn.Close()
+	ds.dwcHandshake()
+	ds.sendApp(dsf("ready"))
+	ds.expect(idReady)
+	ds.sendApp(mustHex(dsTeamHex))
+	f := ds.expect(idTeam)
+	body := f[0].body
+	if len(body) != 0x2d8 || body[0xf0] != 0xab {
+		t.Fatalf("lobby team not built on the AI's 0x100b4 (len %#x)", len(body))
+	}
+	for i, c := range body[0x20:0xd4] {
+		if c != 0 {
+			t.Fatalf("lobby header byte %#x is %#x: template data", 0x20+i, c)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if binary.LittleEndian.Uint16(body[0xd4+4*i:]) != 1 || binary.LittleEndian.Uint16(body[0xd6+4*i:]) == 0 {
+			t.Fatalf("lobby vivosaur list %x", body[0xd4:0xe8])
+		}
+	}
+	// The battle setup is still the four messages.
+	ds.sendApp(dsf("go"))
+	ds.expect(idGo)
+	ds.sendApp(append(dsf("scene"), mustHex(dsBundleHex)...))
+	ds.expect(idSetup, idVivosaur, idVivosaur, idVivosaur)
+	ds.sendReliable(gt2.TypeClose, nil)
+	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
+}
+
+// writeTrioModelForTest writes a .npz trio model (predict_trio layout: NV, idx, val) with vivosaur weights only.
+func writeTrioModelForTest(t *testing.T, weights map[int]float32) string {
+	t.Helper()
+	npy := func(descr, shape string, data []byte) []byte {
+		h := fmt.Sprintf("{'descr': '%s', 'fortran_order': False, 'shape': %s, }", descr, shape)
+		for (10+len(h)+1)%64 != 0 {
+			h += " "
+		}
+		h += "\n"
+		b := append([]byte("\x93NUMPY\x01\x00"), byte(len(h)), byte(len(h)>>8))
+		return append(append(b, h...), data...)
+	}
+	var idx, val []byte
+	for k, w := range weights {
+		idx = binary.LittleEndian.AppendUint32(idx, uint32(k))
+		val = binary.LittleEndian.AppendUint32(val, math.Float32bits(w))
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, b := range map[string][]byte{
+		"NV.npy":  npy("<i8", "()", binary.LittleEndian.AppendUint64(nil, 220)),
+		"idx.npy": npy("<i4", fmt.Sprintf("(%d,)", len(weights)), idx),
+		"val.npy": npy("<f4", fmt.Sprintf("(%d,)", len(weights)), val),
+	} {
+		w, _ := zw.Create(name)
+		w.Write(b)
+	}
+	zw.Close()
+	p := filepath.Join(t.TempDir(), "trio_model.npz")
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// Batch 87: in a friend battle the bot counter-picks its three of five from the host's lobby preview before it sends
+// its setup. With a model in which two bench vivosaurs dominate, the fielded three change to include them.
+func TestBattleBotCounterPicks(t *testing.T) {
+	setBotTimingForTest(t)
+	botConfigForTest(t, 1)
+	pool := filepath.Join(t.TempDir(), "teams.json")
+	if err := os.WriteFile(pool, []byte(`{"teams":[{"rows":[93,128,137],"kaseki":[904,904,904],"roster_rows":[93,128,137,33,140],"roster_kaseki":[904,904,904,904,904]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	model := writeTrioModelForTest(t, map[int]float32{33: 5, 140: 5, 128: 1, 93: -5})
+	c := ffcmatch.GetConfig()
+	c.BattleBotTeams, c.BattleBotCounterPick = []string{pool}, model
+	ffcmatch.SetConfigForTest(c)
+	battlebot.ResetPoolForTest()
+	r, m, ds := startBotMatch(t, 600000103)
+	defer r.Close()
+	defer ds.conn.Close()
+	ds.dwcHandshake()
+	ds.lobby(true)
+	r.mu.Lock()
+	var b *botSession
+	for _, p := range r.pairs {
+		if p.bot != nil {
+			b = p.bot
+		}
+	}
+	r.mu.Unlock()
+	if b == nil {
+		t.Fatal("no bot session")
+	}
+	trio, note := b.ai.lastPick()
+	if trio != [3]int{128, 33, 140} {
+		t.Fatalf("picked %v (%s), want [128 33 140]", trio, note)
+	}
+	ds.sendReliable(gt2.TypeClose, nil)
+	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
 }

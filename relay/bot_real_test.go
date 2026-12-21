@@ -3,6 +3,7 @@ package relay
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -176,7 +177,12 @@ func TestBattleBotRealAI(t *testing.T) {
 	var over *aiAnswer
 	for step := 0; over == nil; step++ {
 		if step > 1000 || time.Now().After(deadline) {
-			t.Fatalf("no end after %d steps", step)
+			// Batch 87: say why (seen once: 1000 steps with no knockout), with the battle's state from the DS side's AI.
+			var st []string
+			for _, l := range do(map[string]any{"op": "state"}) {
+				st = append(st, fmt.Sprint(map[string]any(l)))
+			}
+			t.Fatalf("no end after %d steps (%d DS / %d bot commands); state: %v", step, dsCmds, botCmds, st)
 		}
 		if botTurn {
 			ds.sendApp(dsf("turnReady"))

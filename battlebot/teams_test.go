@@ -77,7 +77,7 @@ func TestPoolFilesAndPick(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	seen := map[string]bool{}
 	for i := 0; i < 400; i++ {
-		team, extras, err := PickTeam(rng)
+		team, extras, err := PickTeam(rng, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,5 +141,36 @@ func TestBotName(t *testing.T) {
 		if got := BotName(); got != want {
 			t.Fatalf("name %q: got %q want %q", in, got, want)
 		}
+	}
+}
+
+// Batch 87: Battle with Anyone fields one of the battle_bot_anyone_top strongest pool teams.
+func TestStrongestForAnyone(t *testing.T) {
+	var teams []Team
+	for i := 1; i <= 30; i++ {
+		teams = append(teams, Team{ID: fmt.Sprint(i), WinPct: float64(i)})
+	}
+	rng := rand.New(rand.NewSource(1))
+	seen := map[string]bool{}
+	for i := 0; i < 500; i++ {
+		tm := strongest(teams, 3, rng)
+		if tm.WinPct < 28 {
+			t.Fatalf("picked %v, not one of the top 3", tm.WinPct)
+		}
+		seen[tm.ID] = true
+	}
+	if len(seen) != 3 {
+		t.Fatalf("picked %d different teams of the top 3", len(seen))
+	}
+	if strongest(teams, 1, rng).WinPct != 30 {
+		t.Fatal("top 1 is not the strongest")
+	}
+	flat := []Team{{ID: "a"}, {ID: "b"}} // no win figures: any team
+	got := map[string]bool{}
+	for i := 0; i < 100; i++ {
+		got[strongest(flat, 1, rng).ID] = true
+	}
+	if len(got) != 2 {
+		t.Fatal("with no win figures every team should be possible")
 	}
 }

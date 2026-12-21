@@ -138,6 +138,16 @@ type Config struct {
 	BattleBotMemMB int `json:"battle_bot_mem_mb"`
 	// BattleBotAnyone: the bot also joins a lone Battle with Anyone searcher (as the guest). Off unless true.
 	BattleBotAnyone bool `json:"battle_bot_anyone"`
+	// BattleBotAnyoneTop (batch 87): in Battle with Anyone the bot fields one of the pool's this-many strongest teams
+	// (win_pct_vs_field). 0 = DefaultBattleBotAnyoneTop (1: always the strongest, owner 2026-12-21).
+	BattleBotAnyoneTop int `json:"battle_bot_anyone_top"`
+	// BattleBotCounterPick (batch 87): the trio model the bot counter-picks with in friend battles
+	// (ffc-assets replay/counterpick/trio_model.npz). "" = DefaultBattleBotCounterPick, "off" = never counter-pick
+	// (the pool team's own three).
+	BattleBotCounterPick string `json:"battle_bot_counterpick"`
+	// BattleBotCounterPickMix: sample the model's Nash mix instead of always fielding the single best counter
+	// (owner default: the best counter every time).
+	BattleBotCounterPickMix bool `json:"battle_bot_counterpick_mix"`
 	// BattleBotAnyoneWaitMs: how long a player must have been searching before the bot joins (0 = at once). The
 	// bot never joins while another searcher is visible.
 	BattleBotAnyoneWaitMs int `json:"battle_bot_anyone_wait_ms"`
@@ -152,8 +162,29 @@ const (
 	DefaultBattleBotPack        = "/opt/ffc-replay/ffc_replay_usa.pack"
 	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
 	DefaultBattleBotDecisionMs  = 5000
+	DefaultBattleBotAnyoneTop   = 1 // owner: the strongest trio, always
+	DefaultBattleBotCounterPick = "/opt/ffc-replay/repo/replay/counterpick/trio_model.npz"
 	DefaultBattleBotMemMB       = 512
 )
+
+// BattleBotAnyoneTopN is the effective battle_bot_anyone_top.
+func (c Config) BattleBotAnyoneTopN() int {
+	if c.BattleBotAnyoneTop <= 0 {
+		return DefaultBattleBotAnyoneTop
+	}
+	return c.BattleBotAnyoneTop
+}
+
+// BattleBotCounterPickPath is the effective battle_bot_counterpick ("" when off).
+func (c Config) BattleBotCounterPickPath() string {
+	switch c.BattleBotCounterPick {
+	case "":
+		return DefaultBattleBotCounterPick
+	case "off":
+		return ""
+	}
+	return c.BattleBotCounterPick
+}
 
 // BattleBotSimPath is the effective battle_bot_sim.
 func (c Config) BattleBotSimPath() string {
