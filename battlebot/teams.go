@@ -34,6 +34,10 @@ type Team struct {
 	Roster int     // the entry's "roster" number (0 if none)
 	Bench  []Extra // the roster's other two vivosaurs (roster_rows minus the fielded three), when the entry has five
 	Lobby  [5]int  // the five rows of the lobby preview (fielded first), filled by PickTeam
+	// Batch 87: the entry's "win_pct_vs_field" (0 if none; Battle with Anyone fields the strongest) and "formation"
+	// (the serve team op's formation, 0 if none).
+	WinPct    float64
+	Formation int
 }
 
 const (
@@ -50,6 +54,8 @@ type poolEntry struct {
 	Roster       int      `json:"roster"`
 	RosterRows   []int    `json:"roster_rows"`
 	RosterKaseki []int    `json:"roster_kaseki"`
+	WinPct       float64  `json:"win_pct_vs_field"`
+	Formation    int      `json:"formation"`
 }
 
 // ParsePool reads one pool file's content. name is the file's short name (used in team ids); lists, when not empty,
@@ -141,7 +147,7 @@ func (pe poolEntry) team() (Team, bool) {
 			t.Kaseki[i] = pe.Kaseki[i]
 		}
 	}
-	t.Names, t.Roster = pe.Names, pe.Roster
+	t.Names, t.Roster, t.WinPct, t.Formation = pe.Names, pe.Roster, pe.WinPct, pe.Formation
 	// The bench: a five-vivosaur roster holding the fielded three and two others (else none: PickTeam borrows two).
 	if len(pe.RosterRows) == 5 && (len(pe.RosterKaseki) == 0 || len(pe.RosterKaseki) == 5) {
 		var bench []Extra
@@ -244,12 +250,15 @@ func Pool() ([]Team, error) {
 
 // PickTeam returns a random team of the pool and two more vivosaurs (rows not in the team, taken from other pool
 // teams) for the lobby preview, which shows five.
-func PickTeam(rng *rand.Rand) (Team, [2]Extra, error) {
+func PickTeam(rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
 	teams, err := Pool()
 	if err != nil {
 		return Team{}, [2]Extra{}, err
 	}
 	t := teams[rng.Intn(len(teams))]
+	if anyone {
+		t = strongest(teams, ffcmatch.GetConfig().BattleBotAnyoneTopN(), rng)
+	}
 	var extras [2]Extra
 	n := 0
 	used := map[int]bool{t.Rows[0]: true, t.Rows[1]: true, t.Rows[2]: true}
@@ -276,6 +285,24 @@ func PickTeam(rng *rand.Rand) (Team, [2]Extra, error) {
 	}
 	t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
 	return t, extras, nil
+}
+
+// strongest picks at random among the n pool teams with the highest win_pct_vs_field (batch 87, owner: Battle with
+// Anyone has no pick screen, the first three are fielded as listed, so the bot brings its strongest trios). Ties keep
+// pool order. With no win figures in the pool it is any team.
+func strongest(teams []Team, n int, rng *rand.Rand) Team {
+	idx := make([]int, len(teams))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool { return teams[idx[a]].WinPct > teams[idx[b]].WinPct })
+	if n < 1 {
+		n = 1
+	}
+	if n > len(idx) || teams[idx[0]].WinPct == 0 {
+		n = len(idx)
+	}
+	return teams[idx[rng.Intn(n)]]
 }
 
 // Extra is one of the two lobby-only vivosaurs.

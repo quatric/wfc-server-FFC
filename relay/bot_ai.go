@@ -36,6 +36,7 @@ const (
 	aiMsg aiOpKind = iota
 	aiChoose
 	aiReset
+	aiPick // batch 87: counter-pick the fielded three from the host's lobby preview
 )
 
 type aiOp struct {
@@ -43,6 +44,7 @@ type aiOp struct {
 	side int
 	hex  string
 	seq  uint64
+	opp  [5]int // aiPick: the host's five preview rows
 }
 
 // aiAnswer is one choose answer.
@@ -76,6 +78,11 @@ type aiDriver struct {
 	closed   bool
 	lastMs   int
 	decision int
+	// batch 87 counter-pick: picking holds the setup back until the pick for the current lobby is made; picked is the
+	// fielded three of the last pick and pickNote how it was made (for the record and log).
+	picking  bool
+	picked   [3]int
+	pickNote string
 }
 
 // aiQueue bounds the requests waiting for the process (a battle has a few hundred messages; the process keeps up).
@@ -153,7 +160,7 @@ func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time
 // ffc_replay 1.2 on, the simulator's own 0x100b4 lobby body (nil from 1.1, which sends only the four).
 func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []byte, error) {
 	lines, err := d.sim.Do(map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
-		"formation": 0, "name": d.name, "seed": seed, "team_skill": 1}, d.teamTimeout())
+		"formation": d.team.Formation, "name": d.name, "seed": seed, "team_skill": 1}, d.teamTimeout())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -212,7 +219,7 @@ func (d *aiDriver) buildTeam() error {
 	rows := [5]int{d.team.Rows[0], d.team.Rows[1], d.team.Rows[2], d.extras[0].Row, d.extras[1].Row}
 	lobby := buildLobbyTeam(simLobby, d.name, rows, recs)
 	d.mu.Lock()
-	d.setup, d.lobby, d.ready = setup, lobby, true
+	d.setup, d.lobby, d.ready, d.picked = setup, lobby, true, d.team.Rows
 	d.mu.Unlock()
 	return nil
 }
@@ -268,6 +275,8 @@ func (d *aiDriver) do(op aiOp) error {
 		if _, err := d.sim.Do(map[string]any{"op": "reset"}, d.timeout); err != nil {
 			return err
 		}
+	case aiPick:
+		d.counterPick(op.opp)
 	case aiChoose:
 		start := time.Now()
 		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level}, d.timeout)
@@ -399,11 +408,88 @@ func (d *aiDriver) take() *aiAnswer {
 	return a
 }
 
-// teamReady returns the lobby frame and the setup bodies once built.
-func (d *aiDriver) teamReady() (lobby []byte, setup [][]byte, ok bool) {
+// teamReady returns the lobby frame and the setup bodies once built; setupOK is false while a counter-pick for the
+// current lobby is still being made.
+func (d *aiDriver) teamReady() (lobby []byte, setup [][]byte, ok, setupOK bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.lobby, d.setup, d.ready
+	return d.lobby, d.setup, d.ready, d.ready && !d.picking
+}
+
+// pick queues a counter-pick against the host's lobby preview rows. The setup is held until it is made.
+func (d *aiDriver) pick(opp [5]int) {
+	d.mu.Lock()
+	d.picking = true
+	d.mu.Unlock()
+	d.queue(aiOp{kind: aiPick, opp: opp})
+}
+
+// counterPick picks the bot's three of its five against the host's five (battlebot.CounterPick: the trio model's
+// Nash mix, sampled) and rebuilds the setup for them. Any failure keeps the setup already built (the pool team's own
+// three) and is only logged: a missing model never ends a match.
+func (d *aiDriver) counterPick(opp [5]int) {
+	defer func() {
+		d.mu.Lock()
+		d.picking = false
+		d.mu.Unlock()
+	}()
+	mine := d.five()
+	trio, note, err := battlebot.CounterPick(mine, opp, rand.New(rand.NewSource(time.Now().UnixNano())))
+	if err != nil {
+		d.setPickNote("kept the pool team's three: " + err.Error())
+		return
+	}
+	d.mu.Lock()
+	same := trio == d.picked
+	d.mu.Unlock()
+	if same {
+		d.setPickNote(note)
+		return
+	}
+	var kaseki [3]int
+	for i, r := range trio {
+		kaseki[i] = d.kasekiOf(r)
+	}
+	setup, _, err := d.teamRecords(trio, kaseki, uint32(time.Now().UnixNano())|1)
+	if err != nil {
+		d.setPickNote("kept the previous three: the AI did not build the picked team: " + err.Error())
+		return
+	}
+	d.mu.Lock()
+	d.setup, d.picked, d.pickNote = setup, trio, note
+	d.mu.Unlock()
+}
+
+func (d *aiDriver) setPickNote(n string) {
+	d.mu.Lock()
+	d.pickNote = n
+	d.mu.Unlock()
+}
+
+// five is the bot's five lobby rows in lobby order (the pool team's three, then the bench).
+func (d *aiDriver) five() [5]int {
+	return [5]int{d.team.Rows[0], d.team.Rows[1], d.team.Rows[2], d.extras[0].Row, d.extras[1].Row}
+}
+
+func (d *aiDriver) kasekiOf(row int) int {
+	for i, r := range d.team.Rows {
+		if r == row {
+			return d.team.Kaseki[i]
+		}
+	}
+	for _, e := range d.extras {
+		if e.Row == row {
+			return e.Kaseki
+		}
+	}
+	return 904
+}
+
+// lastPick returns the fielded three and how they were picked.
+func (d *aiDriver) lastPick() ([3]int, string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.picked, d.pickNote
 }
 
 // close stops the driver and kills the process.

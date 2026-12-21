@@ -7,7 +7,7 @@
 // the turn until its 0x100e4; who starts alternates per battle, from FAKE_FIRST) and answers move + attack
 // (0x100c9 + 0x100d7) for the first command of a turn, then end turn (0x100e4); after FAKE_KO_TURNS end turns the
 // battle is a knockout. FAKE_MODE makes it misbehave: die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
-// bad_wire.
+// bad_wire. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
 package fakesim
 
 import (
@@ -108,6 +108,19 @@ func Main() {
 					binary.LittleEndian.PutUint32(b[8:], uint32(side))
 					msgs = append(msgs, map[string]string{"id": "0x100d1", "hex": hex.EncodeToString(b)})
 				}
+			}
+			if os.Getenv("FAKE_V12") != "" { // batch 87: ffc_replay 1.2 also answers its own 0x100b4 lobby body
+				lb := make([]byte, 0x2d8)
+				binary.LittleEndian.PutUint32(lb, 0x100b4)
+				binary.LittleEndian.PutUint32(lb[4:], uint32(side))
+				for j, c := range name {
+					if j < 8 {
+						binary.LittleEndian.PutUint16(lb[0x08+2*j:], uint16(c))
+					}
+				}
+				binary.LittleEndian.PutUint32(lb[0x1c:], 0x00050000)
+				lb[0xf0] = 0xab // a marker in bytes the bot does not write: its frame must be built on this body
+				msgs = append(msgs, map[string]string{"id": "0x100b4", "hex": hex.EncodeToString(lb)})
 			}
 			emit(map[string]any{"type": "team", "side": side, "messages": msgs})
 		case "msg":
