@@ -68,6 +68,7 @@ func SimsRunning() int { return int(simCount.Load()) }
 var simStartWait = 10 * time.Second
 
 type simProc struct {
+	exempt bool // batch 90: not a match's process (no seat, no aiSlot)
 	cmd    *exec.Cmd
 	stdin  *os.File
 	lines  chan []byte
@@ -84,15 +85,24 @@ var SimCommand = func(c ffcmatch.Config) (path string, args []string, env []stri
 	return c.BattleBotSimPath(), nil, []string{"FFC_SERVE=1", "FFC_ROM=" + c.BattleBotPackPath(), "PATH=/usr/bin:/bin"}
 }
 
-func startSimProcess() (Sim, error) {
+func startSimProcess() (Sim, error) { return startSim(false) }
+
+// startSimExempt starts an AI process that is not a match's (batch 90: the self-test): it does not take one of the
+// battle_bot_max seats and its requests do not queue for aiSlot, so a self-test never makes a real reservation wait
+// or fail.
+func startSimExempt() (Sim, error) { return startSim(true) }
+
+func startSim(exempt bool) (Sim, error) {
 	c := ffcmatch.GetConfig()
-	if n := simCount.Add(1); int(n) > c.BattleBotLimit() {
-		simCount.Add(-1)
-		return nil, ErrSimFull
+	if !exempt {
+		if n := simCount.Add(1); int(n) > c.BattleBotLimit() {
+			simCount.Add(-1)
+			return nil, ErrSimFull
+		}
 	}
 	ok := false
 	defer func() {
-		if !ok {
+		if !ok && !exempt {
 			simCount.Add(-1)
 		}
 	}()
@@ -152,7 +162,7 @@ func startSimProcess() (Sim, error) {
 			}
 		}
 	}
-	p := &simProc{cmd: cmd, stdin: inW, lines: make(chan []byte, 64), tmp: tmp, exited: make(chan struct{}), quit: make(chan struct{})}
+	p := &simProc{exempt: exempt, cmd: cmd, stdin: inW, lines: make(chan []byte, 64), tmp: tmp, exited: make(chan struct{}), quit: make(chan struct{})}
 	go p.read(outR)
 	go func() {
 		_ = cmd.Wait()
@@ -221,7 +231,7 @@ var (
 )
 
 func (p *simProc) Do(req map[string]any, timeout time.Duration) ([]Line, error) {
-	if op, _ := req["op"].(string); op != "msg" {
+	if op, _ := req["op"].(string); op != "msg" && !p.exempt {
 		select {
 		case aiSlot <- struct{}{}:
 			defer func() { <-aiSlot }()
@@ -282,7 +292,9 @@ func (p *simProc) Close() {
 			}
 			_ = syscall.Kill(-pid, syscall.SIGKILL) // forks left behind
 			os.RemoveAll(p.tmp)
-			simCount.Add(-1)
+			if !p.exempt {
+				simCount.Add(-1)
+			}
 		}()
 	})
 }
