@@ -187,9 +187,37 @@ func TestDropAndPassthrough(t *testing.T) {
 	if !ok || !bytes.Equal(out, unk) {
 		t.Fatal("unknown id should pass through unchanged")
 	}
-	// Same region -> noop.
-	same := buildUS(msgTeam, 2)
+	// Same region (batch 82): checked, and a valid message keeps every byte (its text fields already end in NUL).
+	same := make([]byte, len(buildUS(msgTeam, 2))) // text fields all NUL, like a real message
+	copy(same, buildUS(msgTeam, 2)[:8])
+	for i := 0x30; i < 0x40; i++ {
+		same[i] = 0xAB // some non-text payload that must survive as sent
+	}
 	if out, ok := TranscodeMessage(same, US, US); !ok || !bytes.Equal(out, same) {
-		t.Fatal("same-region should be a noop")
+		t.Fatal("a valid same-region message must pass unchanged")
+	}
+	// Text fields with no NUL get one (only their last halfword changes), and doing it twice changes nothing more.
+	raw := buildUS(msgTeam, 2)
+	out1, ok := TranscodeMessage(raw, US, US)
+	if !ok || len(out1) != len(raw) {
+		t.Fatal("same-region message refused or resized")
+	}
+	if out2, _ := TranscodeMessage(out1, US, US); !bytes.Equal(out1, out2) {
+		t.Fatal("NUL-termination is not stable")
+	}
+	diff := 0
+	for i := range raw {
+		if raw[i] != out1[i] {
+			diff++
+		}
+	}
+	if diff == 0 || diff > 2*16 {
+		t.Fatalf("%d bytes changed; want only text-field endings", diff)
+	}
+	if _, ok := TranscodeMessage(buildUS(msgTeam, 9), US, US); ok {
+		t.Fatal("same-region 0x100b4 with an out-of-range index must be refused (SEC-175)")
+	}
+	if _, ok := TranscodeMessage(buildUS(msgD1, 0)[:50], US, US); ok {
+		t.Fatal("same-region short known message must be refused")
 	}
 }

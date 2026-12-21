@@ -1,6 +1,9 @@
 package xplay
 
-import "encoding/binary"
+import (
+	"bytes"
+	"encoding/binary"
+)
 
 // Cross-region transcoder for the battle messages whose on-the-wire layout differs between the US (VDEE)
 // and JP (VDEJ) games. Both run the same code compiled with shorter text arrays in JP, so each differing
@@ -147,8 +150,13 @@ func runScript(dst, src []byte, from, to Region, segs []seg) bool {
 // returns the (possibly rewritten) body with ok=true to forward, or ok=false to drop it: a known message
 // with the wrong size for the sender's region, or a 0x100b4 whose entry index is out of range (SEC-175).
 // Messages identical in both games, and any unknown id, pass through unchanged.
+//
+// Batch 82: the same checks now run for same-region matches too (from == to): a known message of the wrong size or
+// a 0x100b4 with an out-of-range index is refused, and text fields are rewritten through the same script, which
+// always NUL-terminates them. Before, same-region traffic passed unchecked, so a crafted message reached a stock
+// opponent as sent.
 func TranscodeMessage(body []byte, from, to Region) ([]byte, bool) {
-	if from == to || len(body) < 8 {
+	if len(body) < 8 {
 		return body, true
 	}
 	id := binary.LittleEndian.Uint32(body[0:4])
@@ -165,11 +173,38 @@ func TranscodeMessage(body []byte, from, to Region) ([]byte, bool) {
 	if len(body) != sizeOf(sp.segs, from) {
 		return nil, false // malformed for the sender's region
 	}
+	if from == to {
+		return terminateText(body, from, sp.segs), true // checked; same layout, every other byte left as sent
+	}
 	out := make([]byte, sizeOf(sp.segs, to))
 	if !runScript(out, body, from, to, sp.segs) {
 		return nil, false
 	}
 	return out, true
+}
+
+// terminateText returns a copy of a same-region message whose UTF-16 text fields each hold a NUL: a field with
+// none gets its last halfword set to 0 (batch 82). Nothing else is touched.
+func terminateText(body []byte, r Region, segs []seg) []byte {
+	out := append([]byte(nil), body...)
+	off := 0
+	for _, s := range segs {
+		n := s.size(r)
+		if s.kind == kText && off+n <= len(out) && n >= 2 {
+			field, hasNUL := out[off:off+n], false
+			for i := 0; i+1 < n; i += 2 {
+				if field[i] == 0 && field[i+1] == 0 {
+					hasNUL = true
+					break
+				}
+			}
+			if !hasNUL {
+				field[n-2], field[n-1] = 0, 0
+			}
+		}
+		off += n
+	}
+	return out
 }
 
 // transcodeName handles 0x100ba: 52 bytes in both games; only US->JP shortens the sender name (UTF-8, a
@@ -182,6 +217,8 @@ func transcodeName(body []byte, from, to Region) ([]byte, bool) {
 	out := append([]byte(nil), body...)
 	if from == US && to == JP {
 		truncUTF8(out[nameOff:nameOff+nameLen], 4)
+	} else if f := out[nameOff : nameOff+nameLen]; bytes.IndexByte(f, 0) < 0 {
+		f[len(f)-1] = 0 // batch 82: the name always ends in a NUL, whatever the sender put there
 	}
 	return out, true
 }

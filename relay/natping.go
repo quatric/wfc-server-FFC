@@ -193,3 +193,32 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 		return
 	}
 }
+
+// liveTakeover is how long a connected console must have been silent before another socket of the same player may
+// replace it (batch 82).
+var liveTakeover = 5 * time.Second
+
+// mayClaim reports whether a console at addr may claim profile pid in match p (batch 82). Under the lock.
+func (r *Relay) mayClaim(p *pair, pid uint32, addr *net.UDPAddr) bool {
+	want := p.ipA
+	if pid == p.pidB {
+		want = p.ipB
+	}
+	if want == nil && !p.hasCookie {
+		return true // registered without addresses (tests, old callers): no basis to refuse
+	}
+	if addr == nil {
+		return false
+	}
+	if want != nil && want.Equal(addr.IP) {
+		return true
+	}
+	if p.hasCookie {
+		for _, a := range r.pingAddrs[p.cookie] {
+			if a.IP.Equal(addr.IP) && a.Port == addr.Port {
+				return true
+			}
+		}
+	}
+	return false
+}
