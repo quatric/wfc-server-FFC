@@ -379,6 +379,9 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 		if l.pr != nil && l.pr.firstAccept.IsZero() {
 			l.pr.firstAccept = time.Now()
 		}
+		if l.pr != nil && l.pr.bot != nil {
+			l.pr.bot.accepted() // batch 83
+		}
 		l.flushQueued(out)
 
 	case gt2.TypeServerChallenge:
@@ -464,7 +467,13 @@ func (l *link) resendRange(out *[]outPacket, lo, hi uint16) {
 func (l *link) bindToPair(pid uint32) {
 	p := l.r.pairs[pid]
 	if p == nil {
-		return // no cross-region match registered for this profile: left unbound, nothing forwards
+		p = l.r.botPairFor(l.addr) // batch 83: a bot match's host (whatever id its connect string names)
+		if p == nil {
+			return // no cross-region match registered for this profile: left unbound, nothing forwards
+		}
+	}
+	if p.bot != nil {
+		pid = p.pidA // batch 83: the host is the only console of a bot match, always slot 0
 	}
 	// Batch 82: the profile id in a connect string is public, so it is only accepted from where that player
 	// really is: the IP natneg saw for the profile, or a game socket that sent this session's natneg pings.
@@ -495,6 +504,9 @@ func (l *link) bindToPair(pid uint32) {
 	}
 	p.links[l.idx] = l
 	p.rec.linkUp(l.idx, time.Now())
+	if p.bot != nil {
+		p.bot.linkUp(l)
+	}
 }
 
 // peer returns the other link of this match, or nil if it is not up yet.
@@ -555,6 +567,10 @@ func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]out
 	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
 	now := time.Now()
 	l.rec().messageHeld(l.idx, reliable, kind, msg, now, l.curHold)
+	if l.pr != nil && l.pr.bot != nil && l.idx == 0 {
+		l.pr.bot.receive(reliable, kind, msg, out) // batch 83: the bot is the other side
+		return
+	}
 	pe := l.peer()
 	if pe == nil {
 		if l.pr != nil && len(l.pr.pendingFor[1-l.idx]) < maxQueued {

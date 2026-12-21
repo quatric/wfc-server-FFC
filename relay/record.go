@@ -91,6 +91,7 @@ type recorder struct {
 	dialLeg    int // the leg the relay dialled (the console that waited), -1 if none
 	dialAt     time.Time
 	sameRegion bool      // batch 76: relayed only to be recorded (relay_all)
+	bot        uint32    // batch 83: leg 1 is this battle bot (the relay played it); never ranked
 	last       time.Time // last message from either console: the match's end (eviction comes later)
 }
 
@@ -286,6 +287,8 @@ type Summary struct {
 	SameRegion bool          `json:"same_region"`                // relayed only for recording (relay_all)
 	FirstGone  int           `json:"first_silent_leg"`           // the leg whose console went silent first (-1 unknown); see end_leg
 	Cookie     uint32        `json:"natneg_cookie"`              // batch 81: joins the natneg log lines for this match
+	BattleBot  uint32        `json:"battle_bot,omitempty"`       // batch 83: leg 1 is this bot profile, played by the server
+	Ranked     *bool         `json:"ranked,omitempty"`           // batch 83: false for a bot match (never counts for ranked)
 	EndReason  string        `json:"end_reason"`                 // batch 81: close | closed | idle | stopped_acking | shutdown
 	EndLeg     int           `json:"end_leg"`                    // batch 81: the leg whose console ended it (-1 none)
 	EndMs      float64       `json:"end_ms"`
@@ -317,6 +320,11 @@ func (rc *recorder) summary(end time.Time) Summary {
 		}
 	}
 	s.SameRegion = rc.sameRegion
+	if rc.bot != 0 {
+		no := false
+		s.BattleBot, s.Ranked = rc.bot, &no
+		s.Legs[1].Role = "bot"
+	}
 	s.Cookie, s.EndReason, s.EndLeg, s.EndMs = rc.cookie, rc.endWhy, rc.endLeg, rc.ms(rc.endAt)
 	s.FirstGone = -1
 	if a, b := rc.legs[0].lastHeard, rc.legs[1].lastHeard; !a.IsZero() && !b.IsZero() && !a.Equal(b) {
@@ -349,7 +357,15 @@ func (s Summary) logLine() string {
 		s.Legs[0].PID, s.Legs[0].Region, s.Legs[1].PID, s.Legs[1].Region, s.DurationS, s.OneWayMs, s.OneWayMin,
 		s.Legs[0].RTTMinMs, s.Legs[0].RTTP50NetMs, s.Legs[0].RTTP95Ms, s.Legs[0].Retransmits,
 		s.Legs[1].RTTMinMs, s.Legs[1].RTTP50NetMs, s.Legs[1].RTTP95Ms, s.Legs[1].Retransmits,
-		s.ProcP50Us, s.ProcP99Us, s.Events)
+		s.ProcP50Us, s.ProcP99Us, s.Events) + s.botNote()
+}
+
+// botNote marks a battle bot match in the log line (batch 83).
+func (s Summary) botNote() string {
+	if s.BattleBot == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" | battle bot %d (not ranked)", s.BattleBot)
 }
 
 // finish logs the summary and writes the record. Called once, off the relay lock (the recorder is no longer

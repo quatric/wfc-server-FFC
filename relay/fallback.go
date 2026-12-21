@@ -73,7 +73,7 @@ func DirectFallback(a, b uint32) bool {
 // checkGTUp marks a same-region pair for fallback when natneg handed both consoles the relay but the GT2
 // connection is not up on both links within fallbackGTWait. Called from tick under the relay lock.
 func (r *Relay) checkGTUp(p *pair, now time.Time) {
-	if p.fellBack || p.regA != p.regB || p.superseded || now.Sub(p.created) < fallbackGTWait {
+	if p.fellBack || p.regA != p.regB || p.superseded || p.bot != nil || now.Sub(p.created) < fallbackGTWait {
 		return
 	}
 	if p.links[0] != nil && p.links[0].accepted && p.links[1] != nil && p.links[1].accepted {

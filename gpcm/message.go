@@ -168,8 +168,14 @@ func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 	switch cmd {
 	case common.MatchReservation:
 		g.QR2IP = uint64(msgMatchData.Reservation.PublicIP) | (uint64(msgMatchData.Reservation.PublicPort) << 32)
+		logResvFields(g, msgMatchData)
 	case common.MatchResvOK:
 		g.QR2IP = uint64(msgMatchData.ResvOK.PublicIP) | (uint64(msgMatchData.ResvOK.PublicPort) << 32)
+	}
+
+	if g.isActiveBotFor(uint32(toProfileId)) {
+		g.botMatchMessage(cmd, msgMatchData, uint32(toProfileId), resvDenyMsg) // batch 83: the server plays this friend
+		return
 	}
 
 	if cmd == common.MatchReservation {

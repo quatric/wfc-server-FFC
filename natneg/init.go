@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/logging"
 
@@ -93,6 +94,12 @@ func (session *NATNEGSession) handleInit(conn net.PacketConn, addr net.Addr, buf
 	}
 
 	if !sender.isMapped() {
+		return
+	}
+
+	// Batch 83: a battle bot match: only the host negotiates; natneg answers for the bot (battlebot.go).
+	if m := battlebot.ByCookie(session.Cookie); m != nil {
+		session.botConnect(moduleName, sender, m)
 		return
 	}
 	// logging.Info(moduleName, "Mapped", aurora.BrightCyan(sender.NegotiateIP), aurora.BrightCyan(sender.LocalIP), aurora.BrightCyan(sender.ServerIP))

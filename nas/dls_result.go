@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"strconv"
+	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/logging"
@@ -192,6 +193,12 @@ func dlsResult(ctx context.Context, moduleName string, fields map[string][]byte)
 	if ok, err := db.UserOwnsProfile(userID, r.MyPID); err != nil || !ok {
 		logging.Error(moduleName, "result: profile", aurora.Cyan(r.MyPID), "is not user", aurora.Cyan(userID))
 		return []byte("err owner")
+	}
+	if battlebot.Listed(r.OppPID) {
+		// Batch 83: a battle against the server's bot never counts (it has no users row either; this holds even if one
+		// were made).
+		logging.Notice(moduleName, "result: opponent", aurora.Cyan(r.OppPID), "is a battle bot; not recorded")
+		return []byte("err opponent")
 	}
 	if ok, err := db.ProfileExists(r.OppPID); err != nil || !ok {
 		logging.Error(moduleName, "result: unknown opponent", aurora.Cyan(r.OppPID))

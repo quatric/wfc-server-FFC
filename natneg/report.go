@@ -48,6 +48,7 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 			return
 		}
 		client.Result[client.ConnectingIndex] = result
+		botReport(session.Cookie, result) // batch 83
 		// Batch 79: a relayed attempt that failed sends this pair's retry direct, as soon as the first console
 		// reports it (relay.MarkDirect; cross-region pairs are never sent direct, see relayEndpointFor).
 		if session.RelayEndpoint != "" && result != 1 {

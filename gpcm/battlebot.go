@@ -1,0 +1,269 @@
+package gpcm
+
+import (
+	"math/rand"
+	"strconv"
+	"strings"
+	"time"
+
+	"wwfc/battlebot"
+	"wwfc/common"
+	"wwfc/ffcmatch"
+	"wwfc/logging"
+	"wwfc/qr2"
+
+	"github.com/logrusorgru/aurora/v3"
+)
+
+// Batch 83: the battle bot's GP side (package battlebot has the flow). A bot is a profile id with no session and no
+// users row: to a player who added its friend code it is a mutual friend that is online, and when that player hosts a
+// friend battle the bot reserves a seat as a guest's DS would. Everything here runs only while battle_bot is on and
+// only for ids in battle_bot_profiles; otherwise those ids take the stock path (a friend who is never online).
+
+// botStatus is the bot's GP status: online (1), its name in the locstring the way the game writes one.
+func botStatus() string {
+	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.Name + "|ip|0|p|0|qm|0"
+}
+
+// botGameCodes: the bot's team is US layout, so for now it only plays US consoles. (The relay could transcode it for
+// a Japanese console, as it does for cross-region battles; not tried yet.)
+var botGameCodes = map[string]bool{ffcmatch.GameCodeUS: true}
+
+// Bot reservation timing (vars so tests can shrink them). A guest's DS resends RESERVATION every 3 s.
+var (
+	botResvResend = 3 * time.Second
+	botResvTries  = 10
+	botSleep      = time.Sleep
+)
+
+// qr2 calls (tests replace them).
+var (
+	botHostState     = qr2.BattleBotHost
+	botPushCookie    = qr2.PushBotNatnegCookie
+	botReserveSearch = qr2.ReserveBotSearchID
+)
+
+// sendBotStatusLocked queues the bot's status to g (and notes it, so the DS accepts the bot's messages). Under mutex.
+func (g *GameSpySession) sendBotStatusLocked(bot uint32) {
+	g.recordStatusSent(bot)
+	sendMessageToSessionBuffer("100", bot, g, botStatus())
+}
+
+// botAddFriend is addFriend for a bot id: the bot accepts at once (a real friend's console would on its next login)
+// and is online. Under mutex.
+func (g *GameSpySession) botAddFriend(bot uint32) {
+	if !g.isFriendAdded(bot) {
+		g.FriendList = append(g.FriendList, bot)
+	}
+	if !g.isFriendAuthorized(bot) {
+		g.AuthFriendList = append(g.AuthFriendList, bot)
+		sendMessageToSessionBuffer("4", bot, g, "")
+		if g.isBm1AuthMessageNeeded() {
+			sendMessageToSessionBuffer("1", bot, g, bm1AuthMessage)
+		}
+		logging.Notice(g.ModuleName, "Battle bot", aurora.Cyan(bot), "is now a mutual friend")
+	}
+	g.sendBotStatusLocked(bot)
+}
+
+// isActiveBotFor reports whether pid is a live bot this session may see (switch on, listed id, FFC).
+func (g *GameSpySession) isActiveBotFor(pid uint32) bool {
+	return g.GameName == ffcGameName && battlebot.IsBot(pid)
+}
+
+// maybeStartBattleBot is called when g's GP status becomes 6 (hosting a friend battle): if one of its mutual friends is
+// a bot, the bot reserves a seat after the join delay. Under mutex.
+func (g *GameSpySession) maybeStartBattleBot() {
+	if g.GameName != ffcGameName || !battlebot.On() || !botGameCodes[g.GameCode] {
+		return
+	}
+	for _, pid := range g.AuthFriendList {
+		if battlebot.IsBot(pid) {
+			h := botLoopHooks{sleep: botSleep, hostState: botHostState, reserveSearch: botReserveSearch}
+			go startBattleBot(g.User.ProfileId, pid, h)
+			return
+		}
+	}
+}
+
+// botLoopHooks are the swappable functions the reservation loop uses, copied when the loop starts so the loop never
+// reads the package variables while another goroutine (a test) changes them.
+type botLoopHooks struct {
+	sleep         func(time.Duration)
+	hostState     func(uint32) (qr2.BotHostState, bool)
+	reserveSearch func() uint64
+}
+
+// startBattleBot claims a bot seat for host and runs the reservation (in its own goroutine).
+func startBattleBot(host, bot uint32, h botLoopHooks) {
+	m, err := battlebot.Begin(host, bot)
+	if err != nil {
+		if err != battlebot.ErrBusy && err != battlebot.ErrCooldown {
+			logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
+		}
+		return
+	}
+	botReserve(m, h)
+}
+
+// botReserve waits the join delay, then sends the bot's RESERVATION to the host until it answers (RESV_OK moves the
+// match on in botMatchMessage) or the host is no longer hosting for it.
+func botReserve(m *battlebot.Match, h botLoopHooks) {
+	h.sleep(ffcmatch.GetConfig().BattleBotJoinDelay())
+	check := rand.Uint32() | 1
+	m.SetResvCheck(check)
+	searchID := h.reserveSearch()
+	for try := 0; ; try++ {
+		if m.State() != battlebot.Reserving {
+			return
+		}
+		if try >= botResvTries {
+			m.End("no RESV_OK")
+			return
+		}
+		ready, stop := botHostReady(m.Host, m.Bot, try, h.hostState)
+		if stop != "" {
+			m.End(stop)
+			return
+		}
+		if ready {
+			sendBotReservation(m, searchID, check)
+		}
+		h.sleep(botResvResend)
+	}
+}
+
+// botHostReady checks the host is still hosting a friend battle for the bot. stop != "" ends the match; ready=false
+// waits (its QR2 session is not there yet, or it has not had its own lookup answered: its DS would say RESV_WAIT).
+func botHostReady(host, bot uint32, try int, hostState func(uint32) (qr2.BotHostState, bool)) (ready bool, stop string) {
+	mutex.Lock()
+	s, ok := sessions[host]
+	switch {
+	case !ok || !s.LoggedIn:
+		stop = "the host logged out"
+	case !strings.HasPrefix(s.Status, "|s|6|"):
+		stop = "the host stopped hosting"
+	case !s.isFriendAuthorized(bot):
+		stop = "the bot is no longer the host's friend"
+	}
+	mutex.Unlock()
+	if stop != "" {
+		return false, stop
+	}
+	st, ok := hostState(host)
+	switch {
+	case !ok:
+		return false, ""
+	case st.GameName != "" && st.GameName != ffcGameName:
+		return false, "the host is not playing FFC"
+	case st.MatchType != "" && st.MatchType != "2":
+		return false, "the host's room is not a friend battle"
+	case !st.Alone:
+		return false, "another player joined the host"
+	}
+	return st.SelfLookup || try >= 2, ""
+}
+
+// sendBotReservation sends RESERVATION in the bot's name to the host's DS, the way a guest's DS does over GP (bm 1,
+// "GPCM90vMAT" + command + DWC base64 of the v90 data). The public address is the bot's reserved search ID (the server
+// puts every guest's search ID there); no local address.
+func sendBotReservation(m *battlebot.Match, searchID uint64, check uint32) {
+	data, ok := common.EncodeMatchCommand(common.MatchReservation, common.MatchCommandData{Version: 90, Command: common.MatchReservation,
+		Reservation: &common.MatchCommandDataReservation{
+			MatchType:   3, // as every real FFC friend-battle guest (live logs: "Match type: 0x03")
+			HasPublicIP: true, PublicIP: uint32(searchID & 0xffffffff), PublicPort: uint16(searchID >> 32),
+			IsFriend:         true,
+			LocalPlayerCount: 2, // as every real FFC friend-battle guest (live logs: "Local player count: 2")
+			ResvCheckValue:   check,
+		}})
+	if !ok {
+		m.End("could not encode RESERVATION")
+		return
+	}
+	msg := "GPCM90vMAT" + string(rune(common.MatchReservation)) + common.Base64DwcEncoding.EncodeToString(data)
+	mutex.Lock()
+	defer mutex.Unlock()
+	s, ok := sessions[m.Host]
+	if !ok || !s.LoggedIn {
+		return
+	}
+	if !containsPID(s.RecvStatusFromList, m.Bot) {
+		s.recordStatusSent(m.Bot)
+		sendMessageToSession("100", m.Bot, s, botStatus())
+	}
+	logging.Notice("GPCM:"+uintStr(m.Bot), "Match", aurora.Yellow("RESERVATION"), "to", aurora.BrightCyan(m.Host), "(battle bot)")
+	sendMessageToSession("1", m.Bot, s, msg)
+}
+
+// botMatchMessage handles a match command the host's DS sent to a bot (in place of relaying it to a console).
+// Called without the mutex.
+func (g *GameSpySession) botMatchMessage(cmd byte, data common.MatchCommandData, bot uint32, resvDenyMsg string) {
+	host := g.User.ProfileId
+	m := battlebot.ByHost(host)
+	switch cmd {
+	case common.MatchResvOK:
+		if m == nil || m.Bot != bot || m.State() != battlebot.Reserving {
+			logging.Warn(g.ModuleName, "RESV_OK to battle bot", aurora.Cyan(bot), "with no reservation pending; ignored")
+			return
+		}
+		if data.ResvOK != nil {
+			logging.Info(g.ModuleName, "RESV_OK to battle bot: check", aurora.Cyan(data.ResvOK.ResvCheckValue), "sent",
+				aurora.Cyan(m.ResvCheck()), "max", aurora.Cyan(data.ResvOK.MaxPlayers), "new slot", aurora.Cyan(data.ResvOK.ReceiverNewAID))
+		}
+		st, ok := botHostState(host)
+		if !ok {
+			m.End("the host has no QR2 session at RESV_OK")
+			return
+		}
+		var cookie uint32
+		for i := 0; i < 8; i++ {
+			if c := rand.Uint32(); c != 0 && m.Negotiate(c, st.IP) {
+				cookie = c
+				break
+			}
+		}
+		if cookie == 0 {
+			m.End("no NATNEG cookie")
+			return
+		}
+		go botPushCookie(st.SearchID, cookie, bot)
+	case common.MatchResvDeny:
+		reason := ""
+		if data.ResvDeny != nil {
+			reason = data.ResvDeny.ReasonString
+		}
+		if m != nil && m.Bot == bot {
+			m.End("RESV_DENY " + reason)
+		}
+	case common.MatchResvWait:
+		logging.Info(g.ModuleName, "RESV_WAIT to battle bot", aurora.Cyan(bot), "- it reserves again")
+	case common.MatchReservation:
+		// The DS asked to join the bot as if the bot hosted: it never does. Refuse as for a friend who is offline.
+		mutex.Lock()
+		sendMessageToSessionBuffer("1", bot, g, resvDenyMsg)
+		mutex.Unlock()
+	}
+}
+
+func containsPID(xs []uint32, v uint32) bool {
+	for _, x := range xs {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func uintStr(v uint32) string { return strconv.FormatUint(uint64(v), 10) }
+
+// logResvFields logs the v90 RESERVATION fields a real FFC guest sends that the server does not otherwise show (no
+// addresses), while the battle bot is on, so a live test can compare them with the bot's (batch 83 open question).
+func logResvFields(g *GameSpySession, d common.MatchCommandData) {
+	if d.Version != 90 || d.Reservation == nil || g.GameName != ffcGameName || !battlebot.On() {
+		return
+	}
+	r := d.Reservation
+	logging.Info(g.ModuleName, "RESERVATION fields: type", aurora.Cyan(r.MatchType), "unknown", aurora.Cyan(r.Unknown), "friend",
+		aurora.Cyan(r.IsFriend), "players", aurora.Cyan(r.LocalPlayerCount), "check", aurora.Cyan(r.ResvCheckValue), "user data bytes",
+		aurora.Cyan(len(r.UserData)))
+}
