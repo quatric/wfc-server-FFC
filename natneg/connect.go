@@ -165,7 +165,7 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 			return ""
 		}
 	}
-	r.ExpectPairCookie(sender.Cookie, uint32(a), regionOf(gameA), uint32(b), regionOf(gameB))
+	r.ExpectPairFrom(sender.Cookie, uint32(a), hostIP(sender.ServerIP), regionOf(gameA), uint32(b), hostIP(destination.ServerIP), regionOf(gameB))
 	what := "Cross-region relay for"
 	if !cross {
 		what = "Same-region relay (recording) for"
@@ -277,4 +277,13 @@ func (session *NATNEGSession) handleConnectReply(conn net.PacketConn, addr net.A
 	if client, exists := session.Clients[clientIndex]; exists {
 		client.ConnectAck = true
 	}
+}
+
+// hostIP is the IP of an "ip:port" address, or nil (batch 82: the relay pins each profile to it).
+func hostIP(addr string) net.IP {
+	h, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	return net.ParseIP(h)
 }

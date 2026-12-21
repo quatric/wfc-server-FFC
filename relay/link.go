@@ -3,7 +3,9 @@ package relay
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"wwfc/logging"
@@ -464,6 +466,22 @@ func (l *link) bindToPair(pid uint32) {
 	if p == nil {
 		return // no cross-region match registered for this profile: left unbound, nothing forwards
 	}
+	// Batch 82: the profile id in a connect string is public, so it is only accepted from where that player
+	// really is: the IP natneg saw for the profile, or a game socket that sent this session's natneg pings.
+	if !l.r.mayClaim(p, pid, l.addr) {
+		logging.Warn("RELAY", "a console claimed a profile in a relayed match from another address; refused")
+		return
+	}
+	idx := 0
+	if pid == p.pidB {
+		idx = 1
+	}
+	// Batch 82: a live connection is never taken over by another socket. A real reconnect (the old socket
+	// went silent) may replace it after liveTakeover.
+	if old := p.links[idx]; old != nil && old != l && old.accepted && !old.dead && time.Since(old.lastSeen) < liveTakeover {
+		logging.Warn("RELAY", "a second connection tried to take over a live relayed connection; refused")
+		return
+	}
 	l.pid = pid
 	l.pr = p
 	if pid == p.pidB {
@@ -561,7 +579,18 @@ func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]out
 func (l *link) sendMessage(out *[]outPacket, m queuedMsg) {
 	data := m.data
 	if m.kind == 1 { // game data; DWC kinds 2-4 pass through untouched
-		data = transcodeAppPayload(m.data, m.src, l.region)
+		var bad bool
+		data, bad = transcodeAppPayload(m.data, m.src, l.region)
+		if bad {
+			// Batch 82: a malformed known message (wrong size, out-of-range index) is never passed on. Dropping it
+			// alone would leave the two consoles out of step, so the match is ended cleanly for both.
+			logging.Warn("RELAY", "malformed game message from a console; ending the match")
+			if !l.dead {
+				l.sendUnreliable(out, gt2.TypeClosed, nil) // this console (the receiver) learns the match is over
+			}
+			l.closedWhy(out, "invalid_message") // and so does the sender
+			return
+		}
 	}
 	if m.reliable {
 		l.sendDWC(out, m.kind, data)
@@ -649,11 +678,37 @@ const frameKindApp = 1
 // forwarded unchanged, and a known message that is malformed (or a 0x100b4 with an out-of-range index) is
 // dropped rather than forwarded corrupt. A non-app frame is forwarded verbatim, and anything whose framing
 // cannot be parsed is passed through untouched. The length written back includes the 4-byte header.
-func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
-	if from == to {
-		return payload
+// knownGameIDs are the battle message ids seen in real FFC battles and the decomp's message map. Batch 82 logs the
+// first sighting of any other id (log only, not enforced) so a later batch can refuse unknown ids safely.
+var knownGameIDs = map[uint32]bool{
+	0x100b2: true, 0x100b4: true, 0x100b9: true, 0x100ba: true, 0x100c9: true, 0x100d1: true,
+	0x100d7: true, 0x100e4: true, 0x100e5: true, 0x100e6: true, 0x1013e: true, 0x100fa: true,
+}
+
+var (
+	unknownIDMu   sync.Mutex
+	unknownIDSeen = map[uint32]bool{}
+)
+
+func noteGameID(id uint32) {
+	if knownGameIDs[id] {
+		return
 	}
-	out := make([]byte, 0, len(payload))
+	unknownIDMu.Lock()
+	first := !unknownIDSeen[id] && len(unknownIDSeen) < 256
+	if first {
+		unknownIDSeen[id] = true
+	}
+	unknownIDMu.Unlock()
+	if first {
+		logging.Notice("RELAY", "game message id not in the known list:", fmt.Sprintf("%#x", id))
+	}
+}
+
+// Batch 82: it runs for every match, same-region too, and reports bad=true for a malformed known message instead
+// of silently dropping that frame.
+func transcodeAppPayload(payload []byte, from, to xplay.Region) (out []byte, bad bool) {
+	out = make([]byte, 0, len(payload))
 	i := 0
 	for i+4 <= len(payload) {
 		kind, typ := payload[i], payload[i+1]
@@ -668,10 +723,12 @@ func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 			continue
 		}
 		body := payload[i+4 : frameEnd] // [u32 id][...]
+		if len(body) >= 4 {
+			noteGameID(binary.LittleEndian.Uint32(body))
+		}
 		nb, ok := xplay.TranscodeMessage(body, from, to)
 		if !ok {
-			i = frameEnd // known message, malformed or out-of-range index: drop this frame
-			continue
+			return nil, true // known message, malformed or out-of-range index
 		}
 		nlen := len(nb) + 4 // length field includes the header
 		out = append(out, kind, typ, byte(nlen), byte(nlen>>8))
@@ -681,7 +738,7 @@ func transcodeAppPayload(payload []byte, from, to xplay.Region) []byte {
 	if i < len(payload) {
 		out = append(out, payload[i:]...)
 	}
-	return out
+	return out, false
 }
 
 // ackBytes is an Ack payload: the next seq expected, in GT2 byte order.

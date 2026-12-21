@@ -39,7 +39,8 @@ type pair struct {
 	hasCookie   bool
 	firstAccept time.Time
 	dialed      bool
-	fellBack    bool // batch 79: this pair was marked to go direct next time
+	fellBack    bool   // batch 79: this pair was marked to go direct next time
+	ipA, ipB    net.IP // batch 82: the public IP natneg saw for each profile (nil = not known)
 }
 
 // Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
@@ -126,7 +127,15 @@ func (r *Relay) ExpectPair(pidA uint32, regA xplay.Region, pidB uint32, regB xpl
 // ExpectPairCookie is ExpectPair with the natneg session cookie, which lets the relay find each console's game
 // socket from its natneg pings and connect out to a console that waits for an incoming connection (batch 78).
 func (r *Relay) ExpectPairCookie(cookie uint32, pidA uint32, regA xplay.Region, pidB uint32, regB xplay.Region) {
-	r.expect(&pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now(), cookie: cookie, hasCookie: true})
+	r.ExpectPairFrom(cookie, pidA, nil, regA, pidB, nil, regB)
+}
+
+// ExpectPairFrom is ExpectPairCookie with the public IP natneg saw for each profile (batch 82). A console may then
+// claim a profile on the relay only from that IP, or from a game socket that sent this session's natneg pings
+// (whose cookie only the two players know). Profile ids are public, so the connect string alone proves nothing.
+func (r *Relay) ExpectPairFrom(cookie uint32, pidA uint32, ipA net.IP, regA xplay.Region, pidB uint32, ipB net.IP, regB xplay.Region) {
+	r.expect(&pair{pidA: pidA, pidB: pidB, regA: regA, regB: regB, created: time.Now(), cookie: cookie, hasCookie: true,
+		ipA: ipA, ipB: ipB})
 }
 
 func (r *Relay) expect(p *pair) {
