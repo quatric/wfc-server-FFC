@@ -751,3 +751,32 @@ func TestBattleBotCounterPicks(t *testing.T) {
 	ds.sendReliable(gt2.TypeClose, nil)
 	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
 }
+
+// Batch 87: the bot gives up once a battle has run battle_bot_max_rounds full rounds (here 1: the host's turn, then
+// the bot's), sending 0x100e5 instead of opening another command.
+func TestBattleBotRoundLimit(t *testing.T) {
+	setBotTimingForTest(t)
+	botConfigForTest(t, 1)
+	c := ffcmatch.GetConfig()
+	c.BattleBotMaxRounds = 1
+	ffcmatch.SetConfigForTest(c)
+	r, m, ds := startBotMatch(t, 600000104)
+	defer r.Close()
+	defer ds.conn.Close()
+	ds.dwcHandshake()
+	ds.lobby(true)
+	ds.hostCommand("move")
+	ds.hostCommand("attack")
+	ds.sendApp(dsf("turnReady"))
+	ds.expect(idTurnReady)
+	ds.sendApp(dsf("menuOpen"))
+	ds.sendApp(dsf("endTurn"))
+	ds.expect(idMenu)
+	ds.botTurn() // the bot's end turn completes round 1
+	f := ds.expectEventually(idEnd)
+	if u32at(f.body, 4) != 0 { // the winner: the host
+		t.Fatalf("bot give-up %x", f.body)
+	}
+	ds.sendReliable(gt2.TypeClose, nil)
+	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
+}

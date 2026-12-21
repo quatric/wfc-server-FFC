@@ -148,6 +148,9 @@ type Config struct {
 	// BattleBotCounterPickMix: sample the model's Nash mix instead of always fielding the single best counter
 	// (owner default: the best counter every time).
 	BattleBotCounterPickMix bool `json:"battle_bot_counterpick_mix"`
+	// BattleBotMaxRounds: the bot gives up after this many full rounds of one battle (both sides ended a turn).
+	// 0 = DefaultBattleBotMaxRounds, -1 = no limit.
+	BattleBotMaxRounds int `json:"battle_bot_max_rounds"`
 	// BattleBotAnyoneWaitMs: how long a player must have been searching before the bot joins (0 = at once). The
 	// bot never joins while another searcher is visible.
 	BattleBotAnyoneWaitMs int `json:"battle_bot_anyone_wait_ms"`
@@ -163,6 +166,7 @@ const (
 	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
 	DefaultBattleBotDecisionMs  = 5000
 	DefaultBattleBotAnyoneTop   = 1 // owner: the strongest trio, always
+	DefaultBattleBotMaxRounds   = 50
 	DefaultBattleBotCounterPick = "/opt/ffc-replay/repo/replay/counterpick/trio_model.npz"
 	DefaultBattleBotMemMB       = 512
 )
@@ -173,6 +177,17 @@ func (c Config) BattleBotAnyoneTopN() int {
 		return DefaultBattleBotAnyoneTop
 	}
 	return c.BattleBotAnyoneTop
+}
+
+// BattleBotRoundLimit is the effective battle_bot_max_rounds (0 = no limit).
+func (c Config) BattleBotRoundLimit() int {
+	switch {
+	case c.BattleBotMaxRounds == 0:
+		return DefaultBattleBotMaxRounds
+	case c.BattleBotMaxRounds < 0:
+		return 0
+	}
+	return c.BattleBotMaxRounds
 }
 
 // BattleBotCounterPickPath is the effective battle_bot_counterpick ("" when off).
