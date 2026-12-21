@@ -24,6 +24,7 @@ var (
 var (
 	fallbackMu    sync.Mutex
 	fallbackUntil = map[[2]uint32]time.Time{}
+	fallbackWhy   = map[[2]uint32]string{} // batch 89: the why of the pair's mark, for its next battle record (FallbackWhy)
 )
 
 func pairKey(a, b uint32) [2]uint32 {
@@ -46,11 +47,13 @@ func MarkDirect(a, b uint32, why string) {
 		for key, until := range fallbackUntil {
 			if now.After(until) {
 				delete(fallbackUntil, key)
+				delete(fallbackWhy, key)
 			}
 		}
 	}
 	if len(fallbackUntil) < fallbackMax || already {
 		fallbackUntil[k] = now.Add(fallbackFor)
+		fallbackWhy[k] = why
 	}
 	fallbackMu.Unlock()
 	if !already {
@@ -65,9 +68,20 @@ func DirectFallback(a, b uint32) bool {
 	until, ok := fallbackUntil[pairKey(a, b)]
 	if ok && time.Now().After(until) {
 		delete(fallbackUntil, pairKey(a, b))
+		delete(fallbackWhy, pairKey(a, b))
 		return false
 	}
 	return ok
+}
+
+// FallbackWhy (batch 89): why this pair was last marked to go direct ("" if it is not marked). No addresses.
+func FallbackWhy(a, b uint32) string {
+	fallbackMu.Lock()
+	defer fallbackMu.Unlock()
+	if _, ok := fallbackUntil[pairKey(a, b)]; !ok {
+		return ""
+	}
+	return fallbackWhy[pairKey(a, b)]
 }
 
 // checkGTUp marks a same-region pair for fallback when natneg handed both consoles the relay but the GT2

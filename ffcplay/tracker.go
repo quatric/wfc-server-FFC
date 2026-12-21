@@ -420,6 +420,48 @@ func ReservedWith(host, guest uint32, mtype byte, origin database.BattleOrigin) 
 	t.reservedWith(host, guest, mtype, origin)
 }
 
+// Batch 89: Battle with Anyone. Those reservations go over QR2 (qr2/message.go), where nothing knows the GP sessions
+// the batch 42 flags come from; gpcm installs originLookup (by profile id, under its own lock) at start.
+var (
+	originMu     sync.Mutex
+	originLookup func(a, b uint32) database.BattleOrigin
+)
+
+// SetOriginLookup installs the same-console / same-network lookup ReservedAnyone uses (gpcm, at start).
+func SetOriginLookup(f func(a, b uint32) database.BattleOrigin) {
+	originMu.Lock()
+	originLookup = f
+	originMu.Unlock()
+}
+
+// ReservedAnyone (batch 89): host answered guest's Battle with Anyone RESERVATION with RESV_OK over QR2. Like
+// ReservedWith, with the origin flags looked up here; a repeat of the RESV_OK while the pair is still waiting for its
+// NATNEG result does not end and restart the battle. The caller must not hold a lock the origin lookup could need
+// (qr2 calls it on its own goroutine).
+func ReservedAnyone(host, guest uint32, mtype byte) { t.reservedAnyone(host, guest, mtype) }
+
+func (tr *tracker) reservedAnyone(host, guest uint32, mtype byte) {
+	tr.mu.Lock()
+	on := tr.enabled
+	tr.mu.Unlock()
+	if !on {
+		return
+	}
+	originMu.Lock()
+	f := originLookup
+	originMu.Unlock()
+	var origin database.BattleOrigin
+	if f != nil {
+		origin = f(host, guest) // outside tr.mu: it takes the gpcm lock
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if b := tr.battles[[2]uint32{host, guest}]; b != nil && !b.natnegOK && b.b.NatnegResult == nil {
+		return
+	}
+	tr.reservedLocked(host, guest, mtype, origin)
+}
+
 func (tr *tracker) reserved(host, guest uint32, mtype byte) {
 	tr.reservedWith(host, guest, mtype, database.BattleOrigin{})
 }
@@ -427,6 +469,10 @@ func (tr *tracker) reserved(host, guest uint32, mtype byte) {
 func (tr *tracker) reservedWith(host, guest uint32, mtype byte, origin database.BattleOrigin) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
+	tr.reservedLocked(host, guest, mtype, origin)
+}
+
+func (tr *tracker) reservedLocked(host, guest uint32, mtype byte, origin database.BattleOrigin) {
 	if !tr.enabled || host == 0 || guest == 0 || host == guest {
 		return
 	}
@@ -496,6 +542,62 @@ func (tr *tracker) natnegResult(a, b uint32, result byte) {
 			bt.inMatch[i] = true
 		}
 	}
+}
+
+// NatnegRelay (batch 89): natneg decided how the open battle of profiles a and b connects: its session cookie, the
+// relay state (database.RelayState*) and, for a fallback, why the pair was sent direct. A later NATNEG attempt for
+// the same reservation overwrites it. No open battle (a bot match, recording off): nothing.
+func NatnegRelay(a, b, cookie uint32, state, why string) { t.natnegRelay(a, b, cookie, state, why) }
+
+func (tr *tracker) natnegRelay(a, b, cookie uint32, state, why string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.enabled {
+		return
+	}
+	_, bt := tr.findBattle(a, b)
+	if bt == nil {
+		return
+	}
+	if cookie != bt.b.NatnegCookie {
+		bt.b.RecordFile = "" // a record names its own session's cookie (RecordWritten)
+	}
+	bt.b.NatnegCookie, bt.b.RelayState = cookie, state
+	bt.b.FallbackWhy = ""
+	if state == database.RelayStateFallback {
+		bt.b.FallbackWhy = why
+	}
+}
+
+// RecordWritten (batch 89): the relay wrote file, the record of the session with NATNEG cookie between profiles a and b.
+// The battle is usually still open (the record is written when the relayed link closes); if its row was already
+// queued, the row is updated through the same write queue, so after its INSERT.
+func RecordWritten(cookie, a, b uint32, file string) { t.recordWritten(cookie, a, b, file) }
+
+// RecordFileStore: the optional Store side of RecordWritten (database.Connection has it).
+type RecordFileStore interface {
+	SetBattleRecordFile(cookie, a, b uint32, file string) (int64, error)
+}
+
+func (tr *tracker) recordWritten(cookie, a, b uint32, file string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.enabled || cookie == 0 || file == "" {
+		return
+	}
+	if _, bt := tr.findBattle(a, b); bt != nil && bt.b.NatnegCookie == cookie {
+		bt.b.RecordFile = file
+		return
+	}
+	tr.enqueue(func(st Store) {
+		rs, ok := st.(RecordFileStore)
+		if !ok {
+			return
+		}
+		if _, err := rs.SetBattleRecordFile(cookie, a, b, file); err != nil {
+			logging.Error("FFCPLAY", "Battle record file write failed:", err)
+		}
+	})
 }
 
 func (tr *tracker) findBattle(a, b uint32) ([2]uint32, *battle) {

@@ -13,7 +13,9 @@ import (
 // them to the Discord bot on loopback). Nothing here is written unless config.xml <discordBot><enabled> is true.
 //
 //   ffc_battles              one row per friend/Anybody match the server saw reserved (RESV_OK), written when it
-//                            ends: NATNEG pair result, whether it connected, when it ended and why.
+//                            ends: NATNEG pair result, whether it connected, when it ended and why. Batch 89: friend
+//                            battles (GP RESV_OK, mtype 3) and Battle with Anyone (QR2 RESV_OK, mtype 0), plus the
+//                            relay state, NATNEG cookie and relay record file of the session.
 //   ffc_playtime_daily       active seconds per profile per SERVER day (common.CurrentServerDay, 06:00
 //                            America/New_York by default; rows written before 2026-12-07 are UTC days and are
 //                            left as they are). Idle menu time is not counted, see ffcplay.
@@ -40,6 +42,13 @@ ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS who_left character varyi
 -- Batch 42: the two players share a console device id / an IPv4 /24 (IPv6 /64) at reservation; booleans only.
 ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS same_console boolean NOT NULL DEFAULT false;
 ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS same_network boolean NOT NULL DEFAULT false;
+-- Batch 89: how the session's NATNEG went through the relay, and the relay record it left (NULL = not known).
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS relay_state character varying CHECK (relay_state IN ('relayed', 'fallback', 'not_selected', 'none'));
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS fallback_why character varying CHECK (LENGTH(fallback_why) <= 64);
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS natneg_cookie bigint;
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS record_file character varying CHECK (LENGTH(record_file) <= 128);
+CREATE INDEX IF NOT EXISTS ffc_battles_cookie_idx ON public.ffc_battles (natneg_cookie) WHERE natneg_cookie IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ffc_battles_record_idx ON public.ffc_battles (record_file) WHERE record_file IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.ffc_playtime_daily (
 	profile_id bigint NOT NULL,
@@ -101,7 +110,7 @@ var (
 func (c *Connection) CreateFFCPlayTables() error {
 	ctx, cancel := c.migrateCtx()
 	defer cancel()
-	_, err := c.pool.Exec(ctx, ffcPlayTables+ffcOwnerCheckTables)
+	_, err := c.pool.Exec(ctx, ffcPlayTables+ffcOwnerCheckTables+ffcBattleResultTables)
 	return err
 }
 
@@ -139,7 +148,29 @@ type Battle struct {
 	// Batch 42: worked out once at reservation (gpcm ffc_same_origin.go); never an address or a device id.
 	SameConsole bool `json:"same_console"`
 	SameNetwork bool `json:"same_network"`
+	// Batch 89 (written, not served): RelayState relayed | fallback | not_selected | none, FallbackWhy (fallback only),
+	// the NATNEG session cookie and the relay record's file name. ""/0 = not known (NULL).
+	RelayState   string `json:"-"`
+	FallbackWhy  string `json:"-"`
+	NatnegCookie uint32 `json:"-"`
+	RecordFile   string `json:"-"`
 }
+
+// Relay states of a battle session (batch 89, ffc_battles.relay_state), decided by natneg when it connects the pair:
+// relayed (both consoles were sent to the relay), fallback (the pair's last relayed attempt failed, so this one went
+// direct; fallback_why says why), not_selected (relaying was possible but the A/B share or the safety pause sent it
+// direct), none (the relay is off or not for this pair: same region without relay_all, unresolved peer).
+const (
+	RelayStateRelayed     = "relayed"
+	RelayStateFallback    = "fallback"
+	RelayStateNotSelected = "not_selected"
+	RelayStateNone        = "none"
+)
+
+// MTypeAnyone (batch 89): the match type of a Battle with Anyone session in ffc_battles: the DWC "anybody" match
+// type (DWC_MATCH_TYPE_ANYBODY = 0), the reservation's own type and the searchers' dwc_mtype. Friend battles are 3.
+// The bot API's battle feed leaves these rows out (BattlesSince) until the bot handles Anyone sessions.
+const MTypeAnyone = 0
 
 // BattleOrigin (batch 42): whether a battle's two profiles share a console device id (SameConsole) or a home
 // connection (SameNetwork: the same IPv4 /24 or IPv6 /64 at reservation). The Discord bot leaves such a session
@@ -153,11 +184,51 @@ func (c *Connection) InsertBattle(b Battle) (int64, error) {
 	defer cancel()
 	var id int64
 	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, natneg_result, natneg_at, connected, ended_at, end_reason, who_left,
-		same_console, same_network)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		same_console, same_network, relay_state, fallback_why, natneg_cookie, record_file)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
 		int64(b.HostPID), int64(b.GuestPID), b.MType, b.ReservedAt.UTC(), b.NatnegResult, utcPtr(b.NatnegAt), b.Connected, utcPtr(b.EndedAt), truncate(b.EndReason, 32),
-		truncate(b.WhoLeft, 8), b.SameConsole, b.SameNetwork).Scan(&id)
+		truncate(b.WhoLeft, 8), b.SameConsole, b.SameNetwork, relayStateOrNil(b.RelayState), nullStr(truncate(b.FallbackWhy, 64)), cookieOrNil(b.NatnegCookie),
+		nullStr(truncate(b.RecordFile, 128))).Scan(&id)
 	return id, err
+}
+
+// relayStateOrNil: a known relay state, else NULL (the column's CHECK refuses anything else).
+func relayStateOrNil(s string) *string {
+	switch s {
+	case RelayStateRelayed, RelayStateFallback, RelayStateNotSelected, RelayStateNone:
+		return &s
+	}
+	return nil
+}
+
+func nullStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func cookieOrNil(c uint32) *int64 {
+	if c == 0 {
+		return nil
+	}
+	v := int64(c)
+	return &v
+}
+
+// SetBattleRecordFile (batch 89): the relay wrote the record of the session with NATNEG cookie between profiles a and b
+// after its ffc_battles row was written; the newest such row without a file gets it. 0 rows = no such session (a bot
+// match, or recording off when it was reserved).
+func (c *Connection) SetBattleRecordFile(cookie, a, b uint32, file string) (int64, error) {
+	if cookie == 0 || file == "" {
+		return 0, nil
+	}
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `UPDATE ffc_battles SET record_file = $1 WHERE id = (SELECT id FROM ffc_battles
+		WHERE natneg_cookie = $2 AND record_file IS NULL AND ((host_pid = $3 AND guest_pid = $4) OR (host_pid = $4 AND guest_pid = $3))
+		ORDER BY id DESC LIMIT 1)`, truncate(file, 128), int64(cookie), int64(a), int64(b))
+	return tag.RowsAffected(), err
 }
 
 func fcDigits(s string) string {
@@ -558,7 +629,8 @@ type BotBattle struct {
 }
 
 // BattlesSince: connected, ended battles with id > after (oldest first), with the players' Discord ids when
-// linked (empty otherwise).
+// linked (empty otherwise). Batch 89: Battle with Anyone rows (MTypeAnyone) are left out, so the bot keeps seeing the
+// friend battles it saw before they were recorded (owner 2026-12-21: Anyone is casual by default, decided in the bot later).
 func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -575,7 +647,7 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 		LEFT JOIN ffc_discord_links lh ON lh.profile_id = b.host_pid LEFT JOIN ffc_discord_links lg ON lg.profile_id = b.guest_pid
 		LEFT JOIN users uh ON uh.profile_id = b.host_pid LEFT JOIN users ug ON ug.profile_id = b.guest_pid
 		LEFT JOIN ffc_lb_names nh ON nh.profile_id = b.host_pid LEFT JOIN ffc_lb_names ng ON ng.profile_id = b.guest_pid
-		WHERE b.id > $1 AND b.connected AND b.ended_at IS NOT NULL ORDER BY b.id LIMIT $2`, after, limit)
+		WHERE b.id > $1 AND b.connected AND b.ended_at IS NOT NULL AND b.mtype <> $3 ORDER BY b.id LIMIT $2`, after, limit, MTypeAnyone)
 	if err != nil {
 		return nil, err
 	}

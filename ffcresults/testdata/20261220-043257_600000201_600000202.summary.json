@@ -1,0 +1,13 @@
+{
+ "record": "20261220-043257_600000201_600000202",
+ "legs": [
+  {"leg": 0, "pid": 600000201, "region": "US", "role": ""},
+  {"leg": 1, "pid": 600000202, "region": "JP", "role": "connected"}
+ ],
+ "sim_exit": 0,
+ "battles": [
+  {"sim": "ffc-replay 1.0", "decomp": "FFC-DECOMP x", "warnings": [], "turns": 10, "reason": "ko", "winner": 1, "winner_guess": null, "warning": null, "side_legs": [0, 1], "index": 1, "start_ms": 41626, "end_ms": 781013},
+  {"sim": "ffc-replay 1.0", "decomp": "FFC-DECOMP x", "warnings": ["team skill differs"], "turns": 14, "reason": "give_up", "winner": null, "winner_guess": 0, "warning": null, "side_legs": [0, 1], "index": 2, "start_ms": 854057, "end_ms": 1129537},
+  {"sim": "ffc-replay 1.0", "decomp": "FFC-DECOMP x", "warnings": [], "turns": 3, "reason": "desync", "winner": null, "winner_guess": null, "warning": "x", "side_legs": [0, 1], "index": 3, "start_ms": 1211508, "end_ms": 1295987}
+ ]
+}

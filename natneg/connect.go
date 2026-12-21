@@ -8,7 +8,9 @@ import (
 	"sync"
 	"time"
 	"wwfc/common"
+	"wwfc/database"
 	"wwfc/ffcmatch"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
 	"wwfc/relay"
@@ -55,7 +57,9 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 			// it does, both consoles are handed the relay's address instead of each other's. Off / same-region
 			// / unresolved all leave this "", i.e. normal direct P2P with no behaviour change.
 			if session.RelayEndpoint == "" {
-				session.RelayEndpoint = relayEndpointFor(moduleName, sender, destination)
+				var state, why string
+				session.RelayEndpoint, state, why = relayEndpointFor(moduleName, sender, destination)
+				noteBattleRelay(session.Cookie, sender, destination, state, why) // batch 89: the battle record's relay columns
 			}
 			relayEndpoint := session.RelayEndpoint
 
@@ -113,10 +117,12 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 // relay is running and the pairing is two different FFC regions, registers the pair with the relay and
 // returns the relay's public address for both consoles. It returns "" — meaning normal direct P2P — in every
 // other case, including when either side cannot be resolved, so a detection miss never breaks a normal match.
-func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) string {
+// Batch 89: state is the battle record's relay_state (database.RelayState*) and why, for a fallback, the reason the
+// pair was sent direct.
+func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) (endpoint, state, why string) {
 	r := relay.Default()
 	if r == nil || !ffcmatch.GetConfig().RelayCrossRegion {
-		return "" // relay not running, or engagement switched off (live, re-read every ~5s)
+		return "", database.RelayStateNone, "" // relay not running, or engagement switched off (live, re-read every ~5s)
 	}
 	pidA, okA := qr2.ProfileIDByAddr(sender.ServerIP)
 	pidB, okB := qr2.ProfileIDByAddr(destination.ServerIP)
@@ -126,26 +132,26 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 		if !okA || !okB {
 			logging.Warn(moduleName, "Relay on but a natneg peer's profile did not resolve; pair goes direct")
 		}
-		return ""
+		return "", database.RelayStateNone, ""
 	}
 	gameA, gameB := qr2.GameCodeOf(pidA), qr2.GameCodeOf(pidB)
 	if gameA == "" || gameB == "" {
 		logging.Warn(moduleName, "Relay on but a natneg peer's region is unknown; pair goes direct")
-		return ""
+		return "", database.RelayStateNone, ""
 	}
 	a, errA := strconv.ParseUint(pidA, 10, 32)
 	b, errB := strconv.ParseUint(pidB, 10, 32)
 	if errA != nil || errB != nil {
-		return ""
+		return "", database.RelayStateNone, ""
 	}
 	if !ffcmatch.RelayAllowedForPair(gameA, gameB, uint32(a), uint32(b)) {
-		return "" // not cross-region (and relay_all off), feature off, or not in the test allowlist
+		return "", database.RelayStateNone, "" // not cross-region (and relay_all off), feature off, or not in the test allowlist
 	}
 	cross := ffcmatch.CrossRegionCodes(gameA, gameB)
 	if !cross && relay.DirectFallback(uint32(a), uint32(b)) {
 		// Batch 79: this pair's last relayed attempt failed; this one goes direct so the retry connects.
 		logging.Notice(moduleName, "A/B same-region arm=fallback_direct a="+pidA+" b="+pidB)
-		return ""
+		return "", database.RelayStateFallback, relay.FallbackWhy(uint32(a), uint32(b))
 	}
 	if !cross {
 		// Batch 77 A/B test: a random share of same-region battles relays, the rest go direct (control). The arm
@@ -162,7 +168,7 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 			logging.Notice(moduleName, "A/B same-region arm="+arm+" a="+pidA+" b="+pidB)
 		}
 		if arm != "relay" {
-			return ""
+			return "", database.RelayStateNotSelected, "" // A/B control group, or the batch 76 safety pause
 		}
 	}
 	r.ExpectPairFrom(sender.Cookie, uint32(a), hostIP(sender.ServerIP), regionOf(gameA), uint32(b), hostIP(destination.ServerIP), regionOf(gameB))
@@ -171,8 +177,28 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) stri
 		what = "Same-region relay (recording) for"
 	}
 	logging.Notice(moduleName, what, aurora.BrightCyan(pidA), "and", aurora.BrightCyan(pidB))
-	return r.Endpoint()
+	return r.Endpoint(), database.RelayStateRelayed, ""
 }
+
+// noteBattleRelay (batch 89) hands the relay decision and the session cookie to the open battle record of the two
+// consoles' profiles (ffcplay; nothing when they do not resolve or no battle is open, e.g. a battle bot's session).
+// Memory only: the row is written when the battle ends.
+func noteBattleRelay(cookie uint32, sender, destination *NATNEGClient, state, why string) {
+	pa, okA := qr2.ProfileIDByAddr(sender.ServerIP)
+	pb, okB := qr2.ProfileIDByAddr(destination.ServerIP)
+	if !okA || !okB {
+		return
+	}
+	a, errA := strconv.ParseUint(pa, 10, 32)
+	b, errB := strconv.ParseUint(pb, 10, 32)
+	if errA != nil || errB != nil {
+		return
+	}
+	battleRelayNoted(uint32(a), uint32(b), cookie, state, why)
+}
+
+// battleRelayNoted is ffcplay.NatnegRelay (a test replaces it).
+var battleRelayNoted = ffcplay.NatnegRelay
 
 // abArm assigns a same-region battle: "direct_paused" while the batch 76 safety switch is paused (not part of the
 // test), else "relay" for roll (0-99) below share, else "direct".

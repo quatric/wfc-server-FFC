@@ -365,6 +365,19 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   `connected` (result 1), `end_reason`: `left_match` (a player's GP status left 2/6, >= 10 s after NATNEG),
   `disconnect`, `natneg_failed`, `no_natneg` (no result within 60 s), `superseded` (a new reservation), `timeout` (3 h),
   `server_restart`. The server cannot see who won.
+- Batch 89 (bot overhaul phase 1, server data only): Battle with Anyone sessions get rows too (their RESV_OK goes over
+  QR2, `qr2/ffc_anyone_battle.go`; before, only GP friend battles had rows): `mtype` 0 (`database.MTypeAnyone`, the
+  reservation's DWC "anybody" type), same_console / same_network looked up from both GP sessions; battle bot ids never
+  get a row. `GET battles` still serves friend battles only (Anyone rows are left out until the bot handles them).
+  New nullable columns: `relay_state` (`relayed` | `fallback` | `not_selected` | `none`, natneg's decision in
+  `relayEndpointFor`), `fallback_why` (fallback only: why the pair's earlier relayed attempt was marked direct),
+  `natneg_cookie`, `record_file` (the relay record's file name under logs/relay, set when the relay writes it, by
+  cookie). NULL = not known. Per-battle replay results: `ffc_battle_results` (one row per battle of a relay record,
+  `UNIQUE (record_file, idx)`, `session_id` = the `ffc_battles` row with that record_file; end_type ko | giveup | quit |
+  timeout | desync | incomplete; winner_pid, quit_pid, teams as vivosaur rows, kos/dmg [host, guest], flags), filled by
+  `wwfc import-battle-results [-dir DIR] [FILE.summary.json ...]` from the replay job's summaries (idempotent; battle
+  bot records skipped), served by `GET battle_results?after=SEQ&limit=N` (max 500; a changed row gets a new seq).
+  Shadow data: nothing rates from it yet.
 - Playtime (`ffc_playtime_daily`, per profile per SERVER day: starts at `<discordBot><dayResetHour>` (default 6):00 in
   `<dayResetZone>` (default America/New_York, follows daylight saving); rows written before 2026-12-07 are UTC days
   and stay as they are): in a match (status 2/6) counted up to 2 h per unbroken stretch (owner 2026-12-09: rematches inside a session send no status; the cap stops a console left in a finished battle from earning),

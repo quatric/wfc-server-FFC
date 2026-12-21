@@ -17,6 +17,7 @@ type fakeBotDB struct {
 	unlinkPID   uint32
 	moved       string
 	resultsQ    [2]uint32
+	brQ         [2]int64 // batch 89: battle_results after, limit
 }
 
 func (f *fakeBotDB) StartDiscordLink(discordID, friendCode string, now time.Time) (database.LinkStart, error) {
