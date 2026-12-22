@@ -110,7 +110,10 @@ func FriendCodePID(code, gameId string) (uint32, bool) {
 		if r >= '0' && r <= '9' {
 			return r
 		}
-		if r == '-' || r == ' ' {
+		if r >= '０' && r <= '９' { // full-width digits, as a Japanese keyboard types them
+			return r - '０' + '0'
+		}
+		if r == '-' || r == ' ' || r == '－' || r == '\u3000' {
 			return -1
 		}
 		return 'x'
