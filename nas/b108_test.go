@@ -32,6 +32,13 @@ func TestConnectionTestIsLogged(t *testing.T) {
 			t.Fatalf("test %d: code %d, body %q", i, w.Code, w.Body.String())
 		}
 	}
+	r := httptest.NewRequest("GET", "http://conntest.nintendowifi.net/", nil)
+	r.RemoteAddr = "127.0.0.1:4000" // the server's own watchdog
+	w := httptest.NewRecorder()
+	handleConnectionTest(w, r)
+	if w.Code != 200 || strings.Contains(buf.String(), "127.0.0.1") {
+		t.Fatalf("the watchdog's test: code %d, log %q", w.Code, buf.String())
+	}
 	if n := strings.Count(buf.String(), "Internet test from"); n != 10 {
 		t.Fatalf("%d lines for 15 tests, want 10:\n%s", n, buf.String())
 	}

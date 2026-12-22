@@ -866,7 +866,7 @@ func TestBattleBotCounterPicks(t *testing.T) {
 	setBotTimingForTest(t)
 	botConfigForTest(t, 1)
 	pool := filepath.Join(t.TempDir(), "teams.json")
-	if err := os.WriteFile(pool, []byte(`{"teams":[{"rows":[93,128,137],"kaseki":[904,904,904],"roster_rows":[93,128,137,33,140],"roster_kaseki":[904,904,904,904,904]}]}`), 0o644); err != nil {
+	if err := os.WriteFile(pool, []byte(`{"teams":[{"rows":[93,128,137],"kaseki":[904,904,904],"roster_rows":[93,128,137,33,140],"roster_kaseki":[904,904,904,904,904],"best_threes":[{"rows":[33,128,93]},{"rows":[140,33,128]}]}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	model := writeTrioModelForTest(t, map[int]float32{33: 5, 140: 5, 128: 1, 93: -5})
@@ -891,8 +891,8 @@ func TestBattleBotCounterPicks(t *testing.T) {
 		t.Fatal("no bot session")
 	}
 	trio, note := b.ai.lastPick()
-	if trio != [3]int{128, 33, 140} {
-		t.Fatalf("picked %v (%s), want [128 33 140]", trio, note)
+	if trio != [3]int{140, 33, 128} { // batch 114: the best starter first, as the pool says
+		t.Fatalf("picked %v (%s), want [140 33 128]", trio, note)
 	}
 	ds.sendReliable(gt2.TypeClose, nil)
 	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })

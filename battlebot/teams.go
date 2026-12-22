@@ -41,6 +41,9 @@ type Team struct {
 	WinPct    float64
 	Formation int
 	Credit    string // batch 91: the tournament player's public name, for the nicknames ("" if none)
+	// Orders (batch 114): for each three of the roster's five (sorted rows), those rows with the best attack-zone starter
+	// first (the pool's best_threes). Empty = not known.
+	Orders map[[3]int][3]int
 }
 
 const (
@@ -59,8 +62,11 @@ type poolEntry struct {
 	RosterKaseki []int    `json:"roster_kaseki"`
 	WinPct       float64  `json:"win_pct_vs_field"`
 	Formation    int      `json:"formation"`
-	CreditName   string   `json:"credit_name"`
-	Player       string   `json:"player"`
+	BestThrees   []struct {
+		Rows []int `json:"rows"`
+	} `json:"best_threes"`
+	CreditName string `json:"credit_name"`
+	Player     string `json:"player"`
 }
 
 // ParsePool reads one pool file's content. name is the file's short name (used in team ids); lists, when not empty,
@@ -188,7 +194,30 @@ func (pe poolEntry) team() (Team, bool) {
 			t.Bench = bench
 		}
 	}
+	for _, b := range pe.BestThrees[:min(len(pe.BestThrees), 10)] {
+		if len(b.Rows) != 3 || b.Rows[0] == b.Rows[1] || b.Rows[0] == b.Rows[2] || b.Rows[1] == b.Rows[2] {
+			continue
+		}
+		order := [3]int(b.Rows)
+		key := order
+		sortTrio(&key)
+		if t.Orders == nil {
+			t.Orders = map[[3]int][3]int{}
+		}
+		t.Orders[key] = order
+	}
 	return t, true
+}
+
+// Order returns trio with its best attack-zone starter first when the pool knows it, else trio unchanged. The first
+// vivosaur starts in the attack zone (formation 0).
+func (t Team) Order(trio [3]int) [3]int {
+	key := trio
+	sortTrio(&key)
+	if o, ok := t.Orders[key]; ok {
+		return o
+	}
+	return trio
 }
 
 // LoadPool reads every file and returns all their teams (a file that cannot be read is an error: the operator named it).
