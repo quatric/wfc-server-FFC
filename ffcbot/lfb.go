@@ -451,7 +451,7 @@ func (b *Bot) lfbPing(ctx context.Context, user, tier string) (broken bool) {
 		}
 		link := ""
 		if msgID, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID); digitsOnly(msgID) {
-			link = "https://discord.com/channels/" + g.GuildID + "/" + ch + "/" + msgID
+			link = "https://discord.com/channels/" + g.GuildID + "/" + ch // the channel: the board is posted again below new messages
 		}
 		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingTextAt(b.displayName(g.GuildID, user), role, tier, link),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Roles: []string{role}}}); err != nil {

@@ -51,7 +51,10 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 		challenge = common.RandomString(6) + "00" + hexIP + hexPort
 		mutex.Lock()
 		if sessionPtr := sessions[lookupAddr]; sessionPtr != nil {
-			sessionPtr.Challenge = challenge
+			if sessionPtr.Challenge == "" {
+				sessionPtr.Challenge = challenge
+			}
+			challenge = sessionPtr.Challenge // two first heartbeats at once share one
 		} else {
 			mutex.Unlock()
 			return
@@ -98,7 +101,7 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 				return
 			}
 			addr = session.Addr
-			response = challengeRequest(session.SessionID, challenge)
+			response = challengeRequest(session.SessionID, session.Challenge)
 			mutex.Unlock()
 		}
 		logging.Info("QR2", "Failed to send challenge to", aurora.Cyan(addr.String()))

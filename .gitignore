@@ -28,6 +28,6 @@ state
 # Editor files
 .vscode
 
-# Player patch data folders (api/ffc_patch.go, config ffcPatchDir / ffcPatchDirJP)
+# Player patch data folders (api/ffc_patch.go, config ffcPatchDir; ffc_patch_jp: an old one)
 ffc_patch
 ffc_patch_jp

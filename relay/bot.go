@@ -680,7 +680,7 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 		}
 	}
 	if b.phase == bpBattle {
-		if asked, at := b.ai.pending(); asked && now.Sub(at) > b.ai.timeout+2*time.Second {
+		if asked, at := b.ai.pending(); asked && now.Sub(at) > battlebot.AIQueueWait()+b.ai.timeout+2*time.Second {
 			b.abort(out, "AI: no answer in time")
 		}
 	}
