@@ -89,3 +89,38 @@ func TestClauseReading(t *testing.T) {
 		}
 	}
 }
+
+func TestWastedBoost(t *testing.T) {
+	lines := []Line{jsonLine(t, `{"type":"state","state":{"vivosaurs":[[{"slot":1,"lp":100,"max_lp":400,"status":4}],[
+{"slot":1,"lp":522,"max_lp":660,"status":36},{"slot":2,"lp":76,"max_lp":420,"status":4},{"slot":3,"lp":35,"max_lp":360,"status":1024},{"slot":4,"lp":50,"max_lp":400,"status":128},{"slot":5,"lp":0,"max_lp":400,"status":4}]]}}`)}
+	own := OwnTeam(lines, 1)
+	if len(own) != 4 || own[2] != (Fighter{76, 420, 4}) {
+		t.Fatalf("%+v", own)
+	}
+	at := func(attack, side, slot int) Move {
+		return Move{Actor: [2]int{1, 1}, Target: [2]int{side, slot}, Attack: attack}
+	}
+	for _, c := range []struct {
+		name string
+		m    Move
+		ok   bool
+	}{
+		{"Harden for the dying Pteranodon (recorded battle)", at(10, 1, 2), false},
+		{"Harden for a poisoned one with plenty of LP", at(10, 1, 1), true},
+		{"Harden for a weak one without poison", at(10, 1, 3), true},
+		{"Harden for a weak excited one", at(10, 1, 4), true},
+		{"Unearthly Armor for the dying one", at(354, 1, 2), false},
+		{"Frozen Armor for the dying one", at(408, 1, 2), false},
+		{"Frenzied Mockery for the dying one", at(353, 1, 2), false},
+		{"Neutralize for the dying one", at(697, 1, 2), true},
+		{"Healing Song for the dying one", at(395, 1, 2), true},
+		{"an attack", at(184, 0, 1), true},
+	} {
+		if why := WastedBoost(c.m, own); (why == "") != c.ok {
+			t.Errorf("%s: %q", c.name, why)
+		}
+	}
+	if WastedBoost(at(10, 1, 2), nil) != "" {
+		t.Error("no state: the move stays")
+	}
+}

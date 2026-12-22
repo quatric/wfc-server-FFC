@@ -71,7 +71,7 @@ func TestParseAuthRequestNeverLogsPasswd(t *testing.T) {
 }
 
 // Batch 12 audit item B: at full debug logging every credential field is logged by name only (with its length),
-// never its value, while ordinary fields (gsbrcd included: an identifier, not an auth secret) still log in full.
+// never its value, while ordinary fields still log in full, and gsbrcd as its game code and a fingerprint (batch 117).
 func TestParseAuthRequestRedactsSecretFields(t *testing.T) {
 	defer logging.SetLevel(0)
 	logging.SetLevel(5)
@@ -117,9 +117,12 @@ func TestParseAuthRequestRedactsSecretFields(t *testing.T) {
 	if n := strings.Count(out, "<redacted, "); n != len(secrets) {
 		t.Fatalf("expected %d redacted values, got %d: %s", len(secrets), n, out)
 	}
-	for _, want := range []string{"CPJJabcd", "boot"} {
+	for _, want := range []string{"CPJJ-", "boot"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected non-secret value %q in the debug log: %s", want, out)
 		}
+	}
+	if strings.Contains(out, "CPJJabcd") {
+		t.Fatal("the whole save code is in the debug log")
 	}
 }

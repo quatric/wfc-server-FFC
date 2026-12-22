@@ -70,6 +70,8 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 		if authFieldIsSecret(key) {
 			// Never log the value, at any level; the field name and length still show what the client sent.
 			reported = redactedAuthField(parsed)
+		} else if strings.EqualFold(key, "gsbrcd") {
+			reported = common.LogSaveCode(string(parsed))
 		} else if key == "ingamesn" || key == "devname" || key == "words" {
 			// Special handling required for reporting the UTF-16 strings
 			reported = common.UTF16Decode(parsed, endianness)
@@ -89,9 +91,7 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 //   - challenge, authtoken, response: the login challenge and GameSpy auth token/response - not sent in these
 //     forms by FFC today, redacted in case a client ever does.
 //
-// Deliberately NOT redacted: gsbrcd (the save's GameSpy branch code, an identifier - it is in every "Login (DS)" and
-// "Created new GPCM user" line and authenticates nothing: GPCM login takes the signed NAS token), userid, macadr
-// and the other device/game fields, which are what debug logging is for.
+// gsbrcd is shown as common.LogSaveCode does; userid, macadr and the other device/game fields are logged in full.
 var authSecretFields = map[string]bool{
 	"passwd":    true,
 	"token":     true,

@@ -324,10 +324,11 @@ func (d *aiDriver) do(op aiOp) error {
 	return nil
 }
 
-// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause: by what a weaker level
+// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause, or (batch 117) a boost
+// wasted on a dying vivosaur: by what a weaker level
 // of the AI would do (it answers at once), else by the legal attack that spends most FP, else the bot ends its turn.
 func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
-	if ffcmatch.GetConfig().BattleBotClauseOff || len(a.wires) == 0 {
+	if len(a.wires) == 0 {
 		return a, nil
 	}
 	m, isAttack := battlebot.ChosenMove(lines)
@@ -335,12 +336,26 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	if !isAttack || !ok {
 		return a, nil
 	}
-	why := battlebot.ClauseBreach(m, opp)
+	own, clauseOff := battlebot.OwnTeam(lines, botSide), ffcmatch.GetConfig().BattleBotClauseOff
+	rule := "keeps the confusion clause"
+	check := func(m battlebot.Move) (why string) {
+		if !clauseOff {
+			why = battlebot.ClauseBreach(m, opp)
+		}
+		if why == "" {
+			why = battlebot.WastedBoost(m, own)
+		}
+		return why
+	}
+	why := check(m)
 	if why == "" {
 		return a, nil
 	}
+	if clauseOff || battlebot.ClauseBreach(m, opp) == "" {
+		rule = "skips a wasted move"
+	}
 	instead := func(what string) {
-		logging.Info("RELAY", "battle bot keeps the confusion clause: not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
+		logging.Info("RELAY", "battle bot "+rule+": not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
 	}
 	// One question to a weaker level (batch 116: it was two; with other matches busy each waits for the AI slot). Any answer
 	// that can't be used falls through; only a dead AI process is an error.
@@ -353,7 +368,7 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		return nil, err
 	}
 	if b, err := parseChoose(ls, botSide); err == nil && len(b.wires) > 0 {
-		if o, attack := battlebot.ChosenMove(ls); !attack || battlebot.ClauseBreach(o, opp) == "" {
+		if o, attack := battlebot.ChosenMove(ls); !attack || check(o) == "" {
 			instead("the " + level + " level's move instead")
 			b.stalled = a.stalled
 			return b, nil
