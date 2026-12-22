@@ -45,14 +45,16 @@ func (r Rule) idleExpiry() time.Duration {
 }
 
 var (
-	GPCMConnect = Rule{Name: "gpcm_connect", Burst: 20, PerSec: 1.0 / 3} // new GP connections per IP (20, then 1 per 3 s)
-	GPCMPacket  = Rule{Name: "gpcm_packet", Burst: 200, PerSec: 20}      // GP TCP packets per IP
-	GPCMLogin   = Rule{Name: "gpcm_login", Burst: 20, PerSec: 1.0 / 3}   // GP login commands per IP
-	SBPacket    = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}        // server-browser packets per IP (a searcher asks every few s)
-	QR2Packet   = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}      // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
-	NATNEG      = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60}    // NATNEG UDP packets per IP
-	SAKE        = Rule{Name: "sake_request", Burst: 120, PerSec: 10}     // SAKE HTTP requests per IP
-	NASRequest  = Rule{Name: "nas_request", Burst: 120, PerSec: 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
+	GPCMConnect  = Rule{Name: "gpcm_connect", Burst: 20, PerSec: 1.0 / 3} // new GP connections per IP (20, then 1 per 3 s)
+	GPCMPacket   = Rule{Name: "gpcm_packet", Burst: 200, PerSec: 20}      // GP TCP packets per IP
+	GPCMLogin    = Rule{Name: "gpcm_login", Burst: 20, PerSec: 1.0 / 3}   // GP login commands per IP
+	SBPacket     = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}        // server-browser packets per IP (a searcher asks every few s)
+	GPSPPacket   = Rule{Name: "gpsp_packet", Burst: 60, PerSec: 5}        // GPSP (player search) packets per IP
+	GStatsPacket = Rule{Name: "gstats_packet", Burst: 120, PerSec: 10}    // GameStats packets per IP
+	QR2Packet    = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}      // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
+	NATNEG       = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60}    // NATNEG UDP packets per IP
+	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}     // SAKE HTTP requests per IP
+	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
 
 	// Self-service friend-code restore (api/ffc_restore_fc.go): a sensitive, abuse-prone action, so its own
 	// deliberately tight limits - a few tries per IP, then one every 20 minutes; a separate, longer-horizon daily

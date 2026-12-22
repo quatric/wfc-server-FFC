@@ -195,7 +195,7 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 	}
 	for _, a := range r.pingAddrs[p.cookie] {
 		key := a.String()
-		if old := r.links[key]; old != nil && old.outbound && old.pr != p {
+		if old := r.links[key]; old != nil && old.outbound && old.pr != p && (!old.accepted || old.dead || now.Sub(old.lastSeen) >= liveTakeover) {
 			r.dropLink(old) // batch 96: left over from an earlier attempt
 		}
 		if key == have.addrKey || r.links[key] != nil {

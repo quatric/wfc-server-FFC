@@ -44,12 +44,33 @@ func SetOutput(output string) error {
 			return err
 		}
 
-		log.SetOutput(io.MultiWriter(os.Stdout, file))
+		log.SetOutput(io.MultiWriter(os.Stdout, &cappedWriter{w: file, left: maxFileBytes}))
 	default:
 		return errors.New("invalid output value provided")
 	}
 
 	return nil
+}
+
+// maxFileBytes ends a log file that grows out of hand (batch 97: a busy month is under 10 MB). The journal goes on.
+const maxFileBytes = 200 << 20
+
+type cappedWriter struct {
+	w    io.Writer
+	left int64
+}
+
+// Write never fails once full: an error would end the journal's copy of the line too. log holds its lock around it.
+func (c *cappedWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > c.left {
+		if c.left > 0 {
+			c.left = 0
+			_, _ = c.w.Write([]byte("log file full; see the journal\n"))
+		}
+		return len(p), nil
+	}
+	c.left -= int64(len(p))
+	return c.w.Write(p)
 }
 
 func Notice(module string, arguments ...any) {

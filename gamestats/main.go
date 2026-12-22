@@ -6,6 +6,7 @@ import (
 	"strings"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffclimit"
 	"wwfc/gpcm"
 	"wwfc/logging"
 
@@ -169,6 +170,10 @@ func HandlePacket(index uint64, data []byte) {
 		}
 	}()
 
+	if !ffclimit.Allow(ffclimit.GStatsPacket, ffclimit.IPOf(session.RemoteAddr)) {
+		return
+	}
+
 	// Enforce maximum buffer size
 	length := len(session.ReadBuffer) + len(data)
 	if length > 0x4000 {
@@ -231,7 +236,7 @@ func HandlePacket(index uint64, data []byte) {
 	commands = session.handleCommand("authp", commands, session.authp)
 
 	if len(commands) != 0 && !session.Authenticated {
-		logging.Error(session.ModuleName, "Attempt to run command before authentication:", aurora.Cyan(commands[0]))
+		logging.Error(session.ModuleName, "Attempt to run command before authentication:", aurora.Cyan(logging.SafeValue(commands[0].Command)))
 		session.replyError(gpcm.ErrNotLoggedIn)
 		return
 	}
@@ -241,7 +246,7 @@ func HandlePacket(index uint64, data []byte) {
 	common.MaybeUnused(session.ignoreCommand)
 
 	for _, command := range commands {
-		logging.Error(session.ModuleName, "Unknown command:", aurora.Cyan(command))
+		logging.Error(session.ModuleName, "Unknown command:", aurora.Cyan(logging.SafeValue(command.Command)))
 	}
 
 	if len(session.WriteBuffer) > 0 {

@@ -1,7 +1,9 @@
 package gpsp
 
 import (
+	"sync"
 	"wwfc/common"
+	"wwfc/ffclimit"
 	"wwfc/gpcm"
 	"wwfc/logging"
 )
@@ -14,11 +16,12 @@ func StartServer(reload bool) {
 func Shutdown() {
 }
 
-func NewConnection(index uint64, address string) {
-}
+// addresses: the client address of each open connection, for the rate limit (batch 97).
+var addresses sync.Map
 
-func CloseConnection(index uint64) {
-}
+func NewConnection(index uint64, address string) { addresses.Store(index, address) }
+
+func CloseConnection(index uint64) { addresses.Delete(index) }
 
 func HandlePacket(index uint64, data []byte) {
 	moduleName := "GPSP"
@@ -30,6 +33,10 @@ func HandlePacket(index uint64, data []byte) {
 			logging.Error(moduleName, "Recovered from panic:", r)
 		}
 	}()
+
+	if a, ok := addresses.Load(index); ok && !ffclimit.Allow(ffclimit.GPSPPacket, ffclimit.IPOf(a.(string))) {
+		return
+	}
 
 	// TODO: Handle split packets
 	message := ""
@@ -48,7 +55,7 @@ func HandlePacket(index uint64, data []byte) {
 	for _, command := range commands {
 		switch command.Command {
 		default:
-			logging.Error(moduleName, "Unknown command:", command.Command)
+			logging.Error(moduleName, "Unknown command:", logging.SafeValue(command.Command))
 			logging.Error(moduleName, "Raw data:", logging.RawDataForLog(message))
 			replyError(moduleName, index, gpcm.ErrParse)
 

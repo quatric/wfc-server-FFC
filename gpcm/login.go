@@ -681,6 +681,17 @@ func IsLoggedIn(profileID uint32) bool {
 	return exists && session.LoggedIn
 }
 
+// noteLoginWithoutStatus (batch 97): the console logged in and hung up without ever sending a status. That is what a DS
+// showing error 60000 looks like from here: it compares the profile id with the one in its save by itself, right after
+// the login. All 14 profiles players had to restore since 2026-12-04 look like this, and no working one does.
+func (g *GameSpySession) noteLoginWithoutStatus() {
+	if g.StatusSet || g.GameName != ffcGameName || g.UnitCode != UnitCodeDS {
+		return
+	}
+	logging.Warn(g.ModuleName, "LOGIN-NO-STATUS: profile", aurora.Cyan(g.User.ProfileId), "hung up without a status (error 60000?), new profile:", g.User.Created)
+	logging.Event("ffc_login_no_status", map[string]any{"profile_id": g.User.ProfileId, "created": g.User.Created})
+}
+
 // stuckLoginReason (ops audit 2026-12-02, review 2026-12-03): a login that leaves a returning player stuck (DS error
 // 60000 shapes): the client asked for a profile id that belongs to someone else or is out of range (login refused),
 // or the login created a new profile on a console that already has an older one (save presented profile id 0 or an

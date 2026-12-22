@@ -320,14 +320,30 @@ func (tr *tracker) status(pid uint32, status string) {
 		return
 	}
 	now := tr.now()
+	hosting := status == "3" && tr.inBattle(pid)
+	if hosting {
+		status = "6"
+	}
 	if s := tr.clock(pid); s != nil {
 		tr.addCredit(pid, s.advance(now, false)...)
 		s.setStatus(status)
+		s.hosting = hosting
 	}
 	tr.battleStatus(pid, status, now)
 	if tr.stats {
 		tr.searchStatus(pid, status, now)
 	}
+}
+
+// inBattle (batch 97): pid has an open battle. The player found by a Battle with Anyone search stays at status 3 for the
+// whole match and sends it again right after the RESV_OK; that is a match, not another search.
+func (tr *tracker) inBattle(pid uint32) bool {
+	for k := range tr.battles {
+		if k[0] == pid || k[1] == pid {
+			return true
+		}
+	}
+	return false
 }
 
 // searchStatus: 3 opens a search; 5 marks it reserving (the RESV_OK ends it as matched); 2/6 ends it as matched;
@@ -538,7 +554,13 @@ func (tr *tracker) natnegResult(a, b uint32, result byte) {
 	bt.b.Connected = true
 	bt.started = now
 	for i, pid := range k {
-		if s := tr.play[pid]; s != nil && inMatch(s.status) {
+		s := tr.play[pid]
+		if s != nil && s.status == "3" { // it did not send its status again
+			tr.addCredit(pid, s.advance(now, true)...)
+			s.setStatus("6")
+			s.hosting = true
+		}
+		if s != nil && inMatch(s.status) {
 			bt.inMatch[i] = true
 		}
 	}
@@ -650,6 +672,17 @@ func (tr *tracker) expireBattles(now time.Time) {
 // finishBattle removes b and queues its row.
 func (tr *tracker) finishBattle(k [2]uint32, b *battle, now time.Time, reason string) {
 	delete(tr.battles, k)
+	for _, pid := range k {
+		if s := tr.play[pid]; s != nil && s.hosting {
+			tr.addCredit(pid, s.advance(now, true)...)
+			s.hosting = false
+			if b.natnegOK {
+				s.setStatus("1")
+			} else {
+				s.setStatus("3") // never connected: it goes on searching
+			}
+		}
+	}
 	end := now
 	b.b.EndedAt = &end
 	b.b.EndReason = reason

@@ -533,10 +533,9 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   one, `reason`: `echo "batch 37 install" | sudo -u wwfc tee /opt/wfc/state/start_reason` right before the restart
   (read once at backend start, printable ASCII, <= 120 characters, then the file is removed). `backend_stopped` is
   unchanged.
-- Error 60000 events: every login the DS answers with error 60000 logs one `ffc_profile_id_mismatch` event (stored in
-  `events`): `in_use` / `reserved_range` (login refused, as before) and, new, `returned_other` (the login succeeded
-  with the console's existing profile, not the id the save asked for; data has `requested_profile_id` and
-  `returned_profile_id`). User id, game code and profile ids only.
+- Error 60000 (batch 97): the DS compares the profile id with the one in its save by itself and hangs up right after the
+  login, so the server sees a login without any status: log line `LOGIN-NO-STATUS`, event `ffc_login_no_status` (profile_id,
+  created). `ffc_profile_id_mismatch` is only for a login that asks for another id, which a stock DS never does.
 - Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, `page_jp` = GETs of /ffc/jp,
   item `<file name>` = complete (200)
   downloads of the patch file (HEAD, 304 and rate-limited requests not counted), per server day; `unique_players` =

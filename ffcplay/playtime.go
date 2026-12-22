@@ -48,6 +48,7 @@ type playState struct {
 	lastEvent time.Time // last command of any kind
 	lastReal  time.Time // last command that was not a keep-alive
 	stretch   time.Duration
+	hosting   bool // batch 97: status is 6 by our reckoning, the console still says 3 (tracker.hostStatus)
 }
 
 // advance credits the time since the last event under the current status, then records an event at t.

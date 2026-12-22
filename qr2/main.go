@@ -232,6 +232,7 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		if challenge != "" && challengeAccepted(moduleName, gameName, challenge, buffer[:n]) {
 			mutex.Lock()
 			session.Authenticated = true
+			session.claimProfile(moduleName)
 			markAuthenticatedSource(addr, session.SessionID)
 			sessionID := session.SessionID
 			mutex.Unlock()

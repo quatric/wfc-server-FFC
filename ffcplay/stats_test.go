@@ -146,3 +146,50 @@ func TestBattleWhoLeft(t *testing.T) {
 		}
 	}
 }
+
+// Batch 97: a Battle with Anyone host stays at status 3 during the match (as in both matches of 2026-11/12). Its time is
+// match time, it opens no second search, and the guest is the one who left.
+func TestAnyoneHostStaysAtSearching(t *testing.T) {
+	for _, resend := range []bool{true, false} {
+		tr, st, now := newStatsTracker()
+		tr.status(1, "3")
+		tr.status(2, "3")
+		*now = now.Add(10 * time.Second)
+		tr.status(2, "5")
+		tr.reserved(1, 2, 0)
+		if resend {
+			tr.status(1, "3")
+		}
+		tr.status(2, "2")
+		tr.natnegResult(1, 2, 1)
+		for i := 0; i < 26; i++ {
+			*now = now.Add(time.Minute)
+			tr.command(1, true)
+			tr.command(2, true)
+		}
+		if s := tr.play[1]; s.status != "6" {
+			t.Fatalf("host status %q", s.status)
+		}
+		var host, guest float64
+		for _, c := range tr.pending[1] {
+			host += c.Match
+		}
+		for _, c := range tr.pending[2] {
+			guest += c.Match
+		}
+		if host < 26*60 || guest < 26*60 {
+			t.Fatalf("resend %v: match time host %.0f s, guest %.0f s, want 1560", resend, host, guest)
+		}
+		tr.status(2, "1")
+		drain(tr)
+		if len(st.searches) != 2 || st.searches[0].Outcome != database.SearchMatched || st.searches[1].Outcome != database.SearchMatched {
+			t.Fatalf("searches %+v", st.searches)
+		}
+		if len(st.battles) != 1 || st.battles[0].WhoLeft != "guest" {
+			t.Fatalf("battles %+v", st.battles)
+		}
+		if s := tr.play[1]; s.status != "1" || s.hosting {
+			t.Fatalf("after the match: %+v", *s)
+		}
+	}
+}
