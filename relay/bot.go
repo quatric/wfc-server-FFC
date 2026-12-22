@@ -570,6 +570,8 @@ func (b *botSession) howItEnded(body []byte) string {
 	switch {
 	case len(body) >= 8:
 		return "give-up, winner side " + strconv.Itoa(int(binary.LittleEndian.Uint32(body[4:])))
+	case b.simOver && b.simWinner < 0:
+		return "draw"
 	case b.simOver:
 		return "knockout, winner side " + strconv.Itoa(b.simWinner)
 	case b.actorKnown && !b.botActs: // the AI is asked only on the bot's own turn, so it was not told

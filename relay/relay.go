@@ -72,6 +72,8 @@ var (
 // network writes are collected while held and flushed after unlocking, so no I/O happens under the lock.
 type Relay struct {
 	mu    sync.Mutex
+	outq  []outPacket // batch 107: to be sent, in order (under mu)
+	send  sync.Mutex  // held while sending outq; taken before mu, never while holding it
 	conn  *net.UDPConn
 	pairs map[uint32]*pair
 	links map[string]*link
@@ -377,7 +379,10 @@ func (r *Relay) readLoop() {
 			continue
 		}
 		dgram := append([]byte(nil), buf[:n]...)
-		r.flush(r.dispatchAt(dgram, addr, got))
+		r.mu.Lock()
+		r.outq = append(r.outq, r.dispatchLocked(dgram, addr, got)...)
+		r.mu.Unlock()
+		r.flush()
 	}
 }
 
@@ -389,14 +394,18 @@ func (r *Relay) dispatch(dgram []byte, addr netAddr) (out []outPacket) {
 
 // dispatchAt is dispatch with the time the datagram was read, so the relay's own processing time is measured.
 func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []outPacket) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dispatchLocked(dgram, addr, got)
+}
+
+func (r *Relay) dispatchLocked(dgram []byte, addr netAddr, got time.Time) (out []outPacket) {
 	defer func() {
 		if e := recover(); e != nil {
 			logging.Error("RELAY", "recovered from a panic handling a datagram:", e)
 			out = nil
 		}
 	}()
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.arrival = got
 	defer func() { r.arrival = time.Time{} }()
 	// Batch 78: natneg's connect ping arrives here before GT2 starts; answer it as the peer would (natping.go).
@@ -456,7 +465,10 @@ func (r *Relay) tickLoop() {
 		case <-r.stop:
 			return
 		case now := <-t.C:
-			r.flush(r.tick(now))
+			r.mu.Lock()
+			r.outq = append(r.outq, r.tickLocked(now)...)
+			r.mu.Unlock()
+			r.flush()
 		}
 	}
 }
@@ -464,14 +476,18 @@ func (r *Relay) tickLoop() {
 // tick retransmits unacked reliable messages and evicts idle links and expired, never-connected pairs,
 // under the lock and recovering from any panic. Returns datagrams to send after the lock is dropped.
 func (r *Relay) tick(now time.Time) (out []outPacket) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.tickLocked(now)
+}
+
+func (r *Relay) tickLocked(now time.Time) (out []outPacket) {
 	defer func() {
 		if e := recover(); e != nil {
 			logging.Error("RELAY", "recovered from a panic in the tick loop:", e)
 			out = nil
 		}
 	}()
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	for key, l := range r.links {
 		if !l.dead && now.Sub(l.lastSeen) > idleTimeout {
 			l.closedWhy(&out, "idle") // batch 78: went silent; tell the other console the connection is gone
@@ -528,7 +544,15 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	return out
 }
 
-func (r *Relay) flush(out []outPacket) {
+// flush sends what is queued. The read loop and the tick loop both queue under mu and send without it, so one sender at
+// a time takes the whole queue: packets leave in the order they were made (batch 107; they could swap before).
+func (r *Relay) flush() {
+	r.send.Lock()
+	defer r.send.Unlock()
+	r.mu.Lock()
+	out := r.outq
+	r.outq = nil
+	r.mu.Unlock()
 	for _, p := range out {
 		_, _ = r.conn.WriteToUDP(p.data, p.addr)
 	}
