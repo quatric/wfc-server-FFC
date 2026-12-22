@@ -85,17 +85,18 @@ your save still remembers the old one. Enter your old friend code below and we'l
 You keep your friend code and your friends.</p>
 <p>Each save is restored once. Have more than one old save? Connect with each one and restore it with its own old
 friend code and in-game name.</p>
+<p>Connect from the game once first. Then do this within 24 hours, before you battle anyone. Don't erase your save.</p>
 </div>
 <div data-l="ja" lang="ja">
-<h1>エラー 60000 が出ましたか？</h1>
-<p>以前に別のサーバーで使ったセーブデータでは、このエラーが出ます。下に以前の「ともだちコード」を入力すると、同じコードと友だちリストのまま遊べます。セーブデータは消さないでください。</p>
-<p>先にゲームから一度接続し、24 時間以内に、対戦する前に行ってください。セーブデータごとに 1 回だけ使えます。</p>
+<h1>エラー 60000 が発生しましたか？</h1>
+<p>以前、別のサーバーで使ったセーブデータではこのエラーが出ます。このサーバーでは新しいプロフィールが作られますが、セーブデータには以前のものが残っているためです。下に以前の「ともだちコード」を入力すると、同じコードと友だちリストのまま遊べます。</p>
+<p>先にゲームから一度接続し、24 時間以内、対戦する前に行ってください。復旧はセーブデータごとに 1 回です。複数ある場合は、それぞれ接続して、そのデータの「ともだちコード」と名前で復旧してください。セーブデータは消さないでください。</p>
 </div>
 <form id="f" class="box">
-<h2><span data-l="en">1. Get your old friend code back</span><span data-l="ja" lang="ja">1. 以前の「ともだちコード」を取り戻す</span></h2>
+<h2><span data-l="en">1. Get your old friend code back</span><span data-l="ja" lang="ja">1. 以前の「ともだちコード」を復旧する</span></h2>
 <p data-l="en">Only for error 60000. This is your normal code, the one your game shows. Give it to friends who have the <b>same game</b> as you.</p>
-<p data-l="ja" lang="ja">エラー 60000 が出た方だけ使います。ゲームに表示される、いつものコードです。<b>あなたと同じ版</b>のソフトを持つ友だちに教えてください。</p>
-<label for="fc"><span data-l="en">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)</span><span data-l="ja" lang="ja"> 以前の「ともだちコード」（12 けた）</span></label>
+<p data-l="ja" lang="ja">エラー 60000 が発生した場合のみご利用ください。ゲームに表示される通常のコードです。<b>同じバージョンのソフト</b>を持つ友だちには、このコードを教えてください。</p>
+<label for="fc"><span data-l="en">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)</span><span data-l="ja" lang="ja"> 以前の「ともだちコード」（12 けた。例：123456 789012。スペースやハイフンはなくてもかまいません）</span></label>
 <input id="fc" name="fc" placeholder="123456 789012" autocomplete="off" required>
 <label for="sn"><span data-l="en">Your in-game name, just as the game shows it. Leave out symbols you can't type.</span><span data-l="ja" lang="ja"> ゲーム内の名前（ゲームに表示されているとおり。入力できない記号は省いてかまいません）</span></label>
 <input id="sn" name="sn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
@@ -103,10 +104,10 @@ friend code and in-game name.</p>
 <div id="out"></div>
 </form>
 <div class="box">
-<h2><span data-l="en">2. Get a code for friends with the other game</span><span data-l="ja" lang="ja">2. ちがう版の友だち用のコードを作る</span></h2>
+<h2><span data-l="en">2. Get a code for friends with the other game</span><span data-l="ja" lang="ja">2. 別バージョンの友だち用コードを作成</span></h2>
 <p data-l="en">You have Fossil Fighters: Champions and your friend has the Japanese game (Super Kaseki Horider), or the other way around?
 Give them <b>this code instead</b>. Your own code stays the same. <a href="/ffc/crossplay#en">How US-Japan play works</a></p>
-<p data-l="ja" lang="ja">あなたが日本版「スーパーカセキホリダー」、友だちが海外版「Fossil Fighters: Champions」の場合（またはその逆）は、<b>ここで変換したコード</b>を教えてください。あなたのコードは変わりません。<a href="/ffc/crossplay#ja">くわしい説明</a></p>
+<p data-l="ja" lang="ja">日本版「スーパーカセキホリダー」と海外版「Fossil Fighters: Champions」の友だちどうしで遊ぶ場合は、<b>ここで変換したコード</b>を教えてください。ご自身のコードは変わりません。<a href="/ffc/crossplay#ja">くわしい説明</a></p>
 <label for="cc"><span data-l="en">Your own friend code, as your game shows it</span><span data-l="ja" lang="ja">あなたの「ともだちコード」（ゲームに表示されているもの）</span></label>
 <input id="cc" inputmode="numeric" placeholder="123456 789012" autocomplete="off">
 <button id="cgo" type="button">Convert</button>
