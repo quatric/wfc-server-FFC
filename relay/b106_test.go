@@ -42,6 +42,7 @@ func TestHowItEnded(t *testing.T) {
 		"give-up, winner side 1":                     {botSession{actorKnown: true}, giveUp},
 		"knockout, winner side 1":                    {botSession{simOver: true, simWinner: 1}, nil},
 		"knockout on the host's turn, winner side 0": {botSession{actorKnown: true}, nil},
+		"draw":     {botSession{simOver: true, simWinner: -1}, nil},
 		"knockout": {botSession{actorKnown: true, botActs: true}, nil},
 	} {
 		if got := c.b.howItEnded(c.body); got != want {
