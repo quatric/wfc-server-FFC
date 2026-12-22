@@ -268,7 +268,7 @@ Every game message of a relayed match is checked against what a stock DS sends (
 
 - **Enforced:** the framing, and the sizes and fixed values of the messages the relay re-lays (`relay/xplay`). The match
   ends for both consoles with `end_reason` `invalid_message`. Unreliable packets other than DWC's match commands are
-  dropped and the match goes on.
+  dropped and the match goes on. Batch 93: DWC messages of kinds 1-4 only, within the DS's own sizes.
 - **Log only:** message types outside the 14 seen live, sizes, sides, turn order, zones, species, at most 3 vivosaurs,
   rank, name, flags, combatant ids, skill slots, rotations. The first hit per rule, console and match
   is logged ("message check: ..."), all are counted in the record's `check_hits`; the message still goes through.

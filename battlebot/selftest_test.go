@@ -66,7 +66,7 @@ func TestSelfTestGatesReservations(t *testing.T) {
 	if _, err := Begin(600000302, bot); err != ErrAINotReady {
 		t.Fatalf("broken AI: %v, want ErrAINotReady", err)
 	}
-	stopSelfTestsForTest(t) // before useFake's cleanup restores SimCommand
+	stopSelfTestsForTest(t) // before useFake's cleanup restores the AI's command line
 }
 
 // stopSelfTestsForTest stops new self-tests (bypass) and waits for one in progress to finish.

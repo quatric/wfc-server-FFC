@@ -129,11 +129,10 @@ func nackBytes(lo, hi uint16) []byte {
 // 8-byte header GT2 message then the data in chunks of at most this many bytes.
 const dwcChunk = 1465
 
-// maxDWCMessage caps a reassembled DWC message. The header's total length is attacker-controllable on the
-// public port, so an uncapped buffer could be grown without bound; real game messages are a few KB. maxQueued
-// caps messages held for a peer still handshaking. Both are vars so tests can shrink them.
+// maxDWCMessage is the longest game message (kind 1), the size of the DS's receive buffer; the longest seen is 732
+// bytes. maxQueued caps messages held for a peer still handshaking. Both are vars so tests can shrink them.
 var (
-	maxDWCMessage = 64 * 1024
+	maxDWCMessage = 0x1000
 	maxQueued     = 64
 )
 
@@ -517,27 +516,47 @@ func (l *link) peer() *link {
 	return l.pr.links[1-l.idx]
 }
 
+// dwcHeaderOK reports whether a DWC header is one the DS sends (batch 93): kind 1 is a game message of 1 to
+// maxDWCMessage bytes, and kinds 2-4 (DWC's own, 4 or 8 bytes) carry one non-empty chunk.
+func dwcHeaderOK(kind uint16, total int64) bool {
+	switch kind {
+	case 1:
+		return total > 0 && total <= int64(maxDWCMessage)
+	case 2, 3, 4:
+		return total > 0 && total <= dwcChunk
+	}
+	return false
+}
+
+// refuseTransport ends the match for both consoles (batch 93), like a malformed game message.
+func (l *link) refuseTransport(out *[]outPacket, kind uint16, total int64) {
+	logging.Warn("RELAY", "malformed DWC message from a console; ending the match: kind", kind, "length", total)
+	if l.pr != nil && l.idx >= 0 && l.idx <= 1 {
+		l.pr.checkHit(l.idx, ruleTransport, uint32(kind))
+	}
+	l.sendUnreliable(out, gt2.TypeClosed, nil)
+	l.closedWhy(out, "invalid_message")
+}
+
 // dwcReceive feeds one GT2 reliable app payload into the DWC reassembler. The stream alternates an 8-byte
 // header (kind + total length) and `total` bytes of data across following GT2 messages; a complete message
 // is forwarded to the peer. (GT2 delivers reliable messages in order, so the alternation is reliable.)
 func (l *link) dwcReceive(p []byte, out *[]outPacket) {
+	if l.dead {
+		return // the match is over
+	}
 	d := &l.dwc
 	if !d.have {
 		if len(p) < 8 || p[6] != 'D' || p[7] != 'T' {
 			return // a DT header is expected here; ignore anything else (never happens in a healthy stream)
 		}
-		d.total = int(binary.LittleEndian.Uint32(p[0:4]))
+		total := int64(binary.LittleEndian.Uint32(p[0:4]))
 		d.kind = binary.LittleEndian.Uint16(p[4:6])
-		if d.total > maxDWCMessage {
-			d.have = false
-			return // reject a crafted/oversized length rather than buffer it
+		if !dwcHeaderOK(d.kind, total) {
+			l.refuseTransport(out, d.kind, total)
+			return
 		}
-		d.buf = d.buf[:0]
-		d.have = true
-		if d.total <= 0 {
-			l.forwardMessage(true, d.kind, nil, out)
-			d.have = false
-		}
+		d.total, d.buf, d.have = int(total), d.buf[:0], true
 		return
 	}
 	if n := d.total - len(d.buf); len(p) > n {
@@ -603,7 +622,7 @@ func (l *link) sendMessage(out *[]outPacket, m queuedMsg) {
 	if m.kind == 1 { // game data; DWC kinds 2-4 pass through untouched
 		var bad bool
 		data, bad = transcodeAppPayload(m.data, m.reliable, m.src, l.region)
-		if bad {
+		if bad || len(data) > maxDWCMessage { // the length after converting it for this region, too
 			// Batch 82: a malformed known message (wrong size, out-of-range index) is never passed on. Dropping it
 			// alone would leave the two consoles out of step, so the match is ended cleanly for both.
 			logging.Warn("RELAY", "malformed game message from a console; ending the match")
@@ -705,17 +724,20 @@ type appFrame struct {
 }
 
 // matchCommandMagic starts DWC's own unreliable match commands, which the DS handles below the game: [8 bytes magic]
-// [u8 command]..., at least matchCommandMin bytes. 0x83, the host's connection polling, is the one seen in battles.
+// [u8 command][u8 data length]..., matchCommandMin bytes and then the data, at most matchCommandData.
+// 0x83, the host's connection polling, is the one seen in battles.
 var matchCommandMagic = []byte{0xbb, 0x49, 0xcc, 0x4d, 0x5a, 0, 0, 0}
 
 const (
 	matchCommandMin  = 20
+	matchCommandData = 128
 	matchCommandPoll = 0x83
 	pollSize         = 32 // in both regions
 )
 
 func isMatchCommand(p []byte) bool {
-	return len(p) >= matchCommandMin && bytes.HasPrefix(p, matchCommandMagic)
+	return len(p) >= matchCommandMin && bytes.HasPrefix(p, matchCommandMagic) &&
+		p[9] <= matchCommandData && len(p) == matchCommandMin+int(p[9])
 }
 
 // splitFrames parses a payload of kind 1 strictly (batch 92). Reliable: one or more frames, each of kind 1 and type 0
