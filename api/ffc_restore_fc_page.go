@@ -189,7 +189,7 @@ function showCategory(cat,ref){
  var t;
  if(cat==="not_found"){
   t="We couldn't find a recent connection with that in-game name. Connect from the game first (you'll get error "+
-   "60000), then come back within 24 hours. Check the name's spelling and capital letters.\n"+
+   "60000), then come back within 24 hours. Check that the name is just as the game shows it.\n"+
    "Already played a match or already restored? Message "+OWNER+" in our Discord: ";
  }else if(cat==="check_code"){
   t="That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game."+

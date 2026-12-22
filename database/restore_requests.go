@@ -116,14 +116,15 @@ const (
 	// (SelfServiceRestore), not an exclusion. A row recorded before new_gsbrcd existed and not backfilled ('') is
 	// "that save" only while the profile it restored still has this gsbrcd on this console.
 	//
-	// Batch 112: $1 = the stored names that the typed one stands for (restoreNames in restore_names.go).
+	// Batch 112: $1 = the stored names that the typed one stands for (restoreNames in restore_names.go), $3 = the game
+	// codes the friend code fits (NULL = any).
 	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at,
 	EXISTS (SELECT 1 FROM ffc_restore_requests r WHERE r.status = 'success' AND NOT r.undone AND (
 		r.old_profile_id = users.profile_id
 		OR (r.new_user_id = users.user_id AND (r.new_gsbrcd = users.gsbrcd OR (r.new_gsbrcd = '' AND EXISTS (
 			SELECT 1 FROM users u WHERE u.profile_id = r.old_profile_id AND u.user_id = r.new_user_id AND u.gsbrcd = users.gsbrcd))))))
 FROM users
-WHERE last_ingamesn = ANY($1) AND created_at >= $2
+WHERE last_ingamesn = ANY($1) AND created_at >= $2 AND ($3::text[] IS NULL OR left(gsbrcd, 4) = ANY($3))
 AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)
 ORDER BY profile_id FOR UPDATE OF users`
 
@@ -362,11 +363,11 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed; the error path already returns its own err
 
-	names, err := restoreNames(ctx, tx, name, since)
+	names, games, err := restoreNames(ctx, tx, name, friendCode, since)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
-	rows, err := tx.Query(ctx, queryFindAndLockRestorableProfile, names, since)
+	rows, err := tx.Query(ctx, queryFindAndLockRestorableProfile, names, since, games)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
