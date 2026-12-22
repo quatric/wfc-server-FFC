@@ -78,8 +78,8 @@ func HandleFFCJapanRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/ffc/crossplay#ja", http.StatusFound)
 }
 
-// Without scripts both languages show, one after the other. The DS menu words in the Japanese half that also stood on the
-// patch page went through a native review (batch 65): 「Wi-Fiコネクション設定」「DNS自動取得」「いいえ」「プライマリーDNS」.
+// Without scripts both languages show, one after the other. The DS menu words in the Japanese half are as the DS shows
+// them: 「DNS自動取得」 has 「しない」/「する」, and the box is 「プライマリDNS」. 「いいえ」 is there for the DSi (not checked).
 const ffcCrossplayHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>US-Japan play - Fossil Fighters: Champions / スーパーカセキホリダー</title>
@@ -88,7 +88,7 @@ nav{display:flex;gap:8px;margin:0 0 12px}nav a{flex:1;text-align:center;padding:
 nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .box{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
 .big{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-.box h2{font-size:15px;margin:0 0 4px}ol{padding-left:20px}li{margin:4px 0}button{min-height:44px}[hidden]{display:none}
+.box h2{font-size:15px;margin:0 0 4px}details{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:0 12px}summary{cursor:pointer;padding:12px 0;font-weight:600;font-size:13px}ol{padding-left:20px}li{margin:4px 0}button{min-height:44px}[hidden]{display:none}
 </style></head><body>
 <nav><a href="#en" id="n-en" lang="en">English</a><a href="#ja" id="n-ja" lang="ja">日本語</a></nav>
 
@@ -101,29 +101,57 @@ Give them <b>this code instead</b> of your normal one. Your own code stays the s
 <input id="fc" inputmode="numeric" placeholder="123456 789012" autocomplete="off">
 <button id="go" type="button"><span data-l="en">Convert</span><span data-l="ja" lang="ja"> 変換する</span></button>
 <div id="out" aria-live="polite"></div>
+<p data-l="en"><b>Friend has the same game as you?</b> Give them your normal code, the one your game shows.
+Error 60000? <a href="/ffc/restore_fc#en">Get your old code back</a>.</p>
+<p data-l="ja" lang="ja"><b>同じバージョンの友だちには、</b>ゲームに表示される通常の「ともだちコード」を教えてください。エラー 60000 が出た場合は、<a href="/ffc/restore_fc#ja">復旧ページ</a>へ。</p>
 </div>
 
 <div data-l="en" id="en" lang="en">
 <h1>Play with friends in Japan</h1>
 <p>Fossil Fighters: Champions and the Japanese game (Super Kaseki Horider) can battle each other here. You don't change
 your game or your name. This is new, so tell {{OWNER}} on Discord if a battle doesn't work.</p>
-<h2>Friend battles</h2>
+<h2>First time here? (how to connect)</h2>
+<ol><li>Play the story until multiplayer is unlocked.</li>
+<li>Your Wi-Fi must be open or WEP. WPA doesn't work.</li>
+<li>Pick your system from the list below and set up a connection.</li>
+<li>Set Auto-obtain DNS to No, and both Primary and Secondary DNS to <b>066.042.113.101</b>.</li>
+<li>Save and test the connection.</li></ol>
+<details><summary>DS, DS Lite</summary>
+<p>In the game: Nintendo Wi-Fi Connection Settings, Connection 1, Search for an Access Point. Then pick your home network.</p></details>
+<details><summary>DSi</summary>
+<p>On the console: System Settings, Internet, Connection Settings. Set up Connection 1, 2 or 3. Connections 4 to 6 don't work for DS games.</p></details>
+<details><summary>3DS, 2DS</summary>
+<p>On the console: System Settings, Internet Settings, Nintendo DS Connections. Set up Connection 1. Don't change the DNS of the normal connection that 3DS games use.</p></details>
+<details><summary>melonDS (emulator)</summary>
+<p>Same steps as on a DS up to Search for an Access Point, then pick melonAP. The DNS settings are the same too.</p></details>
+<h2>If you get error 60000</h2>
+<p>You keep your old friend code. Don't erase your save.</p>
+<ol><li>Open the <a href="/ffc/restore_fc">restore page</a>. Do this within 24 hours of your first connection, before you battle anyone.</li>
+<li>In the first box, enter your old friend code (12 digits).</li>
+<li>In the second box, enter your in-game name just as the game shows it.</li>
+<li>Press Restore my friend code. When it's done, connect from the game again.</li></ol>
+<h2>Other error codes</h2>
+<details><summary>20100, 20110, 23502</summary>
+<p>Your DNS may be wrong. Check that Auto-obtain DNS is No and that the DNS numbers are right.</p></details>
+<details><summary>Other codes starting with 23, 24 or 25</summary>
+<p>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, tell {{OWNER}} the code on Discord.</p></details>
+<details><summary>Codes starting with 5</summary>
+<p>A Wi-Fi or router problem. Starting with 51: check that your network is open or WEP. Starting with 52: check the DNS settings too.</p></details>
+<details><summary>80430, 86420</summary>
+<p>The game couldn't connect to your opponent. Try again. Two consoles on the same Wi-Fi: put one on a different network.</p></details>
+<details><summary>80431</summary>
+<p>No opponent was found for about a minute. Try again.</p></details>
+<p>More about each code: <a href="/ffc/errors">error codes</a>.</p>
+<h2>Friend battles with the other version</h2>
 <ol><li>Both of you connect to this server once.</li>
-<li>Each of you converts your own friend code above.</li>
-<li>Send each other the <b>converted</b> codes. The game says a normal code from the other version is wrong.</li>
-<li>Both of you add the code you got, then both go online.</li>
+<li>Each of you converts your own friend code in the box at the top of this page.</li>
+<li>Send each other the <b>converted</b> codes. The other game refuses a normal code.</li>
+<li>Both of you add the code you got, then go online.</li>
 <li>Start a friend battle as usual.</li></ol>
 <h2>Battle with Anyone</h2>
 <p>No code needed. Players of both versions meet when they search at the same time.</p>
-<h2>First time here?</h2>
-<ol><li>Play the story until multiplayer is unlocked.</li>
-<li>Your Wi-Fi must be open or WEP. WPA doesn't work.</li>
-<li>DS or DS Lite: open Nintendo Wi-Fi Connection Settings in the game. DSi or 3DS: use the console's own internet settings (on a 3DS,
-Nintendo DS Connections).</li>
-<li>Set Auto-obtain DNS to No, and both DNS boxes to <b>066.042.113.101</b>.</li>
-<li>Save and test the connection.</li></ol>
-<p>Error 60000? Don't erase anything: use the <a href="/ffc/restore_fc">restore page</a>.
-Other errors: <a href="/ffc/errors">error codes</a>.</p>
+<h2>Bonus Data</h2>
+<p>This server's Bonus Data is only for the US game right now. The Japanese game can't get it.</p>
 </div>
 
 <div data-l="ja" id="ja" lang="ja">
@@ -132,15 +160,35 @@ Other errors: <a href="/ffc/errors">error codes</a>.</p>
 <h2>はじめての方（接続方法）</h2>
 <ol><li>対戦モードが使えるところまで、ストーリーを進めてください。</li>
 <li>Wi-Fi は「セキュリティなし」か「WEP」のみ対応です。WPA では接続できません。</li>
-<li>DS・DS Lite は、ゲーム内の「Wi-Fiコネクション設定」を開きます。DSi・3DS は、本体のインターネット設定で DS ソフト用の接続先を設定します。</li>
-<li>「DNS自動取得」を「いいえ」にし、「プライマリーDNS」と「セカンダリーDNS」の両方に <b>066.042.113.101</b> を入力します。</li>
+<li>下の一覧からお使いの機種を選び、接続先を設定します。</li>
+<li>「DNS自動取得」を「しない」（または「いいえ」）にし、「プライマリDNS」と「セカンダリDNS」の両方に <b>066.042.113.101</b> を入力します。</li>
 <li>保存して、接続テストをしてください。</li></ol>
+<details><summary>DS・DS Lite</summary>
+<p>ゲーム内の「Wi-Fiコネクション設定」→「Wi-Fi接続先設定」→「接続先1」→「アクセスポイントを検索」の順に進み、ご自宅のネットワークを選びます。</p></details>
+<details><summary>DSi</summary>
+<p>本体の「本体設定」→「インターネット」→「接続設定」の順に進み、「接続先1」～「接続先3」のどれかを設定します。「接続先4」～「接続先6」は DS ソフトでは使えません。</p></details>
+<details><summary>3DS・2DS</summary>
+<p>本体の「本体設定」→「インターネット設定」→「DSソフト用設定」の順に進み、「接続先1」を設定します。3DS ソフト用の通常の接続先では、DNS を変更しないでください。</p></details>
+<details><summary>melonDS（エミュレーター）</summary>
+<p>DS と同じ手順で「アクセスポイントを検索」まで進み、「melonAP」を選びます。DNS の設定も同じです。</p></details>
 <h2>エラー 60000 が発生したら</h2>
 <p>セーブデータを消さなくても、以前の「ともだちコード」をそのまま使えます。</p>
 <ol><li><a href="/ffc/restore_fc#ja">復旧ページ</a>を開きます。最初の接続から 24 時間以内に、対戦する前に行ってください。</li>
 <li>上の欄に、以前の「ともだちコード」（12 けた）を入力します。</li>
 <li>下の欄に、ゲーム内の名前を表示されているとおりに入力します。英字は全角でも半角でもかまいません。</li>
 <li>「ともだちコードを復旧する」を押し、完了したらもう一度ゲームから接続してください。</li></ol>
+<h2>その他のエラーコード</h2>
+<details><summary>20100・20110・23502</summary>
+<p>DNS が正しく設定されていない可能性があります。「DNS自動取得」が「しない」（または「いいえ」）になっているか、DNS の数字が合っているかを確認してください。</p></details>
+<details><summary>23・24・25 で始まるコード（上記以外）</summary>
+<p>サーバーが混み合っているか、メンテナンス中です。数分待ってから、もう一度お試しください。続く場合は、Discord で {{OWNER}} にコードを教えてください。</p></details>
+<details><summary>5 で始まるコード</summary>
+<p>Wi-Fi やルーターの問題です。51 で始まる場合は、ネットワークが「セキュリティなし」か「WEP」になっているかを確認してください。52 で始まる場合は、DNS の設定も確認してください。</p></details>
+<details><summary>80430・86420</summary>
+<p>対戦相手と接続できませんでした。もう一度お試しください。同じ Wi-Fi を使っている 2 台で対戦する場合は、片方を別のネットワークに接続してください。</p></details>
+<details><summary>80431</summary>
+<p>約 1 分間、対戦相手が見つかりませんでした。もう一度お試しください。</p></details>
+<p>くわしくは<a href="/ffc/errors">エラーコード一覧</a>（英語）をご覧ください。</p>
 <h2>フレンド対戦（海外版対応）</h2>
 <ol><li>おたがいに、このサーバーへ一度接続します。</li>
 <li>それぞれ、自分の「ともだちコード」をこのページの上の欄で変換します。</li>
@@ -149,6 +197,8 @@ Other errors: <a href="/ffc/errors">error codes</a>.</p>
 <li>いつもどおり「ともだちと Wi-Fi たいせん」で対戦できます。</li></ol>
 <h2>だれとでも Wi-Fi たいせん</h2>
 <p>コードは必要ありません。同じ時間に相手を探していれば、海外のプレイヤーともつながります。</p>
+<h2>追加データのダウンロード</h2>
+<p>このサーバーでの追加データの配信は、現在は海外版のみです。日本版では受け取れません。</p>
 </div>
 <script>
 (function(){

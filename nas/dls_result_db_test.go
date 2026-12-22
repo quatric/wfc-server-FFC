@@ -17,7 +17,8 @@ import (
 
 // clearGoldenPair deletes the golden pair's rows, so reruns stay under database.MatchPairCapPerHour (NET-11), and
 // inserts the two users the golden report needs (userid 4242 owns profile 1000000101, userid 777 owns 1000000202),
-// so the tests pass on a database with only schema.sql loaded.
+// so the tests pass on a database with only schema.sql loaded. The users go again after the test: the ids are part of
+// the golden report, and left behind they stand in the way of users_profile_id_seq after enough runs on one database.
 func clearGoldenPair(t *testing.T) {
 	c, err := pgx.Connect(context.Background(), "postgres://wwfc:CHANGEME@"+testPGAddr(t)+"/wwfc")
 	if err != nil {
@@ -34,6 +35,17 @@ func clearGoldenPair(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), "postgres://wwfc:CHANGEME@"+testPGAddr(t)+"/wwfc")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Close(context.Background())
+		if _, err := c.Exec(context.Background(), `DELETE FROM users WHERE unique_nick IN ('golden1000000101', 'golden1000000202')`); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // Live Postgres check (skipped unless FFC_TEST_PG=1; db wwfc/CHANGEME@FFC_TEST_PG_ADDR, schema.sql loaded): the two

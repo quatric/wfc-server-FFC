@@ -108,10 +108,14 @@ func TestFFCPrivacyRetention(t *testing.T) {
 		!strings.Contains(p, "Never a precise location.") || strings.Contains(p, "erased") || strings.Contains(p, "{{") {
 		t.Fatal("365")
 	}
+	if p := ffcPrivacyPage(365); !strings.Contains(p, "<li>For each console: a scrambled check value") || !strings.Contains(p, "deleted 1 year after") {
+		t.Fatal("console check values")
+	}
 	if p := ffcPrivacyPage(90); !strings.Contains(p, "after 90 days") || strings.Contains(p, "365 days") {
 		t.Fatal("90")
 	}
-	if p := ffcPrivacyPage(0); !strings.Contains(p, "IP addresses: not cleared automatically at the moment") || strings.Contains(p, "{{") {
+	if p := ffcPrivacyPage(0); !strings.Contains(p, "IP addresses: not cleared automatically at the moment") ||
+		!strings.Contains(p, "details stay the same: not deleted automatically at the moment.") || strings.Contains(p, "0 days after") || strings.Contains(p, "{{") {
 		t.Fatal("0")
 	}
 	if p := ffcPrivacyPage(365); strings.Contains(p, "[CONTACT") || !strings.Contains(p, `Ask in our Discord: <a href="https://discord.gg/Qrtjxj4"`) {

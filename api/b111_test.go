@@ -69,13 +69,23 @@ func TestCrossplayPage(t *testing.T) {
 	w := httptest.NewRecorder()
 	HandleFFCCrossplayPage(w, httptest.NewRequest("GET", "/ffc/crossplay", nil))
 	b := w.Body.String()
-	for _, want := range []string{`id="en"`, `id="ja"`, "066.042.113.101", `href="/ffc/restore_fc"`, "ともだちコード", "Source code (AGPL-3.0)", ownerContactName} {
+	for _, want := range []string{`id="en"`, `id="ja"`, "066.042.113.101", `href="/ffc/restore_fc"`, "ともだちコード", "DSソフト用設定", "「DNS自動取得」を「しない」", "「プライマリDNS」と「セカンダリDNS」", "「DNS自動取得」が「しない」", "「接続先1」～「接続先3」", "melonAP",
+		"20100・20110・23502", "80430・86420", "Nintendo DS Connections", "80430, 86420", "only for the US game", "Friend has the same game as you?", "同じバージョンの友だちには", `href="/ffc/restore_fc#ja"`, "追加データ", "Source code (AGPL-3.0)", ownerContactName} {
 		if !strings.Contains(b, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	if w.Code != 200 || strings.Contains(b, "{{") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("%d %v", w.Code, w.Header())
+	}
+	if strings.Count(b, "<details>") != strings.Count(b, "</details>") || strings.Count(b, "<details>") != 18 {
+		t.Errorf("%d foldouts", strings.Count(b, "<details>"))
+	}
+	en, ja, ok := strings.Cut(b[strings.Index(b, `id="en" lang`):strings.LastIndex(b, "<script>")], `id="ja" lang`)
+	for _, tag := range []string{"<h2>", "<details>", "<li>", "<p>"} {
+		if e, j := strings.Count(en, tag), strings.Count(ja, tag); !ok || e == 0 || e != j {
+			t.Errorf("%s: %d in English, %d in Japanese", tag, e, j)
+		}
 	}
 	w = httptest.NewRecorder()
 	HandleFFCJapanRedirect(w, httptest.NewRequest("GET", "/ffc/jp", nil))
