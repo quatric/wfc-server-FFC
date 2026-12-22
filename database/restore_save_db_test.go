@@ -72,7 +72,7 @@ func (f *restoreTestFixture) rowReason(id int64) (status, reason string) {
 	return status, reason
 }
 
-// One restore per save: mal0ware's case (two old saves on one console, each with its own old friend code) restores
+// One restore per save: the case of a console with several saves (two old saves on one console, each with its own old friend code) restores
 // both; the same save can't restore twice and gets already_restored_save with an R-code; the old_profile_id check
 // still refuses on its own; an undone restore frees the save again.
 func TestSelfServiceRestorePerSavePostgres(t *testing.T) {

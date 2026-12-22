@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync/atomic"
 	"wwfc/logging"
+
+	"github.com/jackc/pgconn"
 )
 
 // usersUserIDGsbrcdUnique (code audit of release 2dcfbc3, tier 2 item 7): whether the UNIQUE (user_id, gsbrcd)
@@ -108,7 +110,7 @@ func (c *Connection) dropPlainUserIDGsbrcdIndex(ctx context.Context) {
 func (c *Connection) UpdateTables() {
 	ctx, cancel := c.migrateCtx()
 	defer cancel()
-	_, _ = c.pool.Exec(ctx, `
+	logMigration("users columns", execErr(c.pool.Exec(ctx, `
 
 	ALTER TABLE ONLY public.users
 		ADD IF NOT EXISTS last_ip_address character varying DEFAULT ''::character varying,
@@ -123,7 +125,7 @@ func (c *Connection) UpdateTables() {
 		ADD IF NOT EXISTS open_host boolean DEFAULT false,
 		ADD IF NOT EXISTS allow_default_keys boolean DEFAULT false,
 		ADD IF NOT EXISTS last_ip_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP;
-	`)
+	`)))
 
 	// created_at (self-service restore, restore_requests.go: a profile is only "new" if it is recent). Added
 	// without a default first and backfilled to a clearly-past date, not "now" - a DEFAULT CURRENT_TIMESTAMP added
@@ -131,15 +133,15 @@ func (c *Connection) UpdateTables() {
 	// all of them look brand new (and therefore restorable) for the next 24 hours. Idempotent: on a later run the
 	// column already exists, the UPDATE only touches rows still NULL (none, after the first run), and the DEFAULT
 	// is simply set again.
-	_, _ = c.pool.Exec(ctx, `
+	logMigration("users.created_at", execErr(c.pool.Exec(ctx, `
 
 	ALTER TABLE ONLY public.users ADD COLUMN IF NOT EXISTS created_at timestamp without time zone;
 	UPDATE public.users SET created_at = '1970-01-01 00:00:00' WHERE created_at IS NULL;
 	ALTER TABLE ONLY public.users ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;
 
-	`)
+	`)))
 
-	_, _ = c.pool.Exec(ctx, `
+	logMigration("users.ng_device_id", execErr(c.pool.Exec(ctx, `
 
 	DO $$
 	BEGIN
@@ -149,15 +151,15 @@ func (c *Connection) UpdateTables() {
     	END IF;
 	END $$;
 
-	`)
+	`)))
 
-	_, _ = c.pool.Exec(ctx, `
+	logMigration("mario_kart_wii_sake", execErr(c.pool.Exec(ctx, `
 
 	ALTER TABLE ONLY public.mario_kart_wii_sake
         ADD IF NOT EXISTS id serial PRIMARY KEY,
 		ADD IF NOT EXISTS upload_time timestamp without time zone;
 	
-	`)
+	`)))
 
 	// Sake records may hold up to 128 fields (Fossil Fighters: Champions Team Plaza stores ~85)
 	_, err := c.pool.Exec(ctx, `
@@ -239,4 +241,14 @@ func (c *Connection) UpdateTables() {
 	// Code audit of release 2dcfbc3, tier 2 item 7. Last: every column it references (last_ip_address,
 	// last_ingamesn, has_ban, ng_device_id) is only guaranteed to exist once the migrations above it have run.
 	c.updateUsersUserIDGsbrcdConstraint()
+}
+
+// execErr is the error of an Exec.
+func execErr(_ pgconn.CommandTag, err error) error { return err }
+
+// logMigration reports a startup migration step that failed (it is tried again at the next start).
+func logMigration(step string, err error) {
+	if err != nil {
+		logging.Error("DATABASE", "Schema update failed:", step+":", err)
+	}
 }

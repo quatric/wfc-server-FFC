@@ -97,7 +97,7 @@
           host unless the proxy itself blocks those paths: every request would look like loopback. -->
      <adminLoopbackOnly>false</adminLoopbackOnly>
 
-     <!-- Source code link (AGPL-3.0 section 13) shown in the footer of the HTML pages (/ffc/restore_fc, /ffc/patch, /ffc/jp,
+     <!-- Source code link (AGPL-3.0 section 13) shown in the footer of the HTML pages (/ffc/restore_fc, /ffc/patch,
           /ffc/widget) together with the running commit. Point it at your fork's public repository. -->
      <sourceURL>https://github.com/totomam/wfc-server-FFC</sourceURL>
 
@@ -132,13 +132,9 @@
      <selfRestoreDeviceLimit>3</selfRestoreDeviceLimit>
      <selfRestoreDeviceDays>7</selfRestoreDeviceDays>
 
-     <!-- Player patch pages (api/ffc_patch.go), unlisted, no login. Each folder (not in git, read-only for the server)
-          holds exactly one *.xdelta/*.bps/*.ips file and an optional notes.txt shown on the page (e.g. the base ROM
-          SHA-1); no file = that page and its download are 404. ffcPatchDir: US page /ffc/patch. ffcPatchDirJP:
-          separate Japanese page /ffc/jp for the cross-play patch of the JP game (VDEJ Rev 1); its notes.txt should also
-          give the server's DNS (the page sends players there for it). Relative to the run dir. -->
+     <!-- Player patch page (api/ffc_patch.go), unlisted, no login. The folder (not in git, read-only for the server) holds exactly one *.xdelta/*.bps/*.ips file and an optional notes.txt shown on the page (e.g. the base ROM
+          SHA-1); no file = the page and its download are 404. ffcPatchDir: /ffc/patch, relative to the run dir. -->
      <ffcPatchDir>ffc_patch</ffcPatchDir>
-     <ffcPatchDirJP>ffc_patch_jp</ffcPatchDirJP>
 
      <!-- Code audit of release 2dcfbc3. QR2 sessions can claim a dwc_pid (friend-code identity) over UDP; this
           checks that claim's UDP source IP against the same profile's own GP/TCP login address. Off (log-only)
@@ -257,6 +253,20 @@
                          <!-- Self-service friend-code restore (audit 2026-11-30): profile IDs only, no IPs or save codes -->
                          <event>ffc_self_restore</event>
                          <event>ffc_self_restore_undo</event>
+                         <!-- FFC: restore reviews, login problems, account links, bans, matches left early, battles against the computer -->
+                         <event>ffc_self_restore_review</event>
+                         <event>ffc_self_restore_rejected</event>
+                         <event>ffc_restore_review_closed</event>
+                         <event>ffc_new_profile_name_collision</event>
+                         <event>ffc_profile_id_mismatch</event>
+                         <event>ffc_login_profile_id_ignored</event>
+                         <event>ffc_login_no_status</event>
+                         <event>ffc_discord_link</event>
+                         <event>ban_address_match</event>
+                         <event>match_abandon</event>
+                         <event>pve_started</event>
+                         <event>pve_result</event>
+                         <event>qr2_ip_check</event>
                     </eventTypes>
                </webhook>
           </discord>

@@ -68,10 +68,28 @@ type Summary struct {
 }
 
 // detail is what the simulator output adds for one battle: each side's team, KOs scored and damage dealt.
+//
+// KOs: the output does not log every KO (a vivosaur can fall outside a logged hit, and the last blow is sometimes
+// missing), so they are the vivosaurs the other side lost: the most of those counted from the lines and those no longer
+// standing at the last turn_end, and all of them for the winner of a "ko" battle. dmg is only what the hit lines name,
+// so it can be a little low.
 type detail struct {
 	teams [2]json.RawMessage
 	kos   [2]int32
 	dmg   [2]int32
+	size  [2]int32 // vivosaurs fielded
+	lost  [2]int32 // vivosaurs not standing at the last turn_end
+}
+
+// finish settles the KOs once every line of the battle is read.
+func (d *detail) finish(end simLine) {
+	for s := range d.kos {
+		o := 1 - s
+		d.kos[s] = min(max(d.kos[s], d.lost[o]), d.size[o])
+		if end.Reason == "ko" && end.Winner != nil && *end.Winner == s {
+			d.kos[s] = d.size[o]
+		}
+	}
 }
 
 // ReadSummary reads a summary file. The record name falls back to the file name.
@@ -119,6 +137,13 @@ type simLine struct {
 	Vivosaur []int     `json:"vivosaur"`
 	Damage   int32     `json:"damage"`
 	KO       bool      `json:"ko"`
+	Reason   string    `json:"reason"`
+	Winner   *int      `json:"winner"`
+	State    struct {
+		Vivosaurs [][]struct {
+			LP int32 `json:"lp"`
+		} `json:"vivosaurs"`
+	} `json:"state"`
 }
 
 // team is the stored team of one side: vivosaur rows in slot order, formation and rank. No name, no seed.
@@ -150,6 +175,7 @@ func parseDetails(r io.Reader) []detail {
 					t.Rows = append(t.Rows, v.Row)
 				}
 				d.teams[s.Side], _ = json.Marshal(t)
+				d.size[s.Side] = int32(len(vs))
 			}
 			out = append(out, d)
 			continue
@@ -171,6 +197,20 @@ func parseDetails(r io.Reader) []detail {
 			if l.KO && len(l.Vivosaur) > 0 && (l.Vivosaur[0] == 0 || l.Vivosaur[0] == 1) {
 				d.kos[1-l.Vivosaur[0]]++
 			}
+		case "turn_end":
+			if len(l.State.Vivosaurs) != 2 {
+				continue
+			}
+			for s, vs := range l.State.Vivosaurs {
+				d.lost[s] = d.size[s]
+				for _, v := range vs {
+					if v.LP > 0 {
+						d.lost[s]--
+					}
+				}
+			}
+		case "end":
+			d.finish(l)
 		}
 	}
 	return out

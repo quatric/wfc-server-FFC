@@ -1,6 +1,10 @@
 package relay
 
-import "sync"
+import (
+	"fmt"
+	"net/netip"
+	"sync"
+)
 
 // The package-level relay instance. natneg starts it at boot when the feature is on and configured, and
 // reads it when deciding whether to point a cross-region pair at the relay. Default() is nil when the
@@ -18,6 +22,10 @@ func Start(listenAddr, publicEndpoint string) error {
 	defer defaultMu.Unlock()
 	if defaultInst != nil {
 		return nil
+	}
+	// natneg writes this address into CONNECT packets, so it must be a plain IPv4 address and port.
+	if ap, err := netip.ParseAddrPort(publicEndpoint); err != nil || !ap.Addr().Is4() || ap.Port() == 0 {
+		return fmt.Errorf("relay_public_endpoint %q is not an IPv4 address and port", publicEndpoint)
 	}
 	r := NewRelay(publicEndpoint)
 	if err := r.Listen(listenAddr); err != nil {

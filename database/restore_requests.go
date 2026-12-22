@@ -77,7 +77,7 @@ ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS reviewed_at tim
 CREATE INDEX IF NOT EXISTS ffc_restore_requests_review_idx ON public.ffc_restore_requests (review_ref)
 	WHERE status = 'pending_review';
 -- Batch 24 (owner: one restore per SAVE, not per console): a save is (user_id, gsbrcd), so the row now records the
--- save's gsbrcd too. One console can hold several saves (mal0ware: two old saves on one melonDS, each with its own
+-- save's gsbrcd too. One console can hold several saves (for example two old saves on one melonDS, each with its own
 -- old friend code), and the per-console rule refused the second one for good. Rows from before this get the
 -- gsbrcd of the users row they name, on the same console: the throwaway profile (new_profile_id) for rejected,
 -- pending and undone rows, the restored profile (old_profile_id) for a success that still stands. A row neither

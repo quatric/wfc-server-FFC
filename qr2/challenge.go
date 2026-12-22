@@ -21,6 +21,11 @@ const (
 	challengeRetryInterval = 1 * time.Second
 )
 
+func challengeRequest(sessionID uint32, challenge string) []byte {
+	p := append(createResponseHeader(ChallengeRequest, sessionID), challenge...)
+	return append(p, 0)
+}
+
 func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, lookupAddr uint64) {
 	challenge := session.Challenge
 	if challenge == "" {
@@ -54,11 +59,29 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 		mutex.Unlock()
 	}
 
-	response := createResponseHeader(ChallengeRequest, session.SessionID)
-	response = append(response, []byte(challenge)...)
-	response = append(response, 0)
+	response := challengeRequest(session.SessionID, challenge)
+
+	// One resend loop per session: a further heartbeat gets one direct answer.
+	mutex.Lock()
+	sessionPtr := sessions[lookupAddr]
+	if sessionPtr == nil {
+		mutex.Unlock()
+		return
+	}
+	running := sessionPtr.challenging
+	sessionPtr.challenging = true
+	mutex.Unlock()
+	if running {
+		_, _ = conn.WriteTo(response, &addr)
+		return
+	}
 
 	go func() {
+		defer func() {
+			mutex.Lock()
+			sessionPtr.challenging = false
+			mutex.Unlock()
+		}()
 		for i := 0; i < challengeRetryCount; i++ {
 			_, err := conn.WriteTo(response, &addr)
 
@@ -70,16 +93,20 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 
 			mutex.Lock()
 			session, ok := sessions[lookupAddr]
-			if !ok || session.Authenticated || session.LastKeepAlive < time.Now().UTC().Unix()-60 {
+			if !ok || session != sessionPtr || session.Authenticated || session.LastKeepAlive < time.Now().UTC().Unix()-60 {
 				mutex.Unlock()
 				return
 			}
 			addr = session.Addr
+			response = challengeRequest(session.SessionID, challenge)
 			mutex.Unlock()
 		}
 		logging.Info("QR2", "Failed to send challenge to", aurora.Cyan(addr.String()))
 		mutex.Lock()
 		defer mutex.Unlock()
+		if sessions[lookupAddr] != sessionPtr {
+			return // another session has this address now
+		}
 		// A challenge timeout isn't the player leaving a match - the session may
 		// never have finished authenticating at all - so it's never abandon-eligible.
 		removeSession(lookupAddr, false)

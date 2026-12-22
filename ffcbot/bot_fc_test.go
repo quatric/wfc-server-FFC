@@ -14,11 +14,11 @@ func TestFmtFC(t *testing.T) {
 }
 
 func TestCodeText(t *testing.T) {
-	ps := []Profile{{Name: "toto", FriendCode: "4176-1182-7716"}, {Name: "Toto2", FriendCode: "151322978669"}}
-	if s, ok := CodeText(ps, ""); !ok || s != "**toto**: `417611 827716`\n**Toto2**: `151322 978669`" {
+	ps := []Profile{{Name: "toto", FriendCode: "1111-2222-3333"}, {Name: "Toto2", FriendCode: "151322978669"}}
+	if s, ok := CodeText(ps, ""); !ok || s != "**toto**: `111122 223333`\n**Toto2**: `151322 978669`" {
 		t.Fatal(s)
 	}
-	if s, ok := CodeText(ps, "TOTO"); !ok || s != "**toto**: `417611 827716`" {
+	if s, ok := CodeText(ps, "TOTO"); !ok || s != "**toto**: `111122 223333`" {
 		t.Fatal(s)
 	}
 	if s, ok := CodeText(ps, "nobody"); ok || !strings.Contains(s, "toto, Toto2") {

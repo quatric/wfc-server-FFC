@@ -19,15 +19,12 @@ webhooks never carry IPs, device IDs or friend codes (logging/webhook.go).
 Restore page contact (batch 28, owner: "Instead of a mod it has to be specifically me"; "My username is @totomam"):
 /ffc/restore_fc tells players to "message @totomam in our Discord" (config.xml `ownerContactName`, default
 `@totomam`; plain text, put in with textContent) plus the invite link, instead of asking a mod or posting the R-code.
-Player patch pages (api/ffc_patch.go; unlisted, no login): `/ffc/patch` (US patch, folder config.xml `ffcPatchDir`,
-default `ffc_patch`) and, new 2026-12-17, the separate Japanese page `/ffc/jp` (スーパーカセキホリダー cross-play patch,
-see `xplay_jp`; folder `ffcPatchDirJP`, default `ffc_patch_jp`; owner: "Make it a separate page and make sure it's in
-Japanese": all text, footer and 404/429 texts in Japanese, no link between the US and JP pages). Same rules per folder:
-exactly one *.xdelta/*.bps/*.ips regular file (no symlink, <= 16 MiB) plus optional notes.txt (put the base ROM SHA-1
-and, for the JP page, the server's DNS there: the JP page points players to 「リリース情報」 for both), else 404; files
-are served at `/ffc/patch/<name>` and `/ffc/jp/<name>`. Both share the patch rate limits.
+Player patch page (api/ffc_patch.go; unlisted, no login): `/ffc/patch` (folder config.xml `ffcPatchDir`, default
+`ffc_patch`): exactly one *.xdelta/*.bps/*.ips regular file (no symlink, <= 16 MiB) plus optional notes.txt (put the
+base ROM SHA-1 there), else 404; the file is served at `/ffc/patch/<name>`. There is no Japanese patch any more: US and
+JP players meet through the relay ("Cross-region relay" below), unpatched.
 
-Tests: `go test ./...`; game-side conformance test and docs live in the FFC decomp repo (`docs/online/`).
+Tests: `go test ./...` (the database tests are skipped unless `FFC_TEST_PG=1`; `FFC_TEST_PG_ADDR` = a throwaway Postgres); game-side conformance test and docs live in the FFC decomp repo (`docs/online/`).
 Plan, hosting needs and open items (DS HTTPS certificate): FFC decomp `docs/online/BACKUP_WIILINK.md`.
 Never commit keys or certificates to this repo.
 
@@ -56,7 +53,7 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   player's mutual friends online now (names), players online now, game; offline adds `Online for` (e.g. `1h05m`).
   No IP address (unlike upstream `logged_in`/`logged_out`), so safe for a public Discord channel.
 - Off by default: add `<event>player_online</event>` and `<event>player_offline</event>` to a webhook's
-  `<eventTypes>` (best a separate webhook/channel, e.g. #who-is-online). `all` also sends the IP events: avoid it
+  `<eventTypes>` (best a separate webhook/channel, e.g. #who-is-online). `all` sends every event (IP fields are always left out)
   on a public channel.
 
 ## Local PvE on matchmaking timeout (ffc-decomp ROADMAP #102 local variant)
@@ -179,11 +176,6 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   is sent at once (stock); log `FFC hold: <pid> not held`.
   A backend reload/shutdown releases every hold (held answers and held friend RESERVATIONs) before the frontend
   waits for in-flight requests (package `ffchold`, RPC `RPCPacket.ReleaseHolds`), so a reload never waits for a cap.
-  `xplay_jp` (default false = stock): Battle with Anyone also pairs Japanese games with the cross-play patch (ffc-decomp
-  `work/xplay_jp` + `work/xplay_anyone`, QR2 `ConnectType = 'AnyXPJ'`) with stock US (`'Anybody_Noa'`) and stock JP
-  (`'Anybody'`) players: the query's ConnectType term is widened (US -> US or AnyXPJ, JP -> JP or AnyXPJ, AnyXPJ ->
-  all three; `ffcmatch/xplay.go`). Stock US and stock JP still never meet (their layouts differ; the battle crashes).
-  The region rule (`region_sec`) still applies, so a US/JP pair is listed only after `region_sec` of searching.
 - Friend match (dental2ds only; each key default 0 = off = stock, independent of `enabled`):
   `self_lookup_wait_ms` (suggested 150, max 1000): a `dwc_pid = X` lookup that finds nothing re-checks for up to this
   long instead of answering empty (an empty answer costs the DS 12 s).
@@ -216,9 +208,23 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   the match type (`DWCi_ProcessNNFailure.c`) and is not yet settled per FFC mode: check shadow logs before
   enabling local.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
-  them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
-  `widen_hoststate`, `hold_empty_ms`, `xplay_jp` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
+  them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour). A file with a
+  mistake is not used: the previous settings stay and one `FFCMATCH` error line says why.
+  `rematch_memory_sec` (600) = how long a match counts as "last"; `default_rank` (10) = a host without a Rank key.
+  `widen_hoststate`, `hold_empty_ms` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
   (or no ffc_match.json at all) = off, so deploying a new build never turns them on by itself.
+
+## Cross-region relay
+The server can stand between the two consoles of a match (`relay/`): each console connects to the relay instead of the
+other one, and the team data that differs between the US and JP games is converted (`relay/xplay`). No console is patched.
+- To turn it on: open the UDP port in the firewall, set `relay_listen_addr` (e.g. `:27903`) and
+  `relay_public_endpoint` (the public IPv4 address and port, no host name) in `ffc_match.json`, restart once. The log says
+  `cross-region relay listening`. The keys below are then read live.
+- `relay_cross_region` (false): the master switch; US-JP matches go through the relay.
+- `relay_all` (false): same-region matches too, so every battle is recorded; `relay_all_percent` (0 or 100 = all): the
+  share of those that relays, the rest play direct.
+- `relay_test_profiles` ([]): when not empty, only matches where both profile ids are listed relay.
+- `relay_fallback`: see "Relay message checks".
 
 ## Battle bot (batch 83 proof of concept, batch 84 AI; off by default)
 A player adds a bot profile's friend code and hosts a friend battle, or (batch 84, optional) searches in Battle with
@@ -233,7 +239,10 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   (/opt/ffc-replay/ffc_replay111; 1.10 is the oldest that may run), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
   ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
   `battle_bot_decision_ms` (5000), `battle_bot_mem_mb` (512, RLIMIT_AS per AI process; -1 = none),
-  `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0). Needs the relay running (`relay_listen_addr`,
+  `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0), `battle_bot_hosts` ([] = everyone; else only these host
+  profile ids), `battle_bot_anyone_top` (1: Battle with Anyone uses the pool's strongest team), `battle_bot_counterpick`
+  (the trio model for friend battles; "off" = the pool team's own three), `battle_bot_counterpick_mix` (false),
+  `battle_bot_max_rounds` (50; -1 = no limit). Needs the relay running (`relay_listen_addr`,
   `relay_public_endpoint`). US consoles only.
 - AI (batch 84): one `ffc_replay` serve-mode process per bot match (FFC_SERVE=1, JSON lines; decomp replay/BOT.md),
   started when the host's NATNEG reaches the relay and killed when the session ends; nice 19, own process group,
@@ -246,7 +255,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
   lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
-  pool file's `player` field is never read.
+  vivosaurs carry the team owner's bracket name (`credit_name`, else `player`) as their nickname.
 - Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, the bot joins; a (human) mutual
   friend who is online gets 30 s to join first ("waiting to join: mutual friend N is online ..."). It never joins a room
   that has somebody in it. The bot sends RESERVATION v90 (type 3,
@@ -305,16 +314,16 @@ Every game message of a relayed match is checked against what a stock DS sends (
 
 ## Event packages / reskins (ffc-decomp ROADMAP #82, s106)
 - `package/events.tsv` (copy `events.example.tsv`): `<event>\t<start>\t<end>` (RFC 3339 or YYYY-MM-DD UTC, end
-  exclusive). While a window is open and `package/<game>.<event>.bin` exists, the Nd `package` action serves it
-  instead of `<game>.bin`; `balance/<game>.<event>.bin` overrides the table the same way when present. First open
-  window wins; no file = base. Players get it at the next Wi-Fi menu visit; stock games never ask.
+  exclusive). While a window is open and `boot/<game>.<event>.bin` exists, the Nd `boot` action serves that manifest
+  instead of `boot/<game>.bin` (nas/dls_event.go). First open window wins; no file = base. Players get it at the next
+  Wi-Fi menu visit; stock games never ask. The older `package/*.bin` and `balance/*.bin` files are no longer read.
 - Each event package = a FULL signed package (hack code + reskin) with a HIGHER counter than the base one; after the
   event re-sign the base package with a higher counter again (the loader refuses lower counters until a restart).
 
 ## Rule-set modes (ffc-decomp ROADMAP #44, s106)
 - `package/modes.tsv` (copy `modes.example.tsv`): `<mode>\t<display>` (<= 4 lines, display <= 20 ASCII; `default` =
-  the base `<game>.bin` files). Nd action `modes` returns the list; `package`/`balance` with `attr1=<mode>` serve
-  `package/<game>.<mode>.bin` / `balance/<game>.<mode>.bin` (missing -> base). The s106+ modded ROM asks "Play this
+  the base manifest). Nd action `modes` returns the list; `boot` with the mode serves `boot/<game>.<mode>.bin`
+  (see "Stage-0 packages"). The s106+ modded ROM asks "Play this
   battle with the rules: <display>?" per mode (current first) and re-fetches on a different pick; matchmaking splits
   modes by package/table crc. Each mode package: own counter sequence (the loader keeps one replay floor per mode).
 
@@ -573,10 +582,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `ambiguous_profile` (one per attempt since batch 12), plus, for the older rejected rows, `SELECT count(DISTINCT
   (ingame_name, created_at)) FROM ffc_restore_requests WHERE reason = 'ambiguous_profile' AND review_ref = 0` (the
   rows of one attempt share the transaction's created_at).
-- /link social engineering (red team B3): someone runs /link with a victim's friend code and tells the victim to add
-  "my friend code" (the challenge). From the server's side the legit flow and the trick are identical (the console
-  owner adds a code), so no server-only rule can tell them apart; what closes it needs a confirmation the victim
-  understands (a bot or in-game step). Server mitigations in batch 37: (1) a console that already belongs to one
+- /link confirmations: the server cannot see who asked for an added code, so it limits what a link can do.
+  Server mitigations in batch 37: (1) a console that already belongs to one
   Discord account (one of its saves is linked there) is never linked to another account by a challenge: the request
   closes as `failed` (cost: a console shared by two people with their own Discord accounts needs a mod for the
   second link); (2) every completed or refused link is an `ffc_discord_link` event {profile_id, discord_id, result}

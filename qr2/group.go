@@ -128,14 +128,15 @@ func processResvOK(moduleName string, matchVersion int, reservation common.Match
 		},
 	)
 
+	// Leave the old group first: removeFromGroup needs the join index it had there.
+	if destination.groupPointer != nil && destination.groupPointer != group {
+		destination.removeFromGroup(true)
+	}
+
 	group.LastJoinIndex++
 	destination.Data["+joinindex"] = strconv.Itoa(group.LastJoinIndex)
 	if matchVersion == 90 {
 		destination.Data["+localplayers"] = strconv.FormatUint(uint64(reservation.LocalPlayerCount), 10)
-	}
-
-	if destination.groupPointer != nil && destination.groupPointer != group {
-		destination.removeFromGroup(true)
 	}
 
 	group.players[destination] = true

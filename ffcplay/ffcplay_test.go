@@ -288,7 +288,7 @@ func drain(tr *tracker) {
 func TestBattleLifecycle(t *testing.T) {
 	st := &fakeStore{}
 	tr, now := newTestTracker(st)
-	const host, guest = 603706559, 1000000059
+	const host, guest = 600000559, 1000000059
 	tr.status(guest, "5")
 	tr.reserved(host, guest, 3)
 	tr.status(guest, "2")

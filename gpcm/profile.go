@@ -105,7 +105,10 @@ func (g *GameSpySession) updateProfile(command common.GameSpyCommand) {
 		}
 	}
 
-	db.UpdateProfile(&g.User, command.OtherValues)
+	if err := db.UpdateProfile(&g.User, command.OtherValues); err != nil {
+		logging.Error(g.ModuleName, "Saving the profile change failed:", err)
+		g.replyError(ErrDatabase)
+	}
 }
 
 func VerifyPlayerSearch(profileId uint32, sessionKey int32, gameName string) (string, bool) {

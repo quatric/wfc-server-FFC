@@ -416,7 +416,7 @@ func DecodeMatchCommand(command byte, buffer []byte, version int) (MatchCommandD
 					0x17: "The reservation came from a different other host.",
 					0x18: "Illegal mesh reservation.",
 				}[reason],
-				ReasonSpecified: len(buffer) > 0x04,
+				ReasonSpecified: len(buffer) >= 0x04,
 				UserData:        userData,
 			},
 		}, true

@@ -29,8 +29,7 @@ func isFFCFormation(value string) bool { return ffcIntIn(value, 0, 1) }
 
 // isFFCTeamRank: team_rank is a team-strength sum (117 and 882 seen in real records). No upper bound is derived yet,
 // so only negatives are refused.
-// TODO(decomp s210): an inflated team_rank gives challengers the top prize rocks (a cheat route, not a crash); cap it
-// once decomp derives the maximum a real team can reach.
+// TODO(decomp s210): add the upper bound once the decomp has derived it.
 func isFFCTeamRank(value string) bool {
 	v, err := strconv.Atoi(value)
 	return err == nil && v >= 0

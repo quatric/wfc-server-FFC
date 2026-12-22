@@ -607,6 +607,10 @@ func (b *botSession) closeLater(now time.Time, why string) {
 	b.queue = append(b.queue[:0], botSend{at: now.Add(botCloseDelay), close: true})
 }
 
+// botGiveUpClose: how long after a give-up the bot waits for the host's 0x100b2 (recorded: 14-42 s, the time a player
+// spends on the result screen) before it closes anyway.
+const botGiveUpClose = 75 * time.Second
+
 // abort ends the session cleanly after something unexpected: during a battle the bot gives up first (and then quits
 // when the host answers, or closes after a while); otherwise it closes.
 func (b *botSession) abort(out *[]outPacket, why string) {
@@ -625,7 +629,7 @@ func (b *botSession) abort(out *[]outPacket, why string) {
 		b.rematch = false
 		b.why = why
 		// If the host never answers with its 0x100b2, close anyway.
-		b.queue = append(b.queue, botSend{at: now.Add(20 * time.Second), close: true})
+		b.queue = append(b.queue, botSend{at: now.Add(botGiveUpClose), close: true})
 		return
 	}
 	b.closeLater(now, why)
