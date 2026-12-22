@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 	"wwfc/database"
 )
 
@@ -470,8 +470,9 @@ func (t *SakeTable) CheckValidField(fieldName string, field database.SakeField) 
 		verifyFunc = fieldDef.IsValidFunc
 	}
 	if field.Type == database.SakeFieldTypeUnicodeString || field.Type == database.SakeFieldTypeAsciiString {
-		// String limits count characters after decoding, with the byte cap as a backstop
-		if len(field.Value) > MaxSakeFieldValueLength || utf8.RuneCountInString(field.Value) > lengthLimit {
+		// String limits count UTF-16 units after decoding, as the game stores them (batch 99: a character above U+FFFF is
+		// two), with the byte cap as a backstop
+		if len(field.Value) > MaxSakeFieldValueLength || utf16Len(field.Value) > lengthLimit {
 			return ResultFieldTypeInvalid
 		}
 	} else if len(field.Value) > lengthLimit {
@@ -587,4 +588,11 @@ func (t *SakeTable) FilterFieldFromDatabase(fieldName string, value string, isOw
 		isOwner = false
 	}
 	return fieldDef.FilterFromDatabaseFunc(value, isOwner)
+}
+
+func utf16Len(s string) (n int) {
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
