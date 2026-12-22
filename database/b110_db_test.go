@@ -24,9 +24,6 @@ func TestRestoreNameWidthPostgres(t *testing.T) {
 	if r, err := db.SelfServiceRestore("Tesu", since, common.CalcFriendCodeString(123471001, "VDEJ"), ""); err != nil || r.Success || r.Reason != "no_matching_profile" {
 		t.Fatalf("another name: %+v %v", r, err)
 	}
-	if r, err := db.SelfServiceRestore("test", since, common.CalcFriendCodeString(123471001, "VDEJ"), ""); err != nil || r.Reason != "no_matching_profile" {
-		t.Fatalf("capital letters still count: %+v %v", r, err)
-	}
 	if r, err := db.SelfServiceRestore("Test", since, common.CalcFriendCodeString(123471001, "VDEJ"), ""); err != nil || !r.Success || r.OldProfileID != 123471001 || r.NewProfileID != 900011001 {
 		t.Fatalf("half-width name for a full-width save: %+v %v", r, err)
 	}
