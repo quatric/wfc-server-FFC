@@ -307,6 +307,10 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 		records = append(records, record)
 	}
 
+	// A query cut off half way (a timeout) is an error, not a short list.
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return records, nil
 }
 

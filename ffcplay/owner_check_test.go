@@ -41,7 +41,7 @@ func TestOwnerCheckHooks(t *testing.T) {
 
 	tr.friend(1000000001, 77, 603000000) // ordinary friend: no check, no link
 	tr.friend(1000000001, 77, database.ChallengePIDMin+9)
-	tr.login(1000000002, 601783258)
+	tr.login(1000000002, 600000258)
 	drain(tr)
 	if len(st.friends) != 1 || st.friends[0] != [2]uint32{1000000001, database.ChallengePIDMin + 9} {
 		t.Fatal("friend-bot add:", st.friends)
@@ -49,7 +49,7 @@ func TestOwnerCheckHooks(t *testing.T) {
 	if len(st.links) != 1 {
 		t.Fatal("the link challenge must still be tried:", st.links)
 	}
-	if len(st.logins) != 1 || st.logins[0] != [2]uint32{1000000002, 601783258} {
+	if len(st.logins) != 1 || st.logins[0] != [2]uint32{1000000002, 600000258} {
 		t.Fatal("login:", st.logins)
 	}
 

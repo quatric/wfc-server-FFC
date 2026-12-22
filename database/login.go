@@ -284,9 +284,11 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 
 	// This should be set if the user already knows its own profile ID
 	if profileId != 0 && user.LastName == "" {
-		c.UpdateProfile(&user, map[string]string{
+		if err := c.UpdateProfile(&user, map[string]string{
 			"lastname": "000000000" + gsbrcd,
-		})
+		}); err != nil {
+			return User{}, err
+		}
 	}
 
 	// Update the user's last IP address and ingamesn

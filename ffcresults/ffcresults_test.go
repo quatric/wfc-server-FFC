@@ -70,11 +70,11 @@ func TestBuildLinked(t *testing.T) {
 	if want := time.Date(2026, 12, 20, 4, 33, 38, 626e6, time.UTC); r.StartedAt == nil || !r.StartedAt.Equal(want) || *r.TStartMS != 41626 || *r.TEndMS != 781013 {
 		t.Fatal(r.StartedAt, *r.TStartMS)
 	}
-	// Host = sim side 1: its team, its KO (the hit), side 0's lp KO counts for it too; damage per side.
+	// Host = sim side 1: its team; it won by KO, so all three of the other side count (batch 102); damage per side.
 	if string(r.TeamHost) != `{"rows":[75,61,80],"formation":1,"rank":18}` || string(r.TeamGuest) != `{"rows":[106,96,139],"formation":0,"rank":20}` {
 		t.Fatal(string(r.TeamHost), string(r.TeamGuest))
 	}
-	if !reflect.DeepEqual(r.KOs, []int32{2, 0}) || !reflect.DeepEqual(r.Dmg, []int32{313, 134}) {
+	if !reflect.DeepEqual(r.KOs, []int32{3, 0}) || !reflect.DeepEqual(r.Dmg, []int32{313, 134}) {
 		t.Fatal(r.KOs, r.Dmg)
 	}
 	if strings.Contains(string(r.TeamHost)+string(r.TeamGuest), "P0") {

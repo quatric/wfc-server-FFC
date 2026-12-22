@@ -139,7 +139,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		return param
 	}
 
-	isWii := len(unitcd) > 1 || unitcd[0] != '0'
+	isWii := len(unitcd) != 1 || unitcd[0] != '0'
 	var endianness binary.ByteOrder
 	switch isWii {
 	case false:
@@ -156,7 +156,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 	if hasIngamesn {
 		ingamesnStr = common.UTF16Decode(ingamesn, endianness)
 		if hasProfaneName, _ = IsBadWord(ingamesnStr); hasProfaneName {
-			logging.Info(moduleName, "Provided in-game screen name has a profane word:", aurora.Red(ingamesnStr).String())
+			logging.Info(moduleName, "Provided in-game screen name has a profane word:", aurora.Red(logging.OneLine(ingamesnStr)).String())
 			// Continue with different return code
 		}
 	}
@@ -174,7 +174,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		if !hasIngamesn {
 			ingamesn = devname
 		}
-		logging.Notice(moduleName, "Login (DS)", aurora.Cyan(token.UserID), aurora.Cyan(string(gsbrcd)), "devname:", aurora.Cyan(common.UTF16Decode(devname, endianness)), "name:", aurora.Cyan(ingamesnStr))
+		logging.Notice(moduleName, "Login (DS)", aurora.Cyan(token.UserID), aurora.Cyan(logging.OneLine(string(gsbrcd))), "devname:", aurora.Cyan(logging.OneLine(common.UTF16Decode(devname, endianness))), "name:", aurora.Cyan(logging.OneLine(ingamesnStr)))
 		ffcplay.NoteDevice(token.UserID, common.UTF16Decode(devname, endianness)) // "melonDS" or "DS" for /link (ffcplay)
 
 	case true:
@@ -205,7 +205,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		}
 		token.Region = regionByte[0]
 
-		logging.Notice(moduleName, "Login (Wii)", aurora.Cyan(token.UserID), aurora.Cyan(string(gsbrcd)), "name:", aurora.Cyan(ingamesnStr))
+		logging.Notice(moduleName, "Login (Wii)", aurora.Cyan(token.UserID), aurora.Cyan(logging.OneLine(string(gsbrcd))), "name:", aurora.Cyan(logging.OneLine(ingamesnStr)))
 	}
 
 	if ffclockdown.Enabled() && !lockdownAdmits(moduleName, token.UserID) {

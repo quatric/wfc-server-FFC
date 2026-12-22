@@ -1,11 +1,14 @@
 # Local configuration files
 config.xml
+config.xml.*
+ffc_match.json*
 profanity.txt
 *.der
 *.pem
 
 # Local scripts
 *.sh
+!deploy/*.sh
 *.bat
 
 # Logs

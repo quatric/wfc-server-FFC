@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"net"
 	"sync"
@@ -353,6 +354,7 @@ func (r *Relay) Close() {
 func (r *Relay) readLoop() {
 	defer r.wg.Done()
 	buf := make([]byte, 2048)
+	var lastErr time.Time
 	for {
 		n, addr, err := r.conn.ReadFromUDP(buf)
 		got := time.Now()
@@ -361,8 +363,18 @@ func (r *Relay) readLoop() {
 			case <-r.stop:
 				return
 			default:
+			}
+			if errors.Is(err, net.ErrClosed) {
+				logging.Error("RELAY", "the relay socket closed:", err)
 				return
 			}
+			// Any other read error: keep serving. At most one line a minute.
+			if got.Sub(lastErr) > time.Minute {
+				lastErr = got
+				logging.Error("RELAY", "read error, still listening:", err)
+			}
+			time.Sleep(50 * time.Millisecond)
+			continue
 		}
 		dgram := append([]byte(nil), buf[:n]...)
 		r.flush(r.dispatchAt(dgram, addr, got))
@@ -495,8 +507,11 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 		if (p.rec != nil && p.rec.connected) || now.Sub(p.created) > pairTTL || botDone {
 			if p.bot != nil {
 				p.bot.finish(p.bot.endWhy("the host left"))
-				if r.pairs[p.pidA] == p {
-					delete(r.pairs, p.pidA)
+			}
+			// A finished match takes no new connections: a new one needs a new registration.
+			for _, pid := range []uint32{p.pidA, p.pidB} {
+				if r.pairs[pid] == p {
+					delete(r.pairs, pid)
 				}
 			}
 			delete(r.active, p)

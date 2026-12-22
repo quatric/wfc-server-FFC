@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"wwfc/logging"
 )
 
 const GameName = "dental2ds"
@@ -352,6 +354,7 @@ var (
 	cfg       = Default
 	cfgMtime  time.Time
 	cfgCheck  time.Time
+	cfgBad    time.Time // modification time of the last file that could not be read
 	Now       = time.Now
 )
 
@@ -400,6 +403,11 @@ func GetConfig() Config {
 	return loadConfigLocked()
 }
 
+// logConfigError reports a settings file that is not valid (a test replaces it).
+var logConfigError = func(err error) {
+	logging.Error("FFCMATCH", ConfigPath, "has a mistake, so the previous settings stay (the defaults after a restart):", err)
+}
+
 func loadConfigLocked() Config {
 	now := Now()
 	if now.Sub(cfgCheck) < 5*time.Second {
@@ -419,7 +427,11 @@ func loadConfigLocked() Config {
 		return cfg
 	}
 	c := Default
-	if json.Unmarshal(data, &c) != nil {
+	if err := json.Unmarshal(data, &c); err != nil {
+		if !st.ModTime().Equal(cfgBad) { // once per change of the file
+			cfgBad = st.ModTime()
+			logConfigError(err)
+		}
 		return cfg // keep the previous settings on a bad file
 	}
 	cfg, cfgMtime = c, st.ModTime()

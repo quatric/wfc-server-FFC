@@ -19,7 +19,7 @@ func lockdownLoginFields(userID string) map[string][]byte {
 func TestLockdown(t *testing.T) {
 	oldFn := nasConsoleHasProfile
 	t.Cleanup(func() { nasConsoleHasProfile = oldFn; ffclockdown.Set(false) })
-	known := map[uint64]bool{4380745552628: true}
+	known := map[uint64]bool{1111111111111: true}
 	var dbErr error
 	calls := 0
 	nasConsoleHasProfile = func(uid uint64) (bool, error) {
@@ -37,14 +37,14 @@ func TestLockdown(t *testing.T) {
 	}
 
 	ffclockdown.Set(true)
-	if p := login("NAS", lockdownLoginFields("4380745552628")); p["returncd"] != "001" {
+	if p := login("NAS", lockdownLoginFields("1111111111111")); p["returncd"] != "001" {
 		t.Fatal("lockdown on: known console must log in:", p)
 	}
 	if p := login("NAS", lockdownLoginFields("1234567890123")); p["returncd"] != "103" || p["token"] != "" {
 		t.Fatal("lockdown on: new console must be refused without a token:", p)
 	}
 	dbErr = errors.New("db down")
-	if p := login("NAS", lockdownLoginFields("4380745552628")); p["returncd"] != "103" {
+	if p := login("NAS", lockdownLoginFields("1111111111111")); p["returncd"] != "103" {
 		t.Fatal("lockdown on + database error must fail closed:", p)
 	}
 }

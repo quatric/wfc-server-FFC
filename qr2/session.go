@@ -49,6 +49,7 @@ type Session struct {
 	// entry (NoteSelfLookup). A new session (new match setup) starts false again.
 	SelfLookupDone bool
 	SelfLookupAt   time.Time // when SelfLookupDone was set
+	challenging    bool      // a challenge resend loop is running for this session (challenge.go)
 }
 
 var (

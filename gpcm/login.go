@@ -209,7 +209,7 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 	}
 
 	g.GameName = command.OtherValues["gamename"]
-	logging.Info(g.ModuleName, "Game name:", aurora.Cyan(g.GameName))
+	logging.Info(g.ModuleName, "Game name:", aurora.Cyan(logging.OneLine(g.GameName)))
 	g.GameCode = common.NullTerminatedString(authTokenObj.GameCode[:])
 	g.Region = authTokenObj.Region
 	g.Language = authTokenObj.Lang
@@ -269,7 +269,7 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		if !payloadVerExists && !signatureExists {
 			// Players using the DNS, need patching using a QR2 exploit
 			if !common.DoesGameNeedExploit(g.GameName) {
-				logging.Error(g.ModuleName, "Using DNS for incompatible game:", aurora.Cyan(g.GameName))
+				logging.Error(g.ModuleName, "Using DNS for incompatible game:", aurora.Cyan(logging.OneLine(g.GameName)))
 				g.replyError(GPError{
 					ErrorCode:   ErrLogin.ErrorCode,
 					ErrorString: "The client is not patched to use WiiLink WFC.",
@@ -327,7 +327,7 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 	}
 
 	if reason, ok := stuckLoginReason(g.User, nil); ok {
-		logStuckLogin(g.ModuleName, reason, cmdProfileId, g.User.ProfileId, g.User.PriorProfileId, g.User.UserId, g.GameCode)
+		logStuckLogin("GPCM", reason, cmdProfileId, g.User.ProfileId, g.User.PriorProfileId, g.User.UserId, g.GameCode)
 	}
 	logProfileReturnedMismatch(g.User.UserId, g.User.GsbrCode, cmdProfileId, g.User.ProfileId)
 
@@ -602,7 +602,7 @@ func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string
 			})
 		}
 		if reason, ok := stuckLoginReason(user, err); ok {
-			logStuckLogin(g.ModuleName, reason, profileId, 0, 0, userId, g.GameCode)
+			logStuckLogin("GPCM", reason, profileId, 0, 0, userId, g.GameCode)
 		}
 
 		switch err {

@@ -135,7 +135,8 @@ func GetUniqueUserID() uint64 {
 	return uint64(rand.Int63n(0x80000000000))
 }
 
-func (c *Connection) UpdateProfile(user *User, data map[string]string) {
+// UpdateProfile stores a profile change; user is changed only when it was stored.
+func (c *Connection) UpdateProfile(user *User, data map[string]string) error {
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	firstName, firstNameExists := data["firstname"]
@@ -145,7 +146,7 @@ func (c *Connection) UpdateProfile(user *User, data map[string]string) {
 
 	_, err := c.pool.Exec(ctx, UpdateUserTable, user.ProfileId, firstName, firstNameExists, lastName, lastNameExists, openHostBool, openHostExists)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	if firstNameExists {
@@ -159,6 +160,7 @@ func (c *Connection) UpdateProfile(user *User, data map[string]string) {
 	if openHostExists {
 		user.OpenHost = openHostBool
 	}
+	return nil
 }
 
 func (c *Connection) GetProfile(profileId uint32) (User, bool) {
