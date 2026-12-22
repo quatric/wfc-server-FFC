@@ -27,6 +27,10 @@ import (
 // memory limit and niceness. The battle must end in a knockout (or a draw) with both sides agreeing, then the host
 // quits and the bot closes; nothing may hang.
 func TestBattleBotRealAI(t *testing.T) {
+	reg := xplay.US
+	if os.Getenv("FFC_BOT_TEST_JP") != "" { // batch 111: the host is a Japanese console
+		reg = xplay.JP
+	}
 	sim, pack := ffcmatch.DefaultBattleBotSim, ffcmatch.DefaultBattleBotPack
 	if v := os.Getenv("FFC_BOT_TEST_SIM"); v != "" { // batch 86: e.g. ffc_replay 1.2 and its sparse pack
 		sim, pack = v, os.Getenv("FFC_BOT_TEST_PACK")
@@ -128,10 +132,10 @@ func TestBattleBotRealAI(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Negotiate(0xabcdef, net.IPv4(127, 0, 0, 1))
-	if err := r.ExpectBot(0xabcdef, host, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m); err != nil {
+	if err := r.ExpectBot(0xabcdef, host, net.IPv4(127, 0, 0, 1), reg, testBot, m); err != nil {
 		t.Fatal(err)
 	}
-	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 9)}
+	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 9), jp: reg == xplay.JP}
 	ds.wait = 20 * time.Second // the host runs two simulators and the live server: allow for a stall under load
 	defer ds.conn.Close()
 	ds.handshake()

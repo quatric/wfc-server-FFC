@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"wwfc/ffcmatch"
 )
 
 // Fossil Fighters: Champions (dental2ds) status caps (FFC decomp NET-39, server half of NET-38/NET-04).
@@ -97,6 +99,31 @@ func ffcRelayAllowed(receiver, sender *GameSpySession) bool {
 		return true
 	}
 	return ffcStatusValid(sender.StatString, sender.LocString)
+}
+
+// ffcJPNameLen: names are at most 4 characters in the Japanese game, 8 in the US one (batch 111).
+const ffcJPNameLen = 4
+
+// ffcNameFor returns a status or locstring as a console with gameCode can take it: for the Japanese game the friend's
+// name is cut to its length, as the relay does with the names in a battle. Only what is shown there changes.
+func ffcNameFor(gameCode, s string) string {
+	const key = ":NAME="
+	i := strings.Index(s, key)
+	if gameCode != ffcmatch.GameCodeJP || i < 0 {
+		return s
+	}
+	start := i + len(key)
+	end := len(s)
+	if j := strings.IndexByte(s[start:], '|'); j >= 0 {
+		end = start + j
+	}
+	units := 0
+	for k, r := range s[start:end] {
+		if units += len(utf16.Encode([]rune{r})); units > ffcJPNameLen {
+			return s[:start+k] + s[end:]
+		}
+	}
+	return s
 }
 
 // ffcWireBytes undoes the GPCM reader's one-rune-per-byte copy (gpcm/main.go), giving back the exact bytes the game

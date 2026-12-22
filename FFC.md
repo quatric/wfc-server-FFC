@@ -70,6 +70,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   (per UTC hour + per day, queue split, status counts, peak hour), matches in 24 h, mismatch count per profile.
 
 ## Other pages and routes
+- `/ffc/crossplay` (English and Japanese) explains US-Japan play and converts a friend code to the other version with
+  `GET /api/ffc/crosscode?code=` (503 `cross_region_off` while cross-region play is not open to everyone).
 - Public pages: `/ffc/errors` (error codes), `/ffc/bans` (ban lookup), `/ffc/privacy`, `/ffc/restore_fc`.
 - Public JSON: `/api/ffc/health` (up, database, online counts, running commit), `/api/stats`.
 - Admin (admin key), under `/api/ffc/admin/`: `matches`, `bans`, `alts` (consoles that share a console or network),
@@ -253,7 +255,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   profile ids), `battle_bot_anyone_top` (0 = Battle with Anyone uses every pool team; N = the N strongest), `battle_bot_counterpick`
   (the trio model for friend battles; "off" = the pool team's own three), `battle_bot_counterpick_mix` (false),
   `battle_bot_max_rounds` (50; -1 = no limit). Needs the relay running (`relay_listen_addr`,
-  `relay_public_endpoint`). US consoles only.
+  `relay_public_endpoint`). It plays both versions of the game (the relay converts its messages for a Japanese console);
+  `battle_bot_us_only` = only the US one.
 - AI (batch 84): one `ffc_replay` serve-mode process per bot match (FFC_SERVE=1, JSON lines; decomp replay/BOT.md),
   started when the host's NATNEG reaches the relay and killed when the session ends; nice 19, own process group,
   RLIMIT_AS, own TMPDIR. Every setup/battle message of both sides goes in (`msg`), the bot asks `choose` after the

@@ -167,7 +167,7 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 		ipA: append(net.IP(nil), hostIP...)}
 	b := &botSession{r: r, p: p, m: m, rng: rng, started: time.Now(), maxBattles: c.BattleBotBattlesPerSession(),
 		team: team, level: battlebot.Level()}
-	b.ai = newAIDriver(b.level, team, extras, battlebot.BotName(), c.BattleBotDecision(), reg == xplay.JP)
+	b.ai = newAIDriver(b.level, team, extras, battlebot.BotNameFor(reg == xplay.JP), c.BattleBotDecision(), reg == xplay.JP)
 	p.bot = b
 	r.expect(p)
 	r.mu.Lock()
@@ -249,7 +249,10 @@ func (b *botSession) receive(reliable bool, kind uint16, msg []byte, out *[]outP
 	if b.ds != nil {
 		reg = b.ds.region
 	}
-	if _, bad := transcodeAppPayload(msg, reliable, reg, reg); bad {
+	// Batch 111: from here on everything is US layout, as the bot's own messages are (sendMessage converts those for the
+	// console): the bot and its AI read a Japanese console's teams like any other.
+	msg, bad := transcodeAppPayload(msg, reliable, reg, xplay.US)
+	if bad {
 		b.abort(out, "malformed game message")
 		return
 	}

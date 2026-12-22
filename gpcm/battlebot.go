@@ -23,13 +23,9 @@ import (
 // only for ids in battle_bot_profiles; otherwise those ids take the stock path (a friend who is never online).
 
 // botStatus is the bot's GP status: online (1), its name in the locstring the way the game writes one.
-func botStatus() string {
-	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.BotName() + "|ip|0|p|0|qm|0"
+func botStatus(gameCode string) string {
+	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.BotNameFor(gameCode == ffcmatch.GameCodeJP) + "|ip|0|p|0|qm|0"
 }
-
-// botGameCodes: the bot's team is US layout, so for now it only plays US consoles. (The relay could transcode it for
-// a Japanese console, as it does for cross-region battles; not tried yet.)
-var botGameCodes = map[string]bool{ffcmatch.GameCodeUS: true}
 
 // Bot reservation timing (vars so tests can shrink them). A guest's DS resends RESERVATION every 3 s.
 var (
@@ -49,7 +45,7 @@ var (
 // sendBotStatusLocked queues the bot's status to g (and notes it, so the DS accepts the bot's messages). Under mutex.
 func (g *GameSpySession) sendBotStatusLocked(bot uint32) {
 	g.recordStatusSent(bot)
-	sendMessageToSessionBuffer("100", bot, g, botStatus())
+	sendMessageToSessionBuffer("100", bot, g, botStatus(g.GameCode))
 }
 
 // botAddFriend is addFriend for a bot id: the bot accepts at once (a real friend's console would on its next login)
@@ -72,13 +68,13 @@ func (g *GameSpySession) botAddFriend(bot uint32) {
 // isActiveBotFor reports whether pid is a live bot this session may see (switch on, listed id, FFC).
 func (g *GameSpySession) isActiveBotFor(pid uint32) bool {
 	// Batch 96 (owner): not to a console the bot does not play, or its player waits in a room nobody joins.
-	return g.GameName == ffcGameName && botGameCodes[g.GameCode] && battlebot.IsBot(pid)
+	return g.GameName == ffcGameName && ffcmatch.BattleBotPlays(g.GameCode) && battlebot.IsBot(pid)
 }
 
 // maybeStartBattleBot is called when g's GP status becomes 6 (hosting a friend battle): if one of its mutual friends is
 // a bot, the bot reserves a seat after the join delay. Under mutex.
 func (g *GameSpySession) maybeStartBattleBot() {
-	if g.GameName != ffcGameName || !battlebot.On() || !botGameCodes[g.GameCode] {
+	if g.GameName != ffcGameName || !battlebot.On() || !ffcmatch.BattleBotPlays(g.GameCode) {
 		return
 	}
 	for _, pid := range g.AuthFriendList {
@@ -279,7 +275,7 @@ func sendBotReservation(m *battlebot.Match, searchID uint64, check uint32) {
 	}
 	if !containsPID(s.RecvStatusFromList, m.Bot) {
 		s.recordStatusSent(m.Bot)
-		sendMessageToSession("100", m.Bot, s, botStatus())
+		sendMessageToSession("100", m.Bot, s, botStatus(s.GameCode))
 	}
 	logging.Notice("GPCM:"+uintStr(m.Bot), "Match", aurora.Yellow("RESERVATION"), "to", aurora.BrightCyan(m.Host), "(battle bot)")
 	sendMessageToSession("1", m.Bot, s, msg)

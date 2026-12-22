@@ -134,8 +134,8 @@ func TestAnyoneWaitZero(t *testing.T) {
 	}
 }
 
-// Another searcher visible (a human the player could match): no bot. A JP console, a restricted player or a room
-// that is not a lone searcher: no bot.
+// Another searcher visible (a human the player could match): no bot. A restricted player or a room that is not a
+// lone searcher: no bot. A Japanese searcher gets it too (batch 111), unless battle_bot_us_only.
 func TestAnyoneConditions(t *testing.T) {
 	anyoneSetup(t, ffcmatch.Config{BattleBotAnyone: true})
 	addSearcher(t, 600000204, 40204, "VDEE")
@@ -156,7 +156,7 @@ func TestAnyoneConditions(t *testing.T) {
 		t.Fatal("bot did not join a lone searcher")
 	}
 
-	anyoneSetup(t, ffcmatch.Config{BattleBotAnyone: true})
+	anyoneSetup(t, ffcmatch.Config{BattleBotAnyone: true, BattleBotUSOnly: true})
 	mutex.Lock()
 	jp.Data["dwc_mtype"] = "0"
 	s204 := logins[600000204].session
@@ -164,8 +164,14 @@ func TestAnyoneConditions(t *testing.T) {
 	mutex.Unlock()
 	MaybeBotAnyone("600000206")
 	if battlebot.ByHost(600000206) != nil {
-		t.Fatal("bot joined a JP searcher")
+		t.Fatal("battle_bot_us_only: bot joined a Japanese searcher")
 	}
+	anyoneSetup(t, ffcmatch.Config{BattleBotAnyone: true})
+	MaybeBotAnyone("600000206")
+	if battlebot.ByHost(600000206) == nil {
+		t.Fatal("bot did not join a Japanese searcher")
+	}
+	anyoneSetup(t, ffcmatch.Config{BattleBotAnyone: true})
 	mutex.Lock()
 	jp.Data["dwc_mtype"] = "3"
 	logins[600000204].Restricted = true

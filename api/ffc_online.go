@@ -6,11 +6,9 @@ import (
 	"time"
 	"wwfc/database"
 	"wwfc/ffclimit"
-	"wwfc/ffcmatch"
 	"wwfc/ffcstats"
 	"wwfc/gpcm"
 	"wwfc/qr2"
-	"wwfc/relay"
 )
 
 // FFC live counter + admin dashboard (ffc-decomp ROADMAP #30, #33, #72).
@@ -48,8 +46,7 @@ func countFFCOnline(players []gpcm.OnlinePlayer, servers []map[string]string, gr
 	}
 	// cross_region is true only when cross-region play is on for EVERYONE: the switch is on, the relay is
 	// actually running, and there is no test allowlist (during a scoped test, hand test players their codes by hand).
-	fc := ffcmatch.GetConfig()
-	c.CrossRegion = fc.RelayCrossRegion && relay.Default() != nil && len(fc.RelayTestProfiles) == 0
+	c.CrossRegion = crossRegionOpen()
 	return c
 }
 

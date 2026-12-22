@@ -117,6 +117,9 @@ type Config struct {
 	// relay_public_endpoint). Read live. Battles against a bot never count for ranked.
 	BattleBot         bool     `json:"battle_bot"`
 	BattleBotProfiles []uint32 `json:"battle_bot_profiles"` // bot profile ids (999000000..999099999: no player can hold one)
+	// BattleBotUSOnly (batch 111): the bot plays both versions of the game (the relay converts its messages for a
+	// Japanese console); true = only the US one again.
+	BattleBotUSOnly bool `json:"battle_bot_us_only"`
 	// BattleBotMax: at most this many bot matches at once (reserving, connecting or playing). <= 0 = 3.
 	BattleBotMax int `json:"battle_bot_max"`
 	// BattleBotJoinDelayMs: how long after a player starts hosting a friend battle the bot reserves a seat. <= 0 =

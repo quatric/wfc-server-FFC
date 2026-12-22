@@ -140,9 +140,12 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/ffc/widget", HandleFFCWidget)
 
 	// Ops batch 2026-12-05 (research items P1, P2, P4, A4, A6-A8).
-	mux.HandleFunc("/api/ffc/health", ffcLimited(HandleFFCHealth))        // monitor: up, DB, online counts, commit
-	mux.HandleFunc("/ffc/errors", HandleFFCErrorsPage)                    // error-code lookup
-	mux.HandleFunc("/ffc/bans", HandleFFCBansPage)                        // ban lookup (uses /api/baninfo)
+	mux.HandleFunc("/api/ffc/health", ffcLimited(HandleFFCHealth)) // monitor: up, DB, online counts, commit
+	mux.HandleFunc("/ffc/errors", HandleFFCErrorsPage)             // error-code lookup
+	mux.HandleFunc("/ffc/bans", HandleFFCBansPage)                 // ban lookup (uses /api/baninfo)
+	mux.HandleFunc("/ffc/crossplay", HandleFFCCrossplayPage)       // US-Japan play, English and Japanese
+	mux.HandleFunc("/ffc/jp", HandleFFCJapanRedirect)
+	mux.HandleFunc("/api/ffc/crosscode", ffcLimited(HandleFFCCrossCode))  // friend code for the other version
 	mux.HandleFunc("/ffc/privacy", HandleFFCPrivacyPage)                  // privacy notice
 	mux.HandleFunc("/api/ffc/admin/alts", adminGuard(HandleFFCAlts))      // shared console / IP groups
 	mux.HandleFunc("/api/ffc/admin/bans", adminGuard(HandleFFCAdminBans)) // active bans

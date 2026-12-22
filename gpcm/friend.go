@@ -355,7 +355,7 @@ func (g *GameSpySession) sendFriendStatus(profileId uint32) {
 		}
 
 		session.recordStatusSent(g.User.ProfileId)
-		sendMessageToSession("100", g.User.ProfileId, session, g.Status)
+		sendMessageToSession("100", g.User.ProfileId, session, ffcNameFor(session.GameCode, g.Status))
 	}
 }
 
@@ -373,7 +373,7 @@ func (g *GameSpySession) exchangeFriendStatus(profileId uint32) {
 
 			if ffcRelayAllowed(session, g) {
 				session.recordStatusSent(g.User.ProfileId)
-				sendMessageToSession("100", g.User.ProfileId, session, g.Status)
+				sendMessageToSession("100", g.User.ProfileId, session, ffcNameFor(session.GameCode, g.Status))
 			}
 		}
 
@@ -388,7 +388,7 @@ func (g *GameSpySession) exchangeFriendStatus(profileId uint32) {
 			}
 
 			g.recordStatusSent(profileId)
-			sendMessageToSessionBuffer("100", profileId, g, session.Status)
+			sendMessageToSessionBuffer("100", profileId, g, ffcNameFor(g.GameCode, session.Status))
 		}
 	}
 }

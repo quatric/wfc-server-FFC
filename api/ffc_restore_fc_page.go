@@ -71,17 +71,19 @@ button:disabled{opacity:.6;cursor:default}
 #out.err{color:var(--err)}
 #out.ok{color:var(--acc)}
 #out a{color:inherit}
+p a{color:var(--acc)}
 </style></head><body>
 <h1>Getting error 60000?</h1>
+<p lang="ja"><a href="/ffc/crossplay#ja">日本語の説明はこちら</a></p>
 <p>That happens when your game save was used on another server before. Our server made you a new profile, but
 your save still remembers the old one. Enter your old friend code below and we'll switch your new profile to it.
 You keep your friend code and your friends.</p>
 <p>Each save is restored once. Have more than one old save? Connect with each one and restore it with its own old
 friend code and in-game name.</p>
 <form id="f">
-<label for="fc">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)</label>
+<label for="fc">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.) <span lang="ja">以前のともだちコード</span></label>
 <input id="fc" name="fc" placeholder="123456 789012" autocomplete="off" required>
-<label for="sn">Your in-game name (exactly as it appears in the game, capital letters included)</label>
+<label for="sn">Your in-game name (as it appears in the game, capital letters included. Japanese names: normal or wide letters both work.) <span lang="ja">ゲーム内の名前</span></label>
 <input id="sn" name="sn" autocomplete="off" required>
 <button id="btn" type="submit">Restore my friend code</button>
 </form>
