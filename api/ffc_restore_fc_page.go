@@ -74,6 +74,8 @@ button:disabled{opacity:.6;cursor:default}
 p a{color:var(--acc)}
 nav{display:flex;gap:8px;margin:0 0 14px}nav a{flex:1;text-align:center;padding:11px 8px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--acc)}
 nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}button{min-height:44px}input{font-size:16px}[hidden]{display:none}
+.box{border:1px solid var(--line);border-radius:8px;padding:12px;margin:24px 0 12px}h2{font-size:14px;margin:0 0 4px}
+#cout{margin-top:12px;font-size:13px}#cout.err{color:var(--err)}#cout.ok{color:var(--acc)}.big{font-size:20px;font-weight:600}
 </style></head><body>
 <nav><a href="#en" id="n-en" lang="en">English</a><a href="#ja" id="n-ja" lang="ja">日本語</a></nav>
 <div data-l="en" lang="en">
@@ -97,6 +99,16 @@ friend code and in-game name.</p>
 <button id="btn" type="submit">Restore my friend code</button>
 </form>
 <div id="out"></div>
+<div class="box">
+<h2><span data-l="en">Friends with the other version of the game?</span><span data-l="ja" lang="ja">海外版の友だちと遊ぶには</span></h2>
+<p data-l="en">The US and the Japanese game each need their own form of your friend code. Convert yours here and give your friend the
+result. <a href="/ffc/crossplay#en">How US-Japan play works</a></p>
+<p data-l="ja" lang="ja">日本版と海外版では、使える「ともだちコード」の形式がちがいます。ここで変換したコードを友だちに教えてください。<a href="/ffc/crossplay#ja">くわしい説明</a></p>
+<label for="cc"><span data-l="en">Your friend code, from either version</span><span data-l="ja" lang="ja">あなたの「ともだちコード」（日本版・海外版どちらでも）</span></label>
+<input id="cc" inputmode="numeric" placeholder="123456 789012" autocomplete="off">
+<button id="cgo" type="button">Convert</button>
+<div id="cout" aria-live="polite"></div>
+</div>
 <script>
 (function(){
 var DISCORD_URL="https://discord.gg/Qrtjxj4";
@@ -117,7 +129,29 @@ function show(){
  document.querySelectorAll("[data-l]").forEach(function(e){e.hidden=e.getAttribute("data-l")!==lang});
  ["en","ja"].forEach(function(l){document.getElementById("n-"+l).className=l===lang?"on":""});
  btn.textContent=lang==="ja"?JA.btn:"Restore my friend code";
+ cgo.textContent=lang==="ja"?"変換する":"Convert";
 }
+// The friend code converter (the same one as on /ffc/crossplay).
+var CC={en:{us:"Give this to friends with the Japanese game:",jp:"Give this to friends with the US game:",
+ both:"Your code works in both versions. Give this to everyone:",bad:"That isn't a valid friend code. Check all 12 digits.",
+ off:"US-Japan play is switched off right now.",err:"The server didn't answer. Try again in a minute."},
+ja:{us:"日本版の友だちに教えるコード：",jp:"海外版の友だちに教えるコード：",both:"このコードは日本版・海外版の両方で使えます：",
+ bad:"正しい「ともだちコード」ではありません。12 けたすべてを確認してください。",off:"現在、海外版との対戦は停止しています。",
+ err:"サーバーから応答がありません。少し待ってから、もう一度お試しください。"}};
+var cc=document.getElementById("cc"),cgo=document.getElementById("cgo"),cout=document.getElementById("cout");
+function convSay(cls,text,code){
+ cout.className=cls;cout.textContent=text;
+ if(code){var d=document.createElement("div");d.className="big";d.textContent=fmtFC(code);cout.appendChild(d)}
+}
+function convert(){
+ fetch("/api/ffc/crosscode?code="+encodeURIComponent(cc.value)).then(function(r){return r.json()}).then(function(d){
+  var t=CC[lang];
+  if(d.code&&t[d.from]){convSay("ok",t[d.from],d.code)}
+  else{convSay("err",d.error==="cross_region_off"?t.off:d.error==="invalid_friend_code"?t.bad:t.err)}
+ }).catch(function(){convSay("err",CC[lang].err)});
+}
+cgo.addEventListener("click",convert);
+cc.addEventListener("keydown",function(e){if(e.key==="Enter")convert()});
 var form=document.getElementById("f"),btn=document.getElementById("btn"),out=document.getElementById("out");
 function showText(cls,text){out.className=cls;out.textContent=text}
 // The API returns the code as 1234-5678-9012 (kept for the admin endpoints and logs); players see it in-game as
@@ -197,7 +231,7 @@ form.addEventListener("submit",function(ev){
   showText("err",lang==="ja"?JA.net:"Can't reach the server right now. Please try again in a minute.");
  });
 });
-window.addEventListener("hashchange",function(){showText("","");show()});
+window.addEventListener("hashchange",function(){showText("","");convSay("","");show()});
 show();
 })();
 </script></body></html>
