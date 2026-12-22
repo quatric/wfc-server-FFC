@@ -45,6 +45,7 @@ type matchChecks struct {
 	vivos [2]int  // 0x100d1 since the console's last 0x100ba
 	noTS  [2]bool // its 0x100ba said team skills are not unlocked (+0x2c = 0)
 	turn  int     // 1 + the leg whose turn it is
+	host  int     // 1 + the leg that sent the last DWC kind 2
 	hits  map[string]int
 }
 
@@ -76,6 +77,18 @@ func (p *pair) checkGameMessage(idx int, reg xplay.Region, reliable bool, payloa
 		for _, rule := range p.checks.message(idx, reg, f.body, p.bot != nil) {
 			p.checkHit(idx, rule, word(f.body, 0))
 		}
+	}
+}
+
+// checkDWCRole (log only) notes a console that sends DWC messages of the other role: the host sends kinds 2 and 4, the
+// guest kind 3. Kind 2 starts a connection, and a rematch may open one with the roles swapped, so it sets the host.
+func (p *pair) checkDWCRole(idx int, kind uint16) {
+	c := &p.checks
+	switch {
+	case kind == 2:
+		c.host = 1 + idx
+	case kind == 3 && c.host == 1+idx, kind == 4 && c.host != 1+idx:
+		p.checkHit(idx, "dwc_role", uint32(kind))
 	}
 }
 

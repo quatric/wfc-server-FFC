@@ -517,15 +517,24 @@ func (l *link) peer() *link {
 }
 
 // dwcHeaderOK reports whether a DWC header is one the DS sends (batch 93): kind 1 is a game message of 1 to
-// maxDWCMessage bytes, and kinds 2-4 (DWC's own, 4 or 8 bytes) carry one non-empty chunk.
+// maxDWCMessage bytes, and DWC's own kinds have fixed sizes (batch 94): the host sends 2 and 4, the guest 3.
 func dwcHeaderOK(kind uint16, total int64) bool {
 	switch kind {
 	case 1:
 		return total > 0 && total <= int64(maxDWCMessage)
-	case 2, 3, 4:
-		return total > 0 && total <= dwcChunk
+	case 2:
+		return total == 4 || total == 28
+	case 3:
+		return total == 4
+	case 4:
+		return total == 8
 	}
 	return false
+}
+
+// dwcBodyOK checks the body of a complete DWC message (batch 94): kind 4 starts with 0 in a two-player match.
+func dwcBodyOK(kind uint16, body []byte) bool {
+	return kind != 4 || len(body) == 8 && binary.LittleEndian.Uint32(body) == 0
 }
 
 // refuseTransport ends the match for both consoles (batch 93), like a malformed game message.
@@ -567,6 +576,13 @@ func (l *link) dwcReceive(p []byte, out *[]outPacket) {
 		msg := append([]byte(nil), d.buf...)
 		kind := d.kind
 		d.have, d.buf = false, d.buf[:0]
+		if !dwcBodyOK(kind, msg) {
+			l.refuseTransport(out, kind, int64(len(msg)))
+			return
+		}
+		if l.pr != nil && l.idx >= 0 && l.idx <= 1 {
+			l.pr.checkDWCRole(l.idx, kind)
+		}
 		l.forwardMessage(true, kind, msg, out)
 	}
 }
