@@ -58,6 +58,7 @@ type legStats struct {
 	// Batch 76: timelines (ms since start), so lag spikes and drops can be placed in the battle.
 	rttAt        []float64 // when each rttMs sample was taken
 	resentSilent int       // resends to a console that had already gone silent (batch 104), not in retransmits
+	nackInAt     []float64 // batch 115: when the console asked for a resend
 	resentAt     []float64 // when the relay resent a message to this console
 	firstMsg     time.Time // first game message from this console
 	lastMsg      time.Time // last message from this console
@@ -209,6 +210,18 @@ func (rc *recorder) resent(idx int, now time.Time) {
 	rc.legs[idx].retransmits++
 	if len(rc.legs[idx].resentAt) < recMaxSamples {
 		rc.legs[idx].resentAt = append(rc.legs[idx].resentAt, rc.ms(now))
+	}
+}
+
+// nackIn notes that the console asked for a resend.
+func (rc *recorder) nackIn(idx int, now time.Time) {
+	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	g := &rc.legs[idx]
+	g.nacksIn++
+	if len(g.nackInAt) < recMaxSamples {
+		g.nackInAt = append(g.nackInAt, rc.ms(now))
 	}
 }
 
@@ -462,6 +475,7 @@ func (rc *recorder) timelines() []timeline {
 			pg.Points = append(pg.Points, [2]float64{g.pingAt[k], g.pingMs[k]})
 		}
 		out = append(out, pg,
+			timeline{Leg: i, Series: "nack_in", Times: g.nackInAt},
 			timeline{Leg: i, Series: "nack_out", Times: g.nackAt},
 			timeline{Leg: i, Series: "keepalive", Times: g.keepalives})
 	}

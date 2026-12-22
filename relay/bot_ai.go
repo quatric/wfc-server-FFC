@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"wwfc/battlebot"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -311,6 +312,9 @@ func (d *aiDriver) do(op aiOp) error {
 		if note := aiTrouble(lines); note != "" {
 			logging.Warn("RELAY", "battle bot AI:", note)
 		}
+		if a, err = d.keepClause(a, lines); err != nil {
+			return err
+		}
 		a.seq = op.seq
 		d.mu.Lock()
 		d.answer, d.lastMs = a, int(time.Since(start).Milliseconds())
@@ -318,6 +322,54 @@ func (d *aiDriver) do(op aiOp) error {
 		d.mu.Unlock()
 	}
 	return nil
+}
+
+// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause: by what the AI's weaker
+// levels would do (they answer at once), else by the legal attack that spends most FP, else the bot ends its turn.
+func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
+	if ffcmatch.GetConfig().BattleBotClauseOff || len(a.wires) == 0 {
+		return a, nil
+	}
+	m, isAttack := battlebot.ChosenMove(lines)
+	opp, ok := battlebot.Opponents(lines, botSide)
+	if !isAttack || !ok {
+		return a, nil
+	}
+	why := battlebot.ClauseBreach(m, opp)
+	if why == "" {
+		return a, nil
+	}
+	instead := func(what string) {
+		logging.Info("RELAY", "battle bot keeps the confusion clause: not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
+	}
+	for _, level := range []string{"normal", "easy"} {
+		if level == d.level {
+			continue
+		}
+		ls, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": level}, d.timeout)
+		if err != nil {
+			return nil, err
+		}
+		b, err := parseChoose(ls, botSide)
+		if err != nil || len(b.wires) == 0 {
+			continue
+		}
+		if o, attack := battlebot.ChosenMove(ls); attack && battlebot.ClauseBreach(o, opp) != "" {
+			continue
+		}
+		instead("the " + level + " level's move instead")
+		b.stalled = a.stalled
+		return b, nil
+	}
+	b := *a
+	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found {
+		instead("another attack instead")
+		b.wires = [][]byte{battlebot.AttackMessage(o)}
+	} else {
+		instead("it ends its turn")
+		b.wires = [][]byte{binary.LittleEndian.AppendUint32(nil, idEndTurn)}
+	}
+	return &b, nil
 }
 
 // thinkTime is the time_ms of a choose (ffc_replay 1.12; older versions ignore it): the search stops at half of it, and
