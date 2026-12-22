@@ -300,9 +300,8 @@ func TestRelayDWCReframe(t *testing.T) {
 		t.Fatalf("large passthrough corrupted: len %d want %d", len(got), len(gameBuf))
 	}
 
-	// (b) A DWC kind-2 message (console matchmaking traffic) is forwarded untouched, never transcoded -- even
-	// if its bytes look like a US team packet.
-	teamish := frame(0, usTeamPacket(0, 0xDEADBEEF))
+	// (b) A DWC kind-2 message (console matchmaking traffic) is forwarded untouched, never transcoded or framed.
+	teamish := append(binary.LittleEndian.AppendUint32(nil, xplay.TeamPacketID), make([]byte, 24)...)
 	us.sendAppKind(2, teamish)
 	kind, got = jp.recvApp()
 	if kind != 2 {
