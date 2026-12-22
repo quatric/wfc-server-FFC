@@ -108,7 +108,9 @@ func loadLogins() error {
 		}
 
 		if login, exists := logins[uint32(profileID)]; exists {
-			login.session = session
+			if login.session == nil || session.Authenticated { // batch 98: a claim not yet proven does not win
+				login.session = session
+			}
 			session.login = login
 		}
 	}

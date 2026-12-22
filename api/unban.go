@@ -23,8 +23,13 @@ func HandleUnban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !db.UnbanUser(req.ProfileID) {
+	found, err := db.UnbanUser(req.ProfileID)
+	if err != nil {
 		replyError(w, http.StatusInternalServerError, APIErrorUnbanFailed)
+		return
+	}
+	if !found {
+		replyError(w, http.StatusNotFound, APIErrorInvalidProfileID)
 		return
 	}
 

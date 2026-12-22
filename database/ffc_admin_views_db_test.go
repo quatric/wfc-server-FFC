@@ -49,10 +49,10 @@ func TestFFCAdminViewsPostgres(t *testing.T) {
 		t.Fatal("unknown console:", ok, err)
 	}
 
-	if !db.BanUser(900000503, true, time.Hour, "spam", "hidden", "test") {
+	if ok, err := db.BanUser(900000503, true, time.Hour, "spam", "hidden", "test"); !ok || err != nil {
 		t.Fatal("ban")
 	}
-	if !db.BanUser(900000504, false, time.Hour, "old", "", "test") {
+	if ok, err := db.BanUser(900000504, false, time.Hour, "old", "", "test"); !ok || err != nil {
 		t.Fatal("ban2")
 	}
 	if _, err := db.pool.Exec(db.ctx, `UPDATE users SET ban_expires = now() - interval '1 minute' WHERE profile_id = 900000504`); err != nil {

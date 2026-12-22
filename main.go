@@ -837,10 +837,12 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	}
 	defer connlimit.Release(server.rpcName, ip)
 
+	raw := conn
+	conn = &gameConn{Conn: raw}
+
 	rpcMutex.Lock()
 	rpcBusyCount.Add(1)
 	pConn := &conn
-	defer connWriteLocks.Delete(pConn)
 	connMutex.Lock()
 	connections[server.rpcName][index] = pConn
 	connMutex.Unlock()
@@ -888,7 +890,7 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 
 		bucket := ""
 		if server.rpcName == "gpcm" && !rttLogged {
-			rttLogged, bucket = logGPCMLoginRTT(conn, buffer[:n])
+			rttLogged, bucket = logGPCMLoginRTT(raw, buffer[:n])
 		}
 
 		rpcMutex.Lock()
@@ -953,9 +955,10 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 	if conn == nil {
 		return ErrBadIndex
 	}
-	lock, _ := connWriteLocks.LoadOrStore(conn, &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
+	if c, ok := (*conn).(*gameConn); ok {
+		c.writeMutex.Lock()
+		defer c.writeMutex.Unlock()
+	}
 
 	// Review of 975a919: on any write error (deadline hit, partial write) close the connection. A partial or
 	// skipped packet leaves the client's GameSpy stream out of sync, so carrying on would only feed it garbage;
@@ -974,8 +977,11 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 	return nil
 }
 
-// connWriteLocks: one *sync.Mutex per open connection (*net.Conn), so its packets are written one at a time, in order.
-var connWriteLocks sync.Map
+// gameConn is a client connection with the lock that has its packets written one at a time, in order.
+type gameConn struct {
+	net.Conn
+	writeMutex sync.Mutex
+}
 
 // RPCFrontendPacket.CloseConnection is called by the backend to close a connection
 func (r *RPCFrontendPacket) CloseConnection(args RPCFrontendPacket, _ *struct{}) error {

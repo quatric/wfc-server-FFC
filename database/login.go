@@ -12,6 +12,8 @@ import (
 )
 
 const (
+	// A ban covers the profile, its device ids and (batch 98, owner 2026-12-22) its console: every save of the same
+	// user_id. An address does not ban anybody (families, carriers); see SearchBanByAddress.
 	SearchUserBan = `
 	WITH known_ng_device_ids AS (
 		WITH RECURSIVE device_tree AS (
@@ -29,10 +31,15 @@ const (
 	WHERE has_ban = true
 	  AND (profile_id = $2
 	  	OR (allow_default_keys = FALSE AND ng_device_id && (SELECT * FROM known_ng_device_ids))
-	  	OR ($3 != '' AND last_ip_address = $3)
-		OR ($4 != '' AND last_ip_address = $4))
-	  AND (ban_expires IS NULL OR ban_expires > $5)
+	  	OR ($3::bigint <> 0 AND user_id = $3::bigint))
+	  AND (ban_expires IS NULL OR ban_expires > $4)
 	ORDER BY ban_tos DESC LIMIT 1`
+
+	// SearchBanByAddress: a banned profile last seen at address $1 or $2, other than profile $3 and console $4.
+	SearchBanByAddress = `SELECT profile_id FROM users
+	WHERE has_ban = true AND (ban_expires IS NULL OR ban_expires > $5) AND profile_id <> $3::bigint AND user_id <> $4::bigint
+	  AND last_ip_address <> '' AND last_ip_address IN ($1, $2)
+	ORDER BY ban_issued DESC LIMIT 1`
 
 	SearchUserBanInfo = `
 	WITH known_ng_device_ids AS (
@@ -295,13 +302,13 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 		lastIPAddress = &emptyString
 	}
 
-	// Find ban from device ID or IP address
+	// Find ban from the profile, its console or a device ID
 	var banExists bool
 	var banTOS bool
 	var bannedDeviceIdList []uint32
 	var banReason string
 	timeNow := time.Now().UTC()
-	err = c.pool.QueryRow(ctx, SearchUserBan, user.NgDeviceId, user.ProfileId, ipAddress, *lastIPAddress, timeNow).Scan(&banExists, &banTOS, &bannedDeviceIdList, &banReason)
+	err = c.pool.QueryRow(ctx, SearchUserBan, user.NgDeviceId, user.ProfileId, int64(user.UserId), timeNow).Scan(&banExists, &banTOS, &bannedDeviceIdList, &banReason)
 
 	if err != nil {
 		if err != pgx.ErrNoRows {
@@ -340,6 +347,15 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 		user.Restricted = true
 		user.RestrictedDeviceId = bannedDeviceId
 		user.BanReason = banReason
+	} else {
+		var banned uint32
+		err = c.pool.QueryRow(ctx, SearchBanByAddress, ipAddress, *lastIPAddress, user.ProfileId, int64(user.UserId), timeNow).Scan(&banned)
+		if err == nil {
+			logging.Warn("DATABASE", "Profile", aurora.Cyan(user.ProfileId), "logs in from an address of banned profile", aurora.Cyan(banned), "(allowed; mods decide)")
+			logging.Event("ban_address_match", map[string]any{"profile_id": user.ProfileId, "banned_profile_id": banned})
+		} else if err != pgx.ErrNoRows {
+			logging.Error("DATABASE", "Ban address lookup failed:", err)
+		}
 	}
 
 	return user, nil
