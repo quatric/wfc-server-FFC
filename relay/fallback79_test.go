@@ -10,6 +10,7 @@ import (
 func resetFallback() {
 	fallbackMu.Lock()
 	fallbackUntil = map[[2]uint32]time.Time{}
+	fallbackWhy = map[[2]uint32]string{}
 	fallbackMu.Unlock()
 }
 

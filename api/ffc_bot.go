@@ -36,6 +36,7 @@ import (
 //   GET  /api/ffc/bot/restore_reviews, POST restore_review, POST restore_review/undo  -> ffc_bot_restore.go (batch 13)
 //   GET  /api/ffc/bot/status                                           -> counts only: online, in battle, rooms, commit, uptime (ffc_bot_status.go, batch 14)
 //   POST /api/ffc/bot/owner_check/start, GET owner_check/status, GET owner_checks       -> ffc_bot_owner_check.go (batch 14)
+//   GET  /api/ffc/bot/battle_results?after=SEQ&limit=N                 -> replayed per-battle results, seq order (batch 89, shadow)
 
 const BotKeyHeader = "X-Bot-Key"
 
@@ -71,6 +72,7 @@ var (
 		BannedLinks() ([]database.BannedLink, error)
 		TransferDiscord(from, to string) (int64, error)
 		ConfirmedResults(a, b uint32, from, to time.Time) ([]database.ModdedResult, error)
+		BattleResultsSince(after int64, limit int) ([]database.BattleResult, error) // batch 89
 	}
 )
 
@@ -263,6 +265,41 @@ func HandleFFCBotBattles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replyOK(w, map[string]any{"battles": bs})
+}
+
+// HandleFFCBotBattleResults (batch 89): ffc_battle_results rows with seq > after, oldest first, at most
+// database.MaxBattleResultsPage (default 100). The reader keeps the last seq it saw; a re-imported row that changed comes
+// again with a new seq. Shadow data: nothing rates from it yet.
+func HandleFFCBotBattleResults(w http.ResponseWriter, r *http.Request) {
+	if !botGet(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	after, err := strconv.ParseInt(q.Get("after"), 10, 64)
+	if q.Get("after") == "" {
+		after, err = 0, nil
+	}
+	limit, lerr := strconv.Atoi(q.Get("limit"))
+	if q.Get("limit") == "" {
+		limit, lerr = 0, nil
+	}
+	if err != nil || after < 0 || lerr != nil || limit < 0 {
+		replyError(w, http.StatusBadRequest, APIErrorInvalidQuery)
+		return
+	}
+	if limit > database.MaxBattleResultsPage {
+		limit = database.MaxBattleResultsPage
+	}
+	rs, err := botDB.BattleResultsSince(after, limit)
+	if err != nil {
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+	next := after
+	if len(rs) > 0 {
+		next = rs[len(rs)-1].Seq
+	}
+	replyOK(w, map[string]any{"results": rs, "next_after": next})
 }
 
 func HandleFFCBotPlaytime(w http.ResponseWriter, r *http.Request) {

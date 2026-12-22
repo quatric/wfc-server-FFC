@@ -90,3 +90,17 @@ func SameNetworkAddr(a, b net.IP) bool {
 func battleOrigin(a, b *GameSpySession) database.BattleOrigin {
 	return database.BattleOrigin{SameConsole: sameConsole(a, b), SameNetwork: sameNetwork(a, b)}
 }
+
+// battleOriginPIDs (batch 89): battleOrigin for two profiles by id, for a Battle with Anyone reservation (made over QR2,
+// where no GP session is at hand). A profile with no logged-in GP session gives no flags. Takes the gpcm lock: never
+// call it holding the qr2 lock (ffcplay.ReservedAnyone runs on its own goroutine).
+func battleOriginPIDs(a, b uint32) database.BattleOrigin {
+	mutex.Lock()
+	defer mutex.Unlock()
+	sa, okA := sessions[a]
+	sb, okB := sessions[b]
+	if !okA || !okB || !sa.LoggedIn || !sb.LoggedIn {
+		return database.BattleOrigin{}
+	}
+	return battleOrigin(sa, sb)
+}

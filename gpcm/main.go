@@ -90,6 +90,7 @@ func StartServer(reload bool) {
 	// <ffcStats><enabled> also runs it (search log, battle end details; ffc_stats.go).
 	ffcplay.SetStats(config.FFCStats.Enabled)
 	ffcplay.Configure(config.DiscordBot.Enabled || config.FFCStats.Enabled, &db)
+	ffcplay.SetOriginLookup(battleOriginPIDs) // batch 89: Battle with Anyone rows (reserved over QR2)
 	configureStats(config.FFCStats)
 
 	if reload {

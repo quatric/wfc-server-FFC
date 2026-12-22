@@ -1,0 +1,9 @@
+{"type":"battle","index":0,"sim":"ffc-replay 1.0","commands":31,"sides":[{"side":0,"name":"P0","region":"US","seed":1,"rank":20,"formation":0,"team_skill_flag":1,"vivosaurs":[{"slot":1,"row":96},{"slot":0,"row":106},{"slot":2,"row":139}]},{"side":1,"name":"P1","region":"JP","seed":2,"rank":18,"formation":1,"team_skill_flag":1,"vivosaurs":[{"slot":0,"row":75},{"slot":1,"row":61},{"slot":2,"row":80}]}],"warnings":[]}
+{"type":"hit","phase":0,"round":1,"attacker":[0,3],"target":[1,2],"attack_id":525,"result":"hit","kind":1,"damage":134,"target_lp":206}
+{"type":"hit","phase":0,"round":1,"attacker":[1,2],"target":[0,2],"attack_id":386,"result":"crit","kind":2,"damage":313,"target_lp":0,"ko":true}
+{"type":"lp","phase":3,"round":2,"vivosaur":[0,1],"lp":0,"change":-69,"ko":true}
+{"type":"end","index":0,"phase":10,"round":5,"reason":"ko","winner":1,"unused_commands":0}
+{"type":"battle","index":1,"sides":[{"side":0,"rank":20,"formation":0,"vivosaurs":[{"slot":0,"row":1}]},{"side":1,"rank":18,"formation":0,"vivosaurs":[{"slot":0,"row":2}]}]}
+{"type":"hit","phase":0,"round":1,"attacker":[0,1],"target":[1,1],"damage":50,"target_lp":10}
+not json
+{"type":"end","index":1,"reason":"give_up","winner_guess":0}

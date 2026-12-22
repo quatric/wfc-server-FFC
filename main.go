@@ -24,6 +24,7 @@ import (
 	"wwfc/editor"
 	"wwfc/ffcedit"
 	"wwfc/ffchold"
+	"wwfc/ffcresults"
 	"wwfc/gamestats"
 	"wwfc/gpcm"
 	"wwfc/gpsp"
@@ -69,6 +70,12 @@ func main() {
 	// "purge [days]": clear personal data older than the retention period and exit (NET-22; run daily by cron).
 	if len(args) > 0 && args[0] == "purge" {
 		os.Exit(purgeMain(args[1:]))
+	}
+
+	// Batch 89: "import-battle-results [-dir DIR] [FILE.summary.json ...]": the replay results job's per-battle results
+	// into ffc_battle_results (ffcresults; shadow data), then exit.
+	if len(args) > 0 && args[0] == "import-battle-results" {
+		os.Exit(importBattleResultsMain(args[1:], os.Stdout))
 	}
 
 	// Start the backend instead of the frontend if the first argument is "backend"
@@ -118,6 +125,49 @@ func purgeMain(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// importBattleResultsMain imports replay summaries (batch 89). Like purge, no schema DDL: until the server has started
+// once after the upgrade, the missing table makes every file fail with a clear error. Exit 1 if any file failed.
+func importBattleResultsMain(args []string, out io.Writer) int {
+	paths, code := importBattleResultsArgs(args, out)
+	if code >= 0 {
+		return code
+	}
+	db := database.Start(config)
+	defer db.Close()
+	n := ffcresults.Import(&db, paths, out, time.Now())
+	fmt.Fprintf(out, "import-battle-results: %d files, %d battles (%d new or changed), %d linked to a battle session, %d battle bot records skipped, %d failed\n",
+		n.Files, n.Battles, n.Changed, n.Linked, n.SkippedBot, n.Failed)
+	if n.Failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+// importBattleResultsArgs parses the command's arguments into summary files; code >= 0 = exit now with it.
+func importBattleResultsArgs(args []string, out io.Writer) (paths []string, code int) {
+	fs := flag.NewFlagSet("import-battle-results", flag.ContinueOnError)
+	fs.SetOutput(out)
+	dir := fs.String("dir", "", "import every *.summary.json in this directory")
+	if err := fs.Parse(args); err != nil || (*dir == "" && fs.NArg() == 0) {
+		fmt.Fprintln(out, "usage: wwfc import-battle-results [-dir DIR] [FILE.summary.json ...]")
+		return nil, 2
+	}
+	if *dir != "" {
+		fsd, err := ffcresults.SummaryFiles(*dir)
+		if err != nil {
+			fmt.Fprintln(out, "import-battle-results:", err)
+			return nil, 2
+		}
+		paths = append(paths, fsd...)
+	}
+	paths = append(paths, fs.Args()...)
+	if len(paths) == 0 {
+		fmt.Fprintln(out, "import-battle-results: nothing to import")
+		return nil, 0
+	}
+	return paths, -1
 }
 
 // cliMain runs the offline commands, which need no config.xml:

@@ -451,6 +451,7 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 			if !processResvOK(moduleName, matchData.Version, *receiver.Reservation.Reservation, *matchData.ResvOK, sender, receiver) {
 				return
 			}
+			noteAnyoneResvOK(sender, receiver, receiver.Reservation.Reservation.MatchType) // batch 89: ffc_battles row
 		} else if receiver.ReservationID == sender.SearchID {
 			receiver.ReservationID = 0
 		}

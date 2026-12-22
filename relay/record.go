@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/relay/xplay"
 )
@@ -400,7 +401,21 @@ func (rc *recorder) finish(end time.Time) {
 	}
 	if err := writeRecord(RecordDir, s, rc.events, rc.timelines()); err != nil {
 		logging.Error("RELAY", "writing match record:", err)
+		return
 	}
+	// Batch 89: the battle record (ffc_battles.record_file) names the file, found by the session's NATNEG cookie. A
+	// battle bot match has no battle record.
+	if rc.bot == 0 {
+		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s))
+	}
+}
+
+// recordWritten is ffcplay.RecordWritten (a test replaces it).
+var recordWritten = ffcplay.RecordWritten
+
+// recordName is the file name of a match record: the UTC start time and the two profile ids (no addresses).
+func recordName(s Summary) string {
+	return fmt.Sprintf("%s_%d_%d.jsonl.gz", s.Start.Format("20060102-150405"), s.Legs[0].PID, s.Legs[1].PID)
 }
 
 // timeline is one per-leg series written after the events: {"leg":0,"series":"rtt_ms","points":[[t,v],...]}.
@@ -440,7 +455,7 @@ func writeRecord(dir string, s Summary, events []recEvent, tls []timeline) error
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	name := fmt.Sprintf("%s_%d_%d.jsonl.gz", s.Start.Format("20060102-150405"), s.Legs[0].PID, s.Legs[1].PID)
+	name := recordName(s)
 	tmp := filepath.Join(dir, "."+name+".tmp")
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
 	if err != nil {
