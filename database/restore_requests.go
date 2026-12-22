@@ -161,17 +161,21 @@ WHERE new_user_id = $1 AND status = 'success' AND review_ref = 0 AND created_at 
 	// restore (SelfServiceRestore) and, since S1 guarantees zero rows here at restore time, as the "has this ID
 	// been used since" signal undoing one needs (UndoRestore) - no per-table timestamp comparison needed, mere
 	// existence is enough once that guarantee holds.
-	queryProfileHasOtherTableData = `SELECT
-	EXISTS(SELECT 1 FROM match_results WHERE pid_a = $1 OR pid_b = $1) OR
+	queryProfileHasOtherTableData = queryRestoredProfileUsed + ` OR
 	EXISTS(SELECT 1 FROM ffc_lb_names WHERE profile_id = $1) OR
+	EXISTS(SELECT 1 FROM ffc_playtime_daily WHERE profile_id = $1)`
+
+	// What an undo refuses for (without force): rows that stay with the id. The leaderboard name and the playtime follow
+	// the profile both ways (moveProfileRows), and may be from before the restore.
+	queryRestoredProfileUsed = `SELECT
+	EXISTS(SELECT 1 FROM match_results WHERE pid_a = $1 OR pid_b = $1) OR
 	EXISTS(SELECT 1 FROM ffc_player_links WHERE alias_pid = $1 OR canonical_pid = $1) OR
 	EXISTS(SELECT 1 FROM sake_records WHERE owner_id = $1) OR
 	EXISTS(SELECT 1 FROM sake_ratings WHERE rater_profile_id = $1) OR
 	EXISTS(SELECT 1 FROM gamestats_public_data WHERE profile_id = $1) OR
 	EXISTS(SELECT 1 FROM mario_kart_wii_sake WHERE pid = $1) OR
 	EXISTS(SELECT 1 FROM ffc_discord_links WHERE profile_id = $1) OR
-	EXISTS(SELECT 1 FROM ffc_battles WHERE host_pid = $1 OR guest_pid = $1) OR
-	EXISTS(SELECT 1 FROM ffc_playtime_daily WHERE profile_id = $1)`
+	EXISTS(SELECT 1 FROM ffc_battles WHERE host_pid = $1 OR guest_pid = $1)`
 
 	// A Discord link (ffc_play.go) follows its profile through a restore and an undo, in the same transaction.
 	// Moving FROM $2 TO $1; the target never has a link of its own (queryProfileHasOtherTableData above).
@@ -586,10 +590,29 @@ func moveRestoredProfile(ctx context.Context, tx pgx.Tx, candidate User, pid uin
 		}
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, queryMoveDiscordLink, pid, candidate.ProfileId); err != nil {
-		return "", err
+	return "", moveProfileRows(ctx, tx, candidate.ProfileId, pid)
+}
+
+// moveProfileRows takes a profile's Discord link, playtime, leaderboard name, searches and network history along to its
+// new id. A row the new id already has stays, and so does the old one next to it. Battles keep the id they were played
+// with: their relay records are named after it.
+func moveProfileRows(ctx context.Context, tx pgx.Tx, from, to uint32) error {
+	for _, q := range []string{
+		queryMoveDiscordLink,
+		`UPDATE ffc_playtime_daily o SET profile_id = $1 WHERE profile_id = $2 AND NOT EXISTS
+			(SELECT 1 FROM ffc_playtime_daily n WHERE n.profile_id = $1 AND n.day = o.day)`,
+		`UPDATE ffc_lb_names SET profile_id = $1 WHERE profile_id = $2 AND NOT EXISTS
+			(SELECT 1 FROM ffc_lb_names n WHERE n.profile_id = $1)`,
+		`UPDATE ffc_net_history o SET profile_id = $1 WHERE profile_id = $2 AND NOT EXISTS
+			(SELECT 1 FROM ffc_net_history n WHERE n.profile_id = $1 AND n.net = o.net)`,
+		`UPDATE ffc_searches SET profile_id = $1 WHERE profile_id = $2`,
+		`UPDATE ffc_searches SET opponent_pid = $1 WHERE opponent_pid = $2`,
+	} {
+		if _, err := tx.Exec(ctx, q, int64(to), int64(from)); err != nil {
+			return err
+		}
 	}
-	return "", nil
+	return nil
 }
 
 // isUniqueViolation reports whether err is a Postgres unique-key violation (SQLSTATE 23505) - a race that
@@ -669,7 +692,8 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 	}
 
 	if !force {
-		if hasActivity, err := profileHasOtherTableData(ctx, tx, oldPID); err != nil {
+		var hasActivity bool
+		if err := tx.QueryRow(ctx, queryRestoredProfileUsed, oldPID).Scan(&hasActivity); err != nil {
 			return oldPID, newPID, err
 		} else if hasActivity {
 			return oldPID, newPID, ErrRestoreHasActivity
@@ -696,7 +720,7 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 		}
 		return oldPID, newPID, err
 	}
-	if _, err = tx.Exec(ctx, queryMoveDiscordLink, newPID, oldPID); err != nil {
+	if err = moveProfileRows(ctx, tx, oldPID, newPID); err != nil {
 		return oldPID, newPID, err
 	}
 

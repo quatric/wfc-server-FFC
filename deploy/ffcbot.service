@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 User=ffcbot
 Group=ffcbot
-ExecStart=/opt/ffcbot/ffcbot -config /etc/ffc/ffcbot.json
+ExecStart=/opt/ffcbot/ffcbot -config /etc/ffcbot/ffcbot.json
 Restart=on-failure
 RestartSec=10
 # Secrets as systemd credentials (root-owned 600 files; the bot reads $CREDENTIALS_DIRECTORY, never the originals).

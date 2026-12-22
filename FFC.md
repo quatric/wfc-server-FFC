@@ -360,6 +360,9 @@ Every game message of a relayed match is checked against what a stock DS sends (
   Who acted is in the events: `by` = `admin` or `discord:<id>` on `ffc_restore_review_closed` and
   `ffc_self_restore_undo` (the bot's undo also carries `ref`). Bot commands: ffcbot/README.md "Restore reviews".
 
+- A restore, its undo and the admin restore take the Discord link, playtime, leaderboard name, searches and network
+  history along (batch 104). Battles and results stay with the id they were made with, and make an undo need `force`.
+
 ## Self-service restore: one per save, per-console speed limit (batch 24)
 - Rules of `/ffc/restore_fc` now: the fresh profile (made in the last 24 h, no match played) is found by the exact
   in-game name; the friend code's checksum must fit its game; not in the reserved range, not in use, no leftover data;

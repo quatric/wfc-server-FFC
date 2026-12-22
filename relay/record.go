@@ -56,11 +56,12 @@ type legStats struct {
 	bytesIn     int
 	connected   time.Time
 	// Batch 76: timelines (ms since start), so lag spikes and drops can be placed in the battle.
-	rttAt     []float64 // when each rttMs sample was taken
-	resentAt  []float64 // when the relay resent a message to this console
-	firstMsg  time.Time // first game message from this console
-	lastMsg   time.Time // last message from this console
-	lastHeard time.Time // last datagram of any kind (keepalives too): who went silent first
+	rttAt        []float64 // when each rttMs sample was taken
+	resentSilent int       // resends to a console that had already gone silent (batch 104), not in retransmits
+	resentAt     []float64 // when the relay resent a message to this console
+	firstMsg     time.Time // first game message from this console
+	lastMsg      time.Time // last message from this console
+	lastHeard    time.Time // last datagram of any kind (keepalives too): who went silent first
 }
 
 // recEvent is one message a console sent, as the relay received it (before transcoding).
@@ -193,8 +194,15 @@ func (rc *recorder) rtt(idx int, v float64, now time.Time) {
 	}
 }
 
+// silentAfter: a console not heard for this long has gone (it sends a keepalive about every half second).
+const silentAfter = 5 * time.Second
+
 func (rc *recorder) resent(idx int, now time.Time) {
 	if rc == nil || idx < 0 || idx > 1 {
+		return
+	}
+	if h := rc.legs[idx].lastHeard; !h.IsZero() && now.Sub(h) > silentAfter {
+		rc.legs[idx].resentSilent++ // the console has gone: not a sign of a bad connection
 		return
 	}
 	rc.legs[idx].retransmits++
@@ -263,25 +271,26 @@ type LegSummary struct {
 	RTTMaxMs    float64 `json:"rtt_max_ms"`
 	RTTP50NetMs float64 `json:"rtt_p50_net_ms"` // batch 80: p50 less the DS's delayed ack (never below the minimum)
 	// Batch 81.
-	PingSamples  int     `json:"ping_samples"` // the relay's own Ping round trips (true RTT, no delayed ack)
-	PingMinMs    float64 `json:"ping_min_ms"`
-	PingP50Ms    float64 `json:"ping_p50_ms"`
-	PingP95Ms    float64 `json:"ping_p95_ms"`
-	Gaps         int     `json:"gaps"`      // distinct gaps (losses on the way in)
-	NacksIn      int     `json:"nacks_in"`  // the console asked for a resend
-	NacksOut     int     `json:"nacks_out"` // the relay asked the console for a resend
-	Keepalives   int     `json:"keepalives"`
-	Role         string  `json:"role"`    // connected (called the relay) or dialed (the relay called it)
-	DialMs       float64 `json:"dial_ms"` // when the relay dialled it (dialed role only)
-	Retransmits  int     `json:"retransmits"`
-	DuplicatesIn int     `json:"duplicates_in"`
-	GapsIn       int     `json:"gaps_in"`
-	MessagesIn   int     `json:"messages_in"`
-	BytesIn      int     `json:"bytes_in"`
-	ConnectedMs  float64 `json:"connected_ms"`  // console finished the handshake (ms since the match was registered)
-	FirstMsgMs   float64 `json:"first_msg_ms"`  // first message
-	LastMsgMs    float64 `json:"last_msg_ms"`   // last message
-	LastHeardMs  float64 `json:"last_heard_ms"` // last datagram of any kind
+	PingSamples       int     `json:"ping_samples"` // the relay's own Ping round trips (true RTT, no delayed ack)
+	PingMinMs         float64 `json:"ping_min_ms"`
+	PingP50Ms         float64 `json:"ping_p50_ms"`
+	PingP95Ms         float64 `json:"ping_p95_ms"`
+	Gaps              int     `json:"gaps"`      // distinct gaps (losses on the way in)
+	NacksIn           int     `json:"nacks_in"`  // the console asked for a resend
+	NacksOut          int     `json:"nacks_out"` // the relay asked the console for a resend
+	Keepalives        int     `json:"keepalives"`
+	Role              string  `json:"role"`                         // connected (called the relay) or dialed (the relay called it)
+	DialMs            float64 `json:"dial_ms"`                      // when the relay dialled it (dialed role only)
+	RetransmitsSilent int     `json:"retransmits_silent,omitempty"` // resent after the console went silent (batch 104)
+	Retransmits       int     `json:"retransmits"`
+	DuplicatesIn      int     `json:"duplicates_in"`
+	GapsIn            int     `json:"gaps_in"`
+	MessagesIn        int     `json:"messages_in"`
+	BytesIn           int     `json:"bytes_in"`
+	ConnectedMs       float64 `json:"connected_ms"`  // console finished the handshake (ms since the match was registered)
+	FirstMsgMs        float64 `json:"first_msg_ms"`  // first message
+	LastMsgMs         float64 `json:"last_msg_ms"`   // last message
+	LastHeardMs       float64 `json:"last_heard_ms"` // last datagram of any kind
 }
 
 // Summary is the header line of a match record (and the basis of the log line).
@@ -329,7 +338,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		g := rc.legs[i]
 		s.Legs[i] = LegSummary{PID: rc.pids[i], Region: regionName(rc.regs[i]), RTTSamples: len(g.rttMs),
 			RTTMinMs: minOf(g.rttMs), RTTP50Ms: pct(g.rttMs, .5), RTTP95Ms: pct(g.rttMs, .95), RTTMaxMs: pct(g.rttMs, 1),
-			Retransmits: g.retransmits, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn,
+			Retransmits: g.retransmits, RetransmitsSilent: g.resentSilent, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn,
 			ConnectedMs: rc.ms(g.connected), FirstMsgMs: rc.ms(g.firstMsg), LastMsgMs: rc.ms(g.lastMsg), LastHeardMs: rc.ms(g.lastHeard),
 			PingSamples: len(g.pingMs), PingMinMs: minOf(g.pingMs), PingP50Ms: pct(g.pingMs, .5), PingP95Ms: pct(g.pingMs, .95),
 			Gaps: g.gaps, NacksIn: g.nacksIn, NacksOut: g.nacksOut, Keepalives: len(g.keepalives), Role: "connected"}

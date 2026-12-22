@@ -101,7 +101,7 @@ func TestSearchMatchedByStatusAndStatsOff(t *testing.T) {
 	tr2.stats = false
 	tr2.status(1, "3")
 	tr2.reserved(1, 2, 0)
-	tr2.natnegResult(1, 2, 1)
+	tr2.natnegResult(0, 1, 2, 1)
 	*now2 = now2.Add(time.Minute)
 	tr2.status(2, "1")
 	drain(tr2)
@@ -116,24 +116,24 @@ func TestBattleWhoLeft(t *testing.T) {
 	tr.reserved(1, 2, 3)
 	tr.status(1, "2")
 	tr.status(2, "6")
-	tr.natnegResult(1, 2, 1)
+	tr.natnegResult(0, 1, 2, 1)
 	*now = now.Add(time.Minute)
 	tr.status(2, "1")
 	// Host leaves after the guest already left the match status: both.
 	tr.reserved(3, 4, 3)
 	tr.status(3, "2")
 	tr.status(4, "6")
-	tr.natnegResult(3, 4, 1)
+	tr.natnegResult(0, 3, 4, 1)
 	*now = now.Add(time.Minute)
 	tr.play[4].setStatus("1") // guest's status changed without ending (e.g. a status the battle code skipped)
 	tr.status(3, "1")
 	// Host disconnects.
 	tr.reserved(5, 6, 3)
-	tr.natnegResult(5, 6, 1)
+	tr.natnegResult(0, 5, 6, 1)
 	tr.closed(5)
 	// NATNEG failure: unknown.
 	tr.reserved(7, 8, 3)
-	tr.natnegResult(7, 8, 0)
+	tr.natnegResult(0, 7, 8, 0)
 	drain(tr)
 	got := map[uint32]string{}
 	for _, b := range st.battles {
@@ -161,7 +161,7 @@ func TestAnyoneHostStaysAtSearching(t *testing.T) {
 			tr.status(1, "3")
 		}
 		tr.status(2, "2")
-		tr.natnegResult(1, 2, 1)
+		tr.natnegResult(0, 1, 2, 1)
 		for i := 0; i < 26; i++ {
 			*now = now.Add(time.Minute)
 			tr.command(1, true)

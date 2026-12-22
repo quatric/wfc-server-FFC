@@ -294,7 +294,7 @@ func TestBattleLifecycle(t *testing.T) {
 	tr.status(guest, "2")
 	tr.status(host, "6")
 	*now = now.Add(time.Second)
-	tr.natnegResult(guest, host, 1) // either order
+	tr.natnegResult(0, guest, host, 1) // either order
 	*now = now.Add(3 * time.Second)
 	tr.status(host, "1") // flicker inside endSettle: ignored
 	tr.status(host, "6")
@@ -318,12 +318,12 @@ func TestBattleNatnegFailNoNatnegDisconnectSuperseded(t *testing.T) {
 	st := &fakeStore{}
 	tr, now := newTestTracker(st)
 	tr.reserved(1, 2, 0)
-	tr.natnegResult(1, 2, 0)
+	tr.natnegResult(0, 1, 2, 0)
 	tr.reserved(3, 4, 0)
 	*now = now.Add(61 * time.Second)
 	tr.tick()
 	tr.reserved(5, 6, 3)
-	tr.natnegResult(5, 6, 1)
+	tr.natnegResult(0, 5, 6, 1)
 	tr.closed(6)
 	tr.reserved(7, 8, 3)
 	tr.reserved(8, 9, 3) // 8 starts another: 7-8 superseded
@@ -419,7 +419,7 @@ func TestQueueFullDoesNotBlock(t *testing.T) {
 	go func() {
 		for i := uint32(0); i < 10; i++ {
 			tr.reserved(100+2*i, 101+2*i, 0)
-			tr.natnegResult(100+2*i, 101+2*i, 0)
+			tr.natnegResult(0, 100+2*i, 101+2*i, 0)
 		}
 		close(done)
 	}()

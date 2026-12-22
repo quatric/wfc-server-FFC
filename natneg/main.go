@@ -103,6 +103,7 @@ type NATNEGClient struct {
 	LocalIP         string
 	ServerIP        string
 	GameName        string
+	ProfileID       string // its QR2 profile when it registered: a failed console is often gone when its report is read
 }
 
 var (

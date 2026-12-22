@@ -119,7 +119,7 @@ func (c *Connection) UpdateProfileID(user *User, newProfileId uint32) error {
 	}
 	// A Discord link (ffc_play.go) follows the profile to its new id (admin restore_fc).
 	if user.ProfileId != 0 {
-		if _, err = tx.Exec(ctx, queryMoveDiscordLink, newProfileId, user.ProfileId); err != nil {
+		if err = moveProfileRows(ctx, tx, user.ProfileId, newProfileId); err != nil {
 			return err
 		}
 	}
