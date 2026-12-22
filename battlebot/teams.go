@@ -24,8 +24,8 @@ import (
 // (tournament_teams_150.json, list "teams"): "rows"/"kaseki" are the fielded three, "roster_rows"/"roster_kaseki" all
 // five (shown in the lobby preview). Batch 91 (owner): the bot's vivosaurs are nicknamed after the tournament player
 // whose team it fields, as public tournament names: "credit_name" (the bracket name), else "player" (the roster-sheet
-// name). That is the only use of a name: it goes to the AI's team request and so to the opponent's console, never into
-// a record or a log.
+// name). That is the only use of a name: it goes to the AI's team request and so, inside the bot's vivosaur messages, to the
+// opponent's console and the private match record. It is never logged.
 
 // Team is one pool entry.
 type Team struct {

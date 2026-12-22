@@ -206,12 +206,11 @@ func botConfigForTest(t *testing.T, battles int, fakeEnv ...string) {
 		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 2000, BattleBotMemMB: -1}) // a Go fake cannot run under RLIMIT_AS
 	battlebot.ResetForTest()
 	battlebot.ResetPoolForTest()
-	savedCmd := battlebot.SimCommand
-	battlebot.SimCommand = func(ffcmatch.Config) (string, []string, []string) {
+	restoreCmd := battlebot.SetSimCommandForTest(func(ffcmatch.Config) (string, []string, []string) {
 		return fakesim.Command("TestFakeServeNoop", fakeEnv...)
-	}
+	})
 	t.Cleanup(func() {
-		battlebot.SimCommand = savedCmd
+		restoreCmd()
 		ffcmatch.SetConfigForTest(ffcmatch.Default)
 		battlebot.ResetForTest()
 		battlebot.ResetPoolForTest()

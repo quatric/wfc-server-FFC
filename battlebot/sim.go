@@ -80,8 +80,19 @@ type simProc struct {
 	quit   chan struct{} // closed by Close: the reader stops handing lines on
 }
 
-// SimCommand is the command line and environment of an AI process (tests run a fake serve process).
-var SimCommand = func(c ffcmatch.Config) (path string, args []string, env []string) {
+// simCommand is the command line and environment of an AI process. Tests run a fake serve process instead
+// (SetSimCommandForTest); the self-test loop may be reading it at that moment, hence the atomic (batch 93).
+var simCommand atomic.Pointer[func(ffcmatch.Config) (path string, args []string, env []string)]
+
+func init() { SetSimCommandForTest(liveSimCommand) }
+
+// SetSimCommandForTest replaces the AI's command line and returns a function that puts the old one back.
+func SetSimCommandForTest(f func(ffcmatch.Config) (string, []string, []string)) (restore func()) {
+	old := simCommand.Swap(&f)
+	return func() { simCommand.Store(old) }
+}
+
+func liveSimCommand(c ffcmatch.Config) (path string, args []string, env []string) {
 	return c.BattleBotSimPath(), nil, []string{"FFC_SERVE=1", "FFC_ROM=" + c.BattleBotPackPath(), "PATH=/usr/bin:/bin"}
 }
 
@@ -106,7 +117,7 @@ func startSim(exempt bool) (Sim, error) {
 			simCount.Add(-1)
 		}
 	}()
-	path, args, env := SimCommand(c)
+	path, args, env := (*simCommand.Load())(c)
 	tmp, err := os.MkdirTemp("", "ffc-bot-")
 	if err != nil {
 		return nil, err

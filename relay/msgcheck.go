@@ -99,7 +99,7 @@ func (p *pair) checkHit(idx int, rule string, id uint32) {
 	}
 	how := "(log only)"
 	switch rule {
-	case ruleFixed, ruleFraming:
+	case ruleFixed, ruleFraming, ruleTransport:
 		how = "(ends the match)"
 	case ruleUnreliable:
 		how = "(dropped)"
@@ -112,6 +112,7 @@ const (
 	ruleFixed      = "fixed_word"
 	ruleFraming    = "framing"
 	ruleUnreliable = "unreliable"
+	ruleTransport  = "transport"
 )
 
 // message returns the rules one message body (from the id on) breaks, and updates what is known of the match. withBot:

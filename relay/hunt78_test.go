@@ -95,7 +95,7 @@ func TestEscapedUnreliable(t *testing.T) {
 	game := []byte{0xfe, 0xfe, 0x11, 0x22}
 	escaped := append([]byte{0xfe, 0xfe}, game...)
 	poll := append(append([]byte(nil), matchCommandMagic...), make([]byte, pollSize-8)...)
-	poll[8] = matchCommandPoll
+	poll[8], poll[9] = matchCommandPoll, pollSize-matchCommandMin
 	_, _ = us.conn.Write(escaped)
 	_, _ = us.conn.Write(poll)
 	jp.waitFor(t, "the match command", func(d []byte) bool {

@@ -24,10 +24,11 @@ func useFake(t *testing.T, env ...string) {
 		c.BattleBotMemMB = -1
 		ffcmatch.SetConfigForTest(c)
 	}
-	saved := SimCommand
-	SimCommand = func(ffcmatch.Config) (string, []string, []string) { return fakesim.Command("TestMain", env...) }
+	restore := SetSimCommandForTest(func(ffcmatch.Config) (string, []string, []string) {
+		return fakesim.Command("TestMain", env...)
+	})
 	t.Cleanup(func() {
-		SimCommand = saved
+		restore()
 		waitNoSims(t)
 	})
 }

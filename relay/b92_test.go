@@ -191,6 +191,11 @@ func TestFramingStrict(t *testing.T) {
 	short := func(id uint32) []byte { return gm(id) } // the id alone
 	magic := append(append([]byte(nil), matchCommandMagic...), make([]byte, pollSize-8)...)
 	magic[8], magic[9] = matchCommandPoll, 0x0c
+	command := func(data byte, size int) []byte {
+		b := append(append([]byte(nil), matchCommandMagic...), make([]byte, size-8)...)
+		b[8], b[9] = 0x40, data
+		return b
+	}
 	for name, tc := range map[string]struct {
 		msg      []byte
 		reliable bool
@@ -202,6 +207,12 @@ func TestFramingStrict(t *testing.T) {
 		"message and keepalive":     {append(append([]byte(nil), good...), keepaliveMsg...), true, true},
 		"periodic packet":           {magic, false, true},
 		"periodic packet, reliable": {magic, true, false},
+		"match command, no data":    {command(0, 20), false, true},
+		"match command, 128 data":   {command(128, 148), false, true},
+		"match command, 129 data":   {command(129, 149), false, false},
+		"match command, 255 data":   {command(255, 275), false, false},
+		"match command, long":       {command(12, 33), false, false},
+		"match command, cut":        {command(12, 31), false, false},
 		"match command, short":      {magic[:19], false, false},
 		"match command, 4 bytes":    {append(append([]byte(nil), magic[:4]...), make([]byte, 28)...), false, false},
 		"game message, unreliable":  {good, false, false},
