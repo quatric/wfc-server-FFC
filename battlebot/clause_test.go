@@ -1,0 +1,91 @@
+package battlebot
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"testing"
+)
+
+func jsonLine(t *testing.T, s string) Line {
+	t.Helper()
+	l := Line{}
+	if err := json.Unmarshal([]byte(s), &l); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func TestClauseBreach(t *testing.T) {
+	at := func(attack, slot int) Move { return Move{Actor: [2]int{1, 1}, Target: [2]int{0, slot}, Attack: attack} }
+	none, first := map[int]bool{1: false, 2: false, 3: false}, map[int]bool{1: true, 2: false, 3: false}
+	for _, c := range []struct {
+		name string
+		m    Move
+		opp  map[int]bool
+		ok   bool
+	}{
+		{"one target, nobody confused", at(204, 2), none, true},
+		{"the confused one again", at(204, 1), first, true},
+		{"a second one", at(204, 2), first, false},
+		{"a second one with a side effect", at(159, 3), first, false},
+		{"a second one with a random ailment", at(528, 2), first, false},
+		{"random ailment, nobody confused", at(528, 2), none, true},
+		{"whole team, three left", at(774, 1), none, false},
+		{"whole team, two left", at(774, 1), map[int]bool{1: false, 3: false}, false},
+		{"whole team, the last one", at(774, 3), map[int]bool{3: false}, true},
+		{"an ordinary attack", at(184, 2), first, true},
+		{"infection", at(423, 1), map[int]bool{1: false}, false},
+		{"own team", Move{Actor: [2]int{1, 1}, Target: [2]int{1, 2}, Attack: 30}, first, true},
+	} {
+		if why := ClauseBreach(c.m, c.opp); (why == "") != c.ok {
+			t.Errorf("%s: %q", c.name, why)
+		}
+	}
+	if len(confuseOne) != 33 || len(confuseAll) != 15 {
+		t.Errorf("%d and %d confusing attacks", len(confuseOne), len(confuseAll))
+	}
+}
+
+func TestClauseReading(t *testing.T) {
+	lines := []Line{
+		jsonLine(t, `{"type":"state","deciding_side":1,"state":{"fp":[0,230],"vivosaurs":[[{"slot":1,"lp":0,"status":64},{"slot":2,"lp":40,"status":68},{"slot":3,"lp":9,"status":2048}],[{"slot":1,"lp":5,"status":64}]]}}`),
+		jsonLine(t, `{"type":"legal","side":1,"commands":[
+{"actor":[1,1],"attack_id":204,"fp_left":10,"shift":0,"skill_slot":2,"target":[0,3]},
+{"actor":[1,1],"attack_id":184,"fp_left":60,"shift":-1,"skill_slot":0,"target":[0,3]},
+{"actor":[1,1],"attack_id":184,"fp_left":70,"shift":0,"skill_slot":0,"target":[0,3]},
+{"actor":[1,1],"attack_id":163,"fp_left":50,"shift":0,"skill_slot":1,"target":[0,2]},
+{"actor":[1,1],"attack_id":30,"fp_left":0,"shift":0,"skill_slot":3,"target":[1,1]}]}`),
+		jsonLine(t, `{"type":"choice","kind":"attack","actor":[1,1],"attack_id":204,"shift":0,"skill_slot":2,"target":[0,3]}`),
+	}
+	opp, ok := Opponents(lines, 1)
+	if !ok || len(opp) != 2 || !opp[2] || opp[3] {
+		t.Fatalf("opponents %v %v", opp, ok)
+	}
+	m, ok := ChosenMove(lines)
+	if !ok || m.Attack != 204 || m.Target != [2]int{0, 3} || ClauseBreach(m, opp) == "" {
+		t.Fatalf("%+v %v", m, ok)
+	}
+	// Not the banned one, not the one at the own team, not the one that rotates: the dearest of the rest.
+	o, ok := OtherMove(LegalMoves(lines, 1), opp)
+	if !ok || o.Attack != 163 {
+		t.Fatalf("%+v %v", o, ok)
+	}
+	if _, ok := OtherMove(LegalMoves(lines, 1)[:1], opp); ok {
+		t.Fatal("the banned move is no replacement")
+	}
+	if _, ok := Opponents(lines[1:], 1); ok {
+		t.Fatal("no state line")
+	}
+	// Two messages the AI built (ffc_replay 1.13).
+	for _, c := range []struct {
+		m    Move
+		want string
+	}{
+		{Move{Actor: [2]int{1, 3}, Target: [2]int{0, 1}, Slot: 2}, "d70001000000000001000000030001000100000002000000"},
+		{Move{Actor: [2]int{0, 3}, Target: [2]int{1, 3}, Slot: 0}, "d70001000000000000000000030000000300010000000000"},
+	} {
+		if got := hex.EncodeToString(AttackMessage(c.m)); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.m, got, c.want)
+		}
+	}
+}

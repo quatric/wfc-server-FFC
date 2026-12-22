@@ -120,6 +120,8 @@ type Config struct {
 	// BattleBotUSOnly (batch 111): the bot plays both versions of the game (the relay converts its messages for a
 	// Japanese console); true = only the US one again.
 	BattleBotUSOnly bool `json:"battle_bot_us_only"`
+	// BattleBotClauseOff (batch 115): true = the bot no longer keeps the tournament's confusion clause (battlebot/clause.go).
+	BattleBotClauseOff bool `json:"battle_bot_confusion_clause_off"`
 	// BattleBotMax: at most this many bot matches at once (reserving, connecting or playing). <= 0 = 3.
 	BattleBotMax int `json:"battle_bot_max"`
 	// BattleBotJoinDelayMs: how long after a player starts hosting a friend battle the bot reserves a seat. <= 0 =

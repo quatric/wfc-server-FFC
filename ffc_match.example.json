@@ -22,6 +22,7 @@
   "natneg_same_home_local": false,
   "battle_bot": false,
   "battle_bot_us_only": false,
+  "battle_bot_confusion_clause_off": false,
   "battle_bot_profiles": [],
   "battle_bot_max": 3,
   "battle_bot_join_delay_ms": 2000,

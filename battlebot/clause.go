@@ -1,0 +1,159 @@
+package battlebot
+
+import "encoding/binary"
+
+// Batch 115 (owner 2026-12-22): the bot follows the tournament's confusion clause: "You can only have one opponent vivosaur
+// confused at a time. Because of that you should only use multi confuse moves if there is only one opponent left."
+//   - a move that can confuse one target (side effects and random ailments count) only at the opponent that is already
+//     confused, or while none is;
+//   - a move that can confuse the whole team only against the last opponent;
+//   - infection moves are banned in the tournament: never.
+// The AI (ffc_replay) knows the rule only through FFC_SIM_CCLAUSE, which stops answering when the player breaks it, so the
+// check is made here on its answer.
+
+// Attack ids by what they can do (vivosaur_stats.json and the tournament's list agree).
+var (
+	confuseOne = idSet(78, 82, 159, 169, 173, 175, 178, 186, 191, 193, 204, 288, 289, 302, 303, 330, 396, 477, 489, 498, 529,
+		534, 547, 573, 609, 612, 637, 783,
+		426, 438, 528, 681, 690) // random ailment, one target
+	confuseAll = idSet(114, 160, 170, 180, 187, 290, 511, 706, 715, 735, 736, 737, 761, 774, 784)
+	infection  = idSet(423, 713)
+)
+
+const statusConfused = 1 << 6
+
+func idSet(ids ...int) map[int]bool {
+	m := map[int]bool{}
+	for _, id := range ids {
+		m[id] = true
+	}
+	return m
+}
+
+// Move is one attack of the AI's answer or of its list of legal commands.
+type Move struct {
+	Actor, Target [2]int // side, slot (1..3)
+	Attack, Slot  int    // attack id, skill slot
+	Shift, FPLeft int    // rotation first (0 = none), FP left afterwards
+}
+
+func pairOf(v any) (p [2]int, ok bool) {
+	a, _ := v.([]any)
+	if len(a) != 2 {
+		return p, false
+	}
+	x, ok1 := a[0].(float64)
+	y, ok2 := a[1].(float64)
+	return [2]int{int(x), int(y)}, ok1 && ok2
+}
+
+func moveOf(l Line) (m Move, ok bool) {
+	a, ok1 := pairOf(l["actor"])
+	t, ok2 := pairOf(l["target"])
+	m = Move{Actor: a, Target: t, Attack: l.Int("attack_id"), Slot: l.Int("skill_slot"), FPLeft: l.Int("fp_left")}
+	if f, isNum := l["shift"].(float64); isNum {
+		m.Shift = int(f)
+	}
+	return m, ok1 && ok2 && m.Attack >= 0 && m.Slot >= 0
+}
+
+// ChosenMove is the attack in a choose answer (ok = false: a rotation or an end turn, or not readable).
+func ChosenMove(lines []Line) (Move, bool) {
+	for _, l := range lines {
+		if l.Type() == "choice" && l.Str("kind") == "attack" {
+			return moveOf(l)
+		}
+	}
+	return Move{}, false
+}
+
+// LegalMoves are the attacks the AI lists for side.
+func LegalMoves(lines []Line, side int) (out []Move) {
+	for _, l := range lines {
+		if l.Type() != "legal" || l.Int("side") != side {
+			continue
+		}
+		cs, _ := l["commands"].([]any)
+		for _, c := range cs {
+			if m, isMap := c.(map[string]any); isMap {
+				if mv, ok := moveOf(Line(m)); ok && mv.Actor[0] == side {
+					out = append(out, mv)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Opponents reads side's living opponents from the answer's state: slot -> confused. ok = false: no readable state.
+func Opponents(lines []Line, side int) (opp map[int]bool, ok bool) {
+	for _, l := range lines {
+		if l.Type() != "state" {
+			continue
+		}
+		st, _ := l["state"].(map[string]any)
+		vs, _ := st["vivosaurs"].([]any)
+		if len(vs) != 2 {
+			return nil, false
+		}
+		ls, _ := vs[1-side].([]any)
+		opp = map[int]bool{}
+		for _, v := range ls {
+			m, _ := v.(map[string]any)
+			w := Line(m)
+			if w.Int("slot") > 0 && w.Int("lp") > 0 {
+				opp[w.Int("slot")] = w.Int("status")&statusConfused != 0
+			}
+		}
+		return opp, len(opp) > 0
+	}
+	return nil, false
+}
+
+// ClauseBreach says why m may not be used against these opponents ("" = it may). Moves at the own team are not checked.
+func ClauseBreach(m Move, opp map[int]bool) string {
+	switch {
+	case infection[m.Attack]:
+		return "infection is banned"
+	case m.Target[0] == m.Actor[0]:
+		return ""
+	case confuseAll[m.Attack] && len(opp) > 1:
+		return "it could confuse several opponents"
+	case confuseOne[m.Attack]:
+		for slot, confused := range opp {
+			if confused && slot != m.Target[1] {
+				return "another opponent is already confused"
+			}
+		}
+	}
+	return ""
+}
+
+// OtherMove picks the replacement the clause allows from the legal ones: without a rotation, at an opponent, the one that
+// spends most FP (the first of equals).
+func OtherMove(legal []Move, opp map[int]bool) (best Move, ok bool) {
+	for _, m := range legal {
+		if m.Shift != 0 || m.Target[0] == m.Actor[0] || ClauseBreach(m, opp) != "" {
+			continue
+		}
+		if _, alive := opp[m.Target[1]]; !alive {
+			continue
+		}
+		if !ok || m.FPLeft < best.FPLeft {
+			best, ok = m, true
+		}
+	}
+	return best, ok
+}
+
+// AttackMessage is the game's 0x100d7 for m, as the AI builds it.
+func AttackMessage(m Move) []byte {
+	b := binary.LittleEndian.AppendUint32(nil, 0x100d7)
+	b = binary.LittleEndian.AppendUint32(b, 0)
+	b = binary.LittleEndian.AppendUint32(b, uint32(m.Actor[0]))
+	b = binary.LittleEndian.AppendUint16(b, uint16(m.Actor[1]))
+	b = binary.LittleEndian.AppendUint16(b, uint16(m.Actor[0]))
+	b = binary.LittleEndian.AppendUint16(b, uint16(m.Target[1]))
+	b = binary.LittleEndian.AppendUint16(b, uint16(m.Target[0]))
+	return binary.LittleEndian.AppendUint32(b, uint32(m.Slot))
+}

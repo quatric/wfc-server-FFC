@@ -267,9 +267,7 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 				l.ack(gt2.Order.Uint16(frame.Payload))
 			}
 		case gt2.TypeNack:
-			if rc := l.rec(); rc != nil {
-				rc.legs[l.idx].nacksIn++
-			}
+			l.rec().nackIn(l.idx, time.Now())
 			// Batch 78: the console is missing [min, max] (max optional): resend those now.
 			if len(frame.Payload) >= 2 {
 				lo := gt2.Order.Uint16(frame.Payload)
