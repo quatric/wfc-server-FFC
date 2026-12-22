@@ -29,6 +29,8 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 • Playing on the modded ROM? Your scores fill in on their own.
 • Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
 • Want a specific opponent? Hold their name, then **Apps → Challenge to a battle**.
+• Nobody around? Battle the server. Add the battle bot as a friend (336006 449089, or 477740 369857 in the Japanese game) and host a friend battle, or search in **Battle with Anyone**.
+• Friend has the Japanese game? ` + "`" + `/crosscode` + "`" + ` gives you the code they need.
 • Forgot to report? **My matches** shows anything still waiting on you, and the bot sends one reminder.
 
 **Your stats**

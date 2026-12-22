@@ -257,7 +257,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   `battle_bot_max_rounds` (50; -1 = no limit). Needs the relay running (`relay_listen_addr`,
   `relay_public_endpoint`). It plays both versions of the game (the relay converts its messages for a Japanese console);
   `battle_bot_us_only` = only the US one. It keeps the tournament's confusion clause (one confused opponent at a time, no
-  infection; `battlebot/clause.go`) unless `battle_bot_confusion_clause_off`.
+  infection; `battlebot/clause.go`) unless `battle_bot_confusion_clause_off`. It never boosts a
+  vivosaur that poison may take before its next turn.
 - AI (batch 84): one `ffc_replay` serve-mode process per bot match (FFC_SERVE=1, JSON lines; decomp replay/BOT.md),
   started when the host's NATNEG reaches the relay and killed when the session ends; nice 19, own process group,
   RLIMIT_AS, own TMPDIR. Every setup/battle message of both sides goes in (`msg`), the bot asks `choose` after the

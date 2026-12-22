@@ -157,3 +157,55 @@ func AttackMessage(m Move) []byte {
 	b = binary.LittleEndian.AppendUint16(b, uint16(m.Target[0]))
 	return binary.LittleEndian.AppendUint32(b, uint32(m.Slot))
 }
+
+// Batch 117 (players 2026-12-22: "the bot is hardening vivosaurs that are about to die to poison"): a boost for a vivosaur
+// that poison may take before its next turn is wasted.
+var boosts = idSet(5, 10, 30, 83, 304, 309, 314, 319, 324, 342, 353, 354, 362, 363, 364, 408, 686, 687, 689)
+
+const (
+	statusPoisoned = 1 << 2 // the bits are the game's status families: 2 poison, 6 confusion
+	// Poison takes 15 or 30% of the full LP a turn (50% after one rare move, not covered here).
+	poisonPct = 30
+)
+
+// Fighter is one vivosaur in the answer's state.
+type Fighter struct{ LP, MaxLP, Status int }
+
+// OwnTeam reads side's own living vivosaurs from the answer's state, by slot.
+func OwnTeam(lines []Line, side int) map[int]Fighter {
+	for _, l := range lines {
+		if l.Type() != "state" {
+			continue
+		}
+		st, _ := l["state"].(map[string]any)
+		vs, _ := st["vivosaurs"].([]any)
+		if len(vs) != 2 {
+			return nil
+		}
+		ls, _ := vs[side].([]any)
+		own := map[int]Fighter{}
+		for _, v := range ls {
+			m, _ := v.(map[string]any)
+			if w := Line(m); w.Int("slot") > 0 && w.Int("lp") > 0 {
+				own[w.Int("slot")] = Fighter{w.Int("lp"), w.Int("max_lp"), w.Int("status")}
+			}
+		}
+		return own
+	}
+	return nil
+}
+
+// WastedBoost says why m is a boost for a vivosaur of the own team that may not live to use it ("" = it is not).
+func WastedBoost(m Move, own map[int]Fighter) string {
+	if !boosts[m.Attack] || m.Target[0] != m.Actor[0] {
+		return ""
+	}
+	f, ok := own[m.Target[1]]
+	if !ok || f.MaxLP <= 0 {
+		return ""
+	}
+	if f.Status&statusPoisoned != 0 && 100*f.LP <= poisonPct*f.MaxLP {
+		return "a boost for a vivosaur that is dying of poison"
+	}
+	return ""
+}

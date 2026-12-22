@@ -6,9 +6,8 @@ import (
 	"encoding/hex"
 )
 
-// LogSaveCode is a save code (gsbrcd) as the server log shows it: the game code and a short keyed fingerprint. The console's
-// user id and the whole save code together are what a login is made of, so the log never holds both (batch 116). The same
-// save always gets the same fingerprint while the server keeps its apiSecret.
+// LogSaveCode is a save code (gsbrcd) as the server log shows it: the game code and a short keyed fingerprint (batch 116).
+// The same save always gets the same fingerprint while the server keeps its apiSecret.
 func LogSaveCode(gsbrcd string) string { return logSaveCode(gsbrcd, loadedAPISecret()) }
 
 // loadedAPISecret is the apiSecret once config.xml has been read (always, in the running server); it never reads it itself.
