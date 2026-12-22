@@ -852,7 +852,12 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		b.editComponentMessage(i, "The game server didn't answer. Nothing was deleted; try again in a minute.", promptButtons(i))
 		return
 	}
+	kept := false
 	for _, p := range ps {
+		if p.Banned { // batch 100 (owner): a banned game stays linked, or the ban would go with the data
+			kept = true
+			continue
+		}
 		// Batch 36 (red team): the player's own unlink (only while the link is still theirs), not a mod's (any owner).
 		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
 			log.Printf("forget-me %s: unlink %d: ok=%v err=%v", user, p.ProfileID, ok, err)
@@ -866,12 +871,14 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered
 	// afterwards in the background (rerenderMember: b.mu per session, paced, its own long context).
 	var changed []int64
-	b.mu.Lock()
-	err = b.store.RewriteMember(ctx, user, tomb, true)
-	if err == nil {
-		changed = b.replay(ctx)
-	}
-	b.mu.Unlock()
+	func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		err = b.store.RewriteMember(ctx, user, tomb, true)
+		if err == nil {
+			changed = b.replay(ctx)
+		}
+	}()
 	if err != nil {
 		log.Printf("forget %s: %v", user, err)
 		b.editComponentMessage(i, "Your games are unlinked, but deleting the rest failed. Please tell a mod.", nil)
@@ -879,7 +886,12 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
 	b.modLogAll(ctx, "A player used /settings forget_me: games unlinked and bot data deleted.")
-	b.editComponentMessage(i, "Done: your games are unlinked and your FFC BOT data is deleted.\nOld posts change to \"(deleted player)\" over the next few minutes.", nil)
+	done := "Done: your games are unlinked and your FFC BOT data is deleted."
+	if kept {
+		done = "Done: your FFC BOT data is deleted and your other games are unlinked. A banned game stays linked until its ban ends."
+	}
+	done += "\nOld posts change to \"(deleted player)\" over the next few minutes."
+	b.editComponentMessage(i, done, nil)
 	go safely("re-render after forget_me", func() { b.rerenderMember(tomb, changed) })
 }
 

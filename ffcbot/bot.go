@@ -1666,7 +1666,7 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 	}
 	b.render(ctx, m)
 	if m.TID != 0 && (force || m.Report.State != prev) {
-		b.onTournamentSession(ctx, m)
+		b.onTournamentSession(ctx, m, m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:"))
 	}
 }
 
@@ -1826,10 +1826,12 @@ func (b *Bot) tick() {
 		b.mu.Unlock()
 		b.rerenderLater("replay", changed)
 	}
-	b.mu.Lock()
-	b.tournamentTick(rctx)
-	b.checkInTick(rctx)
-	b.mu.Unlock()
+	func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.tournamentTick(rctx)
+		b.checkInTick(rctx)
+	}()
 	rcancel()
 	b.weekly()
 	b.integrityWeekly() // batch 14: integrity.go

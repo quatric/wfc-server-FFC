@@ -580,7 +580,7 @@ func (b *Bot) undoMatchAction(ctx context.Context, a ModAction, mod string) stri
 		}
 		b.render(ctx, fresh)
 		if fresh.TID != 0 {
-			b.onTournamentSession(ctx, fresh)
+			b.onTournamentSession(ctx, fresh, true)
 		}
 	}
 	b.mu.Unlock()

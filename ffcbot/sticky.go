@@ -358,7 +358,7 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 		return
 	}
 	d := b.dashData(ctx, g)
-	text, comps := DashboardText(d), DashboardButtons(d)
+	text, comps := DashboardText(d), DashboardComponents(d)
 	// Batch 52 (bot audit UX-8): no "Updated …" line (batch 43 dropped it from the dashboard).
 	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -13,6 +14,24 @@ import (
 // SignupButtons: the bracket post's buttons for tournament t's state (an empty list removes them). Batch 59: while
 // it runs, [My next set] (P34: who, friend code, deadline, the set post; private); before it ends, [Tournament news]
 // (P2: opt in or out of the ping when sign-ups open; private). 3 buttons at most (phones).
+// withoutSignup: the buttons once sign-ups have closed (Sign up answered "closed").
+func withoutSignup(rows []discordgo.MessageComponent) []discordgo.MessageComponent {
+	for k, r := range rows {
+		row, ok := r.(discordgo.ActionsRow)
+		if !ok {
+			continue
+		}
+		var keep []discordgo.MessageComponent
+		for _, c := range row.Components {
+			if bt, ok := c.(discordgo.Button); !ok || !strings.HasPrefix(bt.CustomID, b17Prefix+"sj:") {
+				keep = append(keep, c)
+			}
+		}
+		rows[k] = discordgo.ActionsRow{Components: keep}
+	}
+	return rows
+}
+
 func SignupButtons(t *Tournament) []discordgo.MessageComponent {
 	id := strconv.FormatInt(t.ID, 10)
 	var bs []discordgo.MessageComponent

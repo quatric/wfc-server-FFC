@@ -62,7 +62,7 @@ func TestBatch38TournamentEventsPostgres(t *testing.T) {
 		}
 		m.TID, m.TKey = tr.ID, set.Key
 		b.mu.Lock()
-		b.onTournamentSession(ctx, m)
+		b.onTournamentSession(ctx, m, false)
 		b.mu.Unlock()
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMDone || ms[0].DecidedBy != "play" {

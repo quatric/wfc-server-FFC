@@ -76,6 +76,9 @@ const (
 
 // Tournament is a tournaments row.
 type Tournament struct {
+	// reopened (batch 100): set while a finished tournament is worked out again after a correction; the champion and end
+	// it had. Not stored.
+	reopened       *finishedAs
 	ID             int64
 	GuildID, Name  string
 	Format         string
