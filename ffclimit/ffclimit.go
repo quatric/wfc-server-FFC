@@ -56,6 +56,9 @@ var (
 	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}     // SAKE HTTP requests per IP
 	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
 
+	// Log lines for the game's internet test per IP (nas/conntest.go); the test itself is always answered.
+	ConnTestLog = Rule{Name: "conntest_log", Burst: 10, PerSec: 1.0 / 30}
+
 	// Self-service friend-code restore (api/ffc_restore_fc.go): a sensitive, abuse-prone action, so its own
 	// deliberately tight limits - a few tries per IP, then one every 20 minutes; a separate, longer-horizon daily
 	// cap per IP; and a modest server-wide trickle so a botnet of IPs can't hammer it either. "global" passed as
