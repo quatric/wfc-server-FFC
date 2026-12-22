@@ -247,8 +247,9 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
   pool file's `player` field is never read.
-- Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, if NO other (human) mutual friend of the
-  host is online (else logged "not joining: mutual friend N is online"), the bot sends RESERVATION v90 (type 3,
+- Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, the bot joins; a (human) mutual
+  friend who is online gets 30 s to join first ("waiting to join: mutual friend N is online ..."). It never joins a room
+  that has somebody in it. The bot sends RESERVATION v90 (type 3,
   friend) every 3 s -> RESV_OK -> NATNEG cookie -> CONNECT to the relay -> GT2 -> the game.
 - Battle with Anyone (`battle_bot_anyone`): when a US searcher's own server-browser query finds no host at all, no
   other searcher session exists, and it has searched `battle_bot_anyone_wait_ms`, the server sends it a RESERVATION
