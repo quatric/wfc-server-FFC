@@ -88,12 +88,16 @@ nav{display:flex;gap:8px;margin:0 0 12px}nav a{flex:1;text-align:center;padding:
 nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .box{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
 .big{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-ol{padding-left:20px}li{margin:4px 0}button{min-height:44px}[hidden]{display:none}
+.box h2{font-size:15px;margin:0 0 4px}ol{padding-left:20px}li{margin:4px 0}button{min-height:44px}[hidden]{display:none}
 </style></head><body>
 <nav><a href="#en" id="n-en" lang="en">English</a><a href="#ja" id="n-ja" lang="ja">日本語</a></nav>
 
 <div class="box">
-<label for="fc"><span data-l="en">Your friend code, from either version of the game</span><span data-l="ja" lang="ja"> あなたの「ともだちコード」（日本版・海外版どちらでも）</span></label>
+<h2><span data-l="en">Get a code for friends with the other game</span><span data-l="ja" lang="ja">別バージョンの友だち用コードを作成</span></h2>
+<p data-l="en">You have Fossil Fighters: Champions and your friend has the Japanese game (Super Kaseki Horider), or the other way around?
+Give them <b>this code instead</b> of your normal one. Your own code stays the same.</p>
+<p data-l="ja" lang="ja">日本版「スーパーカセキホリダー」と海外版「Fossil Fighters: Champions」の友だちどうしで遊ぶ場合は、<b>ここで変換したコード</b>を教えてください。ご自身のコードは変わりません。</p>
+<label for="fc"><span data-l="en">Your own friend code, as your game shows it</span><span data-l="ja" lang="ja">あなたの「ともだちコード」（ゲームに表示されているもの）</span></label>
 <input id="fc" inputmode="numeric" placeholder="123456 789012" autocomplete="off">
 <button id="go" type="button"><span data-l="en">Convert</span><span data-l="ja" lang="ja"> 変換する</span></button>
 <div id="out" aria-live="polite"></div>
@@ -131,15 +135,15 @@ Other errors: <a href="/ffc/errors">error codes</a>.</p>
 <li>DS・DS Lite は、ゲーム内の「Wi-Fiコネクション設定」を開きます。DSi・3DS は、本体のインターネット設定で DS ソフト用の接続先を設定します。</li>
 <li>「DNS自動取得」を「いいえ」にし、「プライマリーDNS」と「セカンダリーDNS」の両方に <b>066.042.113.101</b> を入力します。</li>
 <li>保存して、接続テストをしてください。</li></ol>
-<h2>エラー 60000 が出たら</h2>
+<h2>エラー 60000 が発生したら</h2>
 <p>セーブデータは消さないでください。以前の「ともだちコード」をそのまま使えます。</p>
-<ol><li><a href="/ffc/restore_fc">復旧ページ</a>（英語）を開きます。最初の接続から 24 時間以内に、対戦する前に行ってください。</li>
+<ol><li><a href="/ffc/restore_fc#ja">復旧ページ</a>を開きます。最初の接続から 24 時間以内に、対戦する前に行ってください。</li>
 <li>上の欄に、以前の「ともだちコード」（12 けた）を入力します。</li>
-<li>下の欄に、ゲーム内の名前を入力します。英字は全角でも半角でもかまいません。</li>
-<li>緑のボタンを押し、完了したらもう一度ゲームから接続してください。</li></ol>
+<li>下の欄に、ゲーム内の名前を表示されているとおりに入力します。英字は全角でも半角でもかまいません。</li>
+<li>「ともだちコードを復旧する」を押し、完了したらもう一度ゲームから接続してください。</li></ol>
 <h2>海外の友だちと対戦する</h2>
 <ol><li>おたがいに、このサーバーへ一度接続します。</li>
-<li>それぞれ、自分の「ともだちコード」をこのページの上で変換します。</li>
+<li>それぞれ、自分の「ともだちコード」をこのページの上の欄で変換します。</li>
 <li><b>変換したコード</b>を教え合います。元のコードのままでは、相手のゲームに登録できません。</li>
 <li>おたがいに、もらったコードを登録してから接続します。</li>
 <li>いつもどおり「ともだちと Wi-Fi たいせん」で対戦できます。</li></ol>
