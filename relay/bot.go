@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net"
+	"strconv"
 	"time"
 
 	"wwfc/battlebot"
@@ -139,6 +140,7 @@ type botSession struct {
 	menuSent   bool      // the bot's 0x100e3(01) for the open command
 	lastMove   time.Time // last progress in a bot turn (stall guard)
 	simOver    bool      // the AI says the battle is over (knockout / draw)
+	simWinner  int       // ... and who won (side, -1 = draw)
 	overAt     time.Time // ... since
 	gaveUp     bool
 	// after the battle
@@ -516,7 +518,7 @@ func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
 	default:
 		// ko / draw: the consoles end the battle themselves. Batch 96: the bot answers their 0x100b9 and says nothing more,
 		// as a console does after a knockout; tick has the rare case where the console still waits for a command.
-		b.simOver, b.plan, b.overAt = true, nil, now
+		b.simOver, b.simWinner, b.plan, b.overAt = true, a.winner, nil, now
 		logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "AI says the battle is over:", a.end, "winner side", aurora.Cyan(a.winner))
 	}
 }
@@ -560,11 +562,20 @@ func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.plan, b.cmdOpen = nil, false
 	b.rematch = !b.gaveUp && b.battles < b.maxBattles && b.ai.failed() == ""
 	b.sentPost, b.sentPost2 = false, false
-	winner := -1
-	if len(body) >= 8 {
-		winner = int(binary.LittleEndian.Uint32(body[4:]))
+	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "over:", b.howItEnded(body))
+}
+
+// howItEnded describes the end of a battle for the log. body is the host's 0x100e5, nil after a knockout.
+func (b *botSession) howItEnded(body []byte) string {
+	switch {
+	case len(body) >= 8:
+		return "give-up, winner side " + strconv.Itoa(int(binary.LittleEndian.Uint32(body[4:])))
+	case b.simOver:
+		return "knockout, winner side " + strconv.Itoa(b.simWinner)
+	case b.actorKnown && !b.botActs: // the AI is asked only on the bot's own turn, so it was not told
+		return "knockout on the host's turn, winner side 0"
 	}
-	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "over: winner side", aurora.Cyan(winner))
+	return "knockout"
 }
 
 // post handles the host's 0x100b2 (+4 side, +8 u8 1 = rematch, 0 = quit).
