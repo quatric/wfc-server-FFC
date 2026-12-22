@@ -72,19 +72,28 @@ button:disabled{opacity:.6;cursor:default}
 #out.ok{color:var(--acc)}
 #out a{color:inherit}
 p a{color:var(--acc)}
+nav{display:flex;gap:8px;margin:0 0 14px}nav a{flex:1;text-align:center;padding:11px 8px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--acc)}
+nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}button{min-height:44px}input{font-size:16px}[hidden]{display:none}
 </style></head><body>
+<nav><a href="#en" id="n-en" lang="en">English</a><a href="#ja" id="n-ja" lang="ja">日本語</a></nav>
+<div data-l="en" lang="en">
 <h1>Getting error 60000?</h1>
-<p lang="ja"><a href="/ffc/crossplay#ja">日本語の説明はこちら</a></p>
 <p>That happens when your game save was used on another server before. Our server made you a new profile, but
 your save still remembers the old one. Enter your old friend code below and we'll switch your new profile to it.
 You keep your friend code and your friends.</p>
 <p>Each save is restored once. Have more than one old save? Connect with each one and restore it with its own old
 friend code and in-game name.</p>
+</div>
+<div data-l="ja" lang="ja">
+<h1>エラー 60000 が出ましたか？</h1>
+<p>以前に別のサーバーで使ったセーブデータでは、このエラーが出ます。下に以前の「ともだちコード」を入力すると、同じコードと友だちリストのまま遊べます。セーブデータは消さないでください。</p>
+<p>先にゲームから一度接続し、24 時間以内に、対戦する前に行ってください。セーブデータごとに 1 回だけ使えます。</p>
+</div>
 <form id="f">
-<label for="fc">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.) <span lang="ja">以前のともだちコード</span></label>
+<label for="fc"><span data-l="en">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)</span><span data-l="ja" lang="ja"> 以前の「ともだちコード」（12 けた）</span></label>
 <input id="fc" name="fc" placeholder="123456 789012" autocomplete="off" required>
-<label for="sn">Your in-game name (as it appears in the game, capital letters included. Japanese names: normal or wide letters both work.) <span lang="ja">ゲーム内の名前</span></label>
-<input id="sn" name="sn" autocomplete="off" required>
+<label for="sn"><span data-l="en">Your in-game name, just as the game shows it. Leave out symbols you can't type.</span><span data-l="ja" lang="ja"> ゲーム内の名前（ゲームに表示されているとおり。入力できない記号は省いてかまいません）</span></label>
+<input id="sn" name="sn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
 <button id="btn" type="submit">Restore my friend code</button>
 </form>
 <div id="out"></div>
@@ -92,6 +101,23 @@ friend code and in-game name.</p>
 (function(){
 var DISCORD_URL="https://discord.gg/Qrtjxj4";
 var OWNER={{OWNER_CONTACT}};
+var lang="en";
+var JA={btn:"ともだちコードを復旧する",busy:"処理中…",done:"完了しました。あなたのともだちコードは ",done2:" です。ゲームに戻って、もう一度接続してください。",
+ net:"サーバーに接続できません。少し待ってから、もう一度お試しください。",
+ fail:"うまくいきませんでした。次の点を確認してください。\n- 以前のサーバーで使っていた「ともだちコード」を 12 けたすべて入力しましたか？\n- ゲーム内の名前は合っていますか？\n- 先にゲームから一度接続しましたか？\n最初の接続から 24 時間以内で、まだ対戦していない場合に使えます。何度も試したときは、しばらく待ってください。解決しないときは、Discord で "+OWNER+" までご連絡ください：",
+ not_found:"その名前の最近の接続が見つかりません。先にゲームから接続し（エラー 60000 が出ます）、24 時間以内にもう一度お試しください。名前も確認してください。\nすでに対戦した、または復旧済みの場合は、Discord で "+OWNER+" までご連絡ください：",
+ check_code:"「ともだちコード」が正しくないようです。以前のコードを 12 けたすべて確認してください。",
+ needs_admin:"この復旧は "+OWNER+" が確認します。もう一度送信しても変わりません。Discord でご連絡ください。「ともだちコード」は書き込まないでください。",
+ go_online:"復旧したいセーブデータで接続し、接続したままで、もう一度送信してください。",
+ already_restored_save:"このセーブデータは復旧済みです。まだエラー 60000 が出る場合は、Discord で "+OWNER+" までご連絡ください。",ref:"受付番号："};
+function show(){
+ var h=location.hash;
+ lang=h==="#ja"?"ja":h==="#en"?"en":/^ja/.test(navigator.language||"")?"ja":"en";
+ document.documentElement.lang=lang;
+ document.querySelectorAll("[data-l]").forEach(function(e){e.hidden=e.getAttribute("data-l")!==lang});
+ ["en","ja"].forEach(function(l){document.getElementById("n-"+l).className=l===lang?"on":""});
+ btn.textContent=lang==="ja"?JA.btn:"Restore my friend code";
+}
 var form=document.getElementById("f"),btn=document.getElementById("btn"),out=document.getElementById("out");
 function showText(cls,text){out.className=cls;out.textContent=text}
 // The API returns the code as 1234-5678-9012 (kept for the admin endpoints and logs); players see it in-game as
@@ -100,6 +126,7 @@ function fmtFC(fc){var d=String(fc).replace(/[^0-9]/g,"");return d.length===12?d
 function showFailure(){
  out.className="err";
  out.textContent="";
+ if(lang==="ja"){out.appendChild(document.createTextNode(JA.fail));out.appendChild(discordLink());return}
  out.appendChild(document.createTextNode(
   "That didn't work. Please check:\n"+
   "- the friend code is the one from your OLD server, all 12 digits;\n"+
@@ -142,6 +169,7 @@ function showCategory(cat,ref){
  }else{
   return false;
  }
+ if(lang==="ja"){t=JA[cat]+(r?"\n"+JA.ref+r:"")+"\n"}
  out.className="err";
  out.textContent="";
  out.appendChild(document.createTextNode(t));
@@ -151,7 +179,7 @@ function showCategory(cat,ref){
 form.addEventListener("submit",function(ev){
  ev.preventDefault();
  btn.disabled=true;
- btn.textContent="Working...";
+ btn.textContent=lang==="ja"?JA.busy:"Working...";
  showText("","");
  fetch("/api/ffc/restore_fc",{
   method:"POST",
@@ -159,15 +187,18 @@ form.addEventListener("submit",function(ev){
   body:JSON.stringify({friend_code:document.getElementById("fc").value,ingame_name:document.getElementById("sn").value})
  }).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d}})}).then(function(res){
   btn.disabled=false;
-  btn.textContent="Restore my friend code";
+  show();
   if(!res.ok){if(!(res.d&&showCategory(res.d.category,res.d.ref))){showFailure()}return}
+  if(lang==="ja"){showText("ok",JA.done+fmtFC(res.d.friend_code)+JA.done2);return}
   showText("ok","Done! Your friend code is now "+fmtFC(res.d.friend_code)+". Go back to the game and connect again.");
  }).catch(function(e){
   btn.disabled=false;
-  btn.textContent="Restore my friend code";
-  showText("err","Can't reach the server right now. Please try again in a minute.");
+  show();
+  showText("err",lang==="ja"?JA.net:"Can't reach the server right now. Please try again in a minute.");
  });
 });
+window.addEventListener("hashchange",function(){showText("","");show()});
+show();
 })();
 </script></body></html>
 `
