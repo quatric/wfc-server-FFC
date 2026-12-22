@@ -76,6 +76,11 @@ func main() {
 		os.Exit(purgeMain(args[1:]))
 	}
 
+	// "delete-console-check <profile id>": the console's row in ffc_console_checks, when a player asks for deletion.
+	if len(args) > 0 && args[0] == "delete-console-check" {
+		os.Exit(deleteConsoleCheckMain(args[1:]))
+	}
+
 	// Batch 89: "import-battle-results [-dir DIR] [FILE.summary.json ...]": the replay results job's per-battle results
 	// into ffc_battle_results (ffcresults; shadow data), then exit.
 	if len(args) > 0 && args[0] == "import-battle-results" {
@@ -136,6 +141,29 @@ func purgeMain(args []string) int {
 	if err != nil || nerr != nil || kerr != nil {
 		return 1
 	}
+	return 0
+}
+
+// deleteConsoleCheckMain deletes the check row of the console a profile belongs to. The console's next login starts a
+// new row.
+func deleteConsoleCheckMain(args []string) int {
+	var pid uint64
+	var err error
+	if len(args) == 1 {
+		pid, err = strconv.ParseUint(args[0], 10, 32)
+	}
+	if len(args) != 1 || err != nil || pid == 0 {
+		fmt.Fprintln(os.Stderr, "usage: wwfc delete-console-check <profile id>")
+		return 2
+	}
+	db := database.Start(config)
+	defer db.Close()
+	n, err := db.DeleteConsoleCheck(uint32(pid))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "delete-console-check:", err)
+		return 1
+	}
+	fmt.Printf("delete-console-check: profile %d: %d rows deleted\n", pid, n)
 	return 0
 }
 

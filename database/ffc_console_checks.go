@@ -44,3 +44,11 @@ func (c *Connection) PurgeConsoleChecks(days int) (int64, error) {
 	tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_console_checks WHERE last_seen < (now() AT TIME ZONE 'UTC') - make_interval(days => $1)`, days)
 	return tag.RowsAffected(), err
 }
+
+// DeleteConsoleCheck deletes the row of the console that profile pid belongs to (a player's deletion request).
+func (c *Connection) DeleteConsoleCheck(pid uint32) (int64, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_console_checks WHERE user_id IN (SELECT user_id FROM users WHERE profile_id = $1)`, int64(pid))
+	return tag.RowsAffected(), err
+}

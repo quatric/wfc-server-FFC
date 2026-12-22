@@ -43,7 +43,7 @@ const ffcErrorsHTML = `<!doctype html>
 <style>` + ffcInfoCSS + `</style></head><body>
 <h1>Error codes</h1>
 <p class="mut">Type the number the game showed you. Codes are 5 digits (for example 60000). On a 3DS a code like
-003-2002 is different: see the last entry. <a href="/ffc/crossplay#ja" lang="ja">日本語の接続方法</a></p>
+003-2002 is different: see the last entry. <a href="/ffc/crossplay#ja" lang="ja">日本語の接続方法とエラーコード</a></p>
 <input id="q" inputmode="numeric" placeholder="Error code, e.g. 60000" autocomplete="off" aria-label="Error code">
 <div id="list">
 <div class="row" data-c="60000"><div class="code">60000</div>
@@ -176,6 +176,8 @@ every move, and connection timings (ping, lost packets, who disconnected first).
 <li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
 first part of your IP address, which can't be turned back into it), so the server can tell when two profiles used
 the same home connection.</li>
+<li>For each console: a scrambled check value made from its login details, how many logins had the same value, when it
+was first and last seen, and whether it is a console or an emulator.</li>
 {{COUNTRY}}</ul>
 <h2>How long</h2>
 <ul>
@@ -259,6 +261,7 @@ func ffcPrivacyPage(days int) string {
 	if days <= 0 {
 		// purge disabled: say so plainly instead of naming a period that isn't enforced
 		page = strings.ReplaceAll(page, "cleared after {{RETENTION}}", "not cleared automatically at the moment")
+		page = strings.ReplaceAll(page, "deleted {{RETENTION}} after\nits last login", "not deleted automatically at the moment")
 	}
 	return strings.ReplaceAll(page, "{{RETENTION}}", period)
 }

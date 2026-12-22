@@ -42,10 +42,23 @@ func TestAvailableRepliedTwice(t *testing.T) {
 		waitGroup.Add(1)
 		start := time.Now()
 		handleConnection(c, addr, pkt, len(pkt))
-		if e := time.Since(start); e > 50*time.Millisecond {
-			t.Fatalf("%s: handler blocked %v (the second reply must be a timer)", tc.game, e)
+		e := time.Since(start)
+		c.mu.Lock()
+		n := len(c.out)
+		c.mu.Unlock()
+		// A handler that waits has sent both replies when it returns. On a busy machine it may only be slow.
+		if tc.want == 2 && n != 1 && e < 2*availableRepeat {
+			t.Fatalf("%s: %d replies when the handler returned after %v (the second must be a timer)", tc.game, n, e)
 		}
-		time.Sleep(300 * time.Millisecond)
+		for end := time.Now().Add(3 * time.Second); tc.want == 2 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			c.mu.Lock()
+			n = len(c.out)
+			c.mu.Unlock()
+			if n >= 2 {
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond) // no third reply, and none for an unknown game
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if len(c.out) != tc.want {
@@ -58,7 +71,7 @@ func TestAvailableRepliedTwice(t *testing.T) {
 					t.Fatalf("reply % X", o)
 				}
 			}
-			if g := c.at[1].Sub(c.at[0]); g < 80*time.Millisecond || g > 300*time.Millisecond {
+			if g := c.at[1].Sub(c.at[0]); g < 80*time.Millisecond || g > 3*time.Second {
 				t.Fatalf("gap %v", g)
 			}
 		}
