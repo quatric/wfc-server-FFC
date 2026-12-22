@@ -2,12 +2,15 @@ package database
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/jackc/pgx/v4"
 	"golang.org/x/text/unicode/norm"
+
+	"wwfc/common"
 )
 
 // Batch 112 (owner: "the name field should accept names EXACTLY how they show in game"): a player types the name as it
@@ -60,22 +63,41 @@ func matchRestoreNames(typed string, stored []string) []string {
 	return []string{}
 }
 
-func restoreNames(ctx context.Context, tx pgx.Tx, typed string, since time.Time) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT DISTINCT last_ingamesn FROM users WHERE created_at >= $1 AND last_ingamesn IS NOT NULL`, since)
+// restoreNames returns the stored names that typed stands for, among the recent profiles that could still be restored.
+// Batch 113: first only those of a game version the friend code belongs to, so a player of the other version with the same
+// name is not taken for this one (games = that version's codes); if none of them matches, all of them (games = nil), and a
+// mistyped code still gets its own answer.
+func restoreNames(ctx context.Context, tx pgx.Tx, typed, friendCode string, since time.Time) (names, games []string, err error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT last_ingamesn, left(gsbrcd, 4) FROM users WHERE created_at >= $1 AND last_ingamesn IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)`, since)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var stored []string
+	var all, fits []string
 	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
+		var name, game string
+		if err := rows.Scan(&name, &game); err != nil {
+			return nil, nil, err
 		}
-		stored = append(stored, s)
+		if !slices.Contains(all, name) {
+			all = append(all, name)
+		}
+		if len(game) != 4 {
+			continue
+		}
+		if _, ok := common.FriendCodePID(friendCode, game); ok {
+			fits = append(fits, name)
+			if !slices.Contains(games, game) {
+				games = append(games, game)
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return matchRestoreNames(typed, stored), nil
+	if names = matchRestoreNames(typed, slices.Compact(slices.Sorted(slices.Values(fits)))); len(names) > 0 {
+		return names, games, nil
+	}
+	return matchRestoreNames(typed, all), nil, nil
 }

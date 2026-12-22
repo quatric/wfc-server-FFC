@@ -29,6 +29,11 @@ if [ "${REQUIRE_EMPTY:-0}" = 1 ] && ss -tnH state established '( sport = :29900 
   rm -f $DIR/wwfc.new; W git -C $DIR checkout -q "$OLD"
   echo "NOT UPDATED: somebody is online"; exit 75
 fi
+# PRE_RESTART_CHECK: a command to run right before the restart; if it fails, change nothing and exit 75, too.
+if [ -n "${PRE_RESTART_CHECK:-}" ] && ! $PRE_RESTART_CHECK; then
+  rm -f $DIR/wwfc.new; W git -C $DIR checkout -q "$OLD"
+  echo "NOT UPDATED: the check before the restart said no"; exit 75
+fi
 mv $DIR/wwfc.new $DIR/wwfc
 W mkdir -p $DIR/balance $DIR/boot $DIR/package $DIR/dlc $DIR/state $DIR/logs   # the sandboxed unit writes only these (NET-34)
 if [ -f $DIR/payload/private-key.pem ]; then chown -h wwfc:wwfc $DIR/payload/private-key.pem; W chmod 600 $DIR/payload/private-key.pem; fi

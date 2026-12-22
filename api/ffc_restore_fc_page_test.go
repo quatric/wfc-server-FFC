@@ -64,7 +64,7 @@ func TestFFCRestoreFCPage(t *testing.T) {
 	for _, want := range []string{
 		`cat==="not_found"`, `cat==="check_code"`, `cat==="needs_admin"`,
 		"We couldn't find a recent connection with that in-game name. Connect from the game first (you'll get error ",
-		"60000), then come back within 24 hours. Check the name's spelling and capital letters.\\n",
+		"60000), then come back within 24 hours. Check that the name is just as the game shows it.\\n",
 		"Already played a match or already restored? Message \"+OWNER+\" in our Discord: ",
 		"That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game.",
 		"Still stuck? Message \"+OWNER+\" in our Discord with this code: ",
