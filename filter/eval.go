@@ -58,7 +58,7 @@ func (e *expression) switchOther(node *TreeNode) int64 {
 			return e.eval(node)
 		}
 	}
-	panic("invalid node " + node.String())
+	panic(fmt.Sprintf("invalid node %T", node.Value))
 }
 
 func (e *expression) switchFunction(node *TreeNode) int64 {
@@ -124,12 +124,12 @@ func (e *expression) getString(node *TreeNode) string {
 		if v.GroupType == "()" {
 			return strconv.FormatInt(e.eval(node), 10)
 		}
-		panic("unexpected grouping type: " + node.String())
+		panic("unexpected grouping type: " + fmt.Sprintf("%T", node.Value))
 	case *TextToken:
 		return node.Value.(*TextToken).Text
 
 	default:
-		panic("unexpected value: " + node.String())
+		panic("unexpected value: " + fmt.Sprintf("%T", node.Value))
 	}
 }
 
@@ -241,12 +241,12 @@ func (e *expression) getNumber(node *TreeNode) int64 {
 		if v.GroupType == "()" {
 			return e.eval(node)
 		}
-		panic("unexpected grouping type: " + node.String())
+		panic("unexpected grouping type: " + fmt.Sprintf("%T", node.Value))
 	case *TextToken:
 		return e.toInt64(node.Value.(*TextToken).Text)
 
 	default:
-		panic("unexpected value: " + node.String())
+		panic("unexpected value: " + fmt.Sprintf("%T", node.Value))
 	}
 }
 

@@ -207,6 +207,35 @@ func (r *Relay) closedReplyAllowed(addr *net.UDPAddr, now time.Time) bool {
 	return true
 }
 
+// Batch 95: a console of a match has one connection, plus old ones until they are dropped; players behind one router
+// share an address. A handshake takes a few round trips.
+var (
+	maxLinksPerIP  = 32
+	handshakeLimit = 20 * time.Second
+)
+
+// mayConnect reports whether addr belongs to a console of a registered match: the rule bindToPair applies (mayClaim),
+// asked before anything is stored or sent. natneg registers a match before it tells the consoles to connect, and a
+// console pings the relay from the same socket first. Under the lock.
+func (r *Relay) mayConnect(addr *net.UDPAddr) bool {
+	for p := range r.active {
+		if r.mayClaim(p, p.pidA, addr) || r.mayClaim(p, p.pidB, addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// linksFrom counts the links from one address. Under the lock.
+func (r *Relay) linksFrom(ip net.IP) (n int) {
+	for _, l := range r.links {
+		if l.addr != nil && l.addr.IP.Equal(ip) {
+			n++
+		}
+	}
+	return n
+}
+
 // looksGT2 reports whether a datagram carries the GT2 magic at its start (the DS uses no prefix).
 func looksGT2(d []byte) bool { return len(d) >= 3 && d[0] == 0xfe && d[1] == 0xfe }
 
@@ -356,7 +385,7 @@ func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []out
 		if isNatPing(dgram) {
 			r.notePingAddr(binary.BigEndian.Uint32(dgram[8:12]), addr)
 		}
-		if reply := natPingReply(dgram, addr); reply != nil && r.pingReplyAllowed(addr, time.Now()) {
+		if reply := natPingReply(dgram, addr); reply != nil && r.registered(binary.BigEndian.Uint32(dgram[8:12])) && r.pingReplyAllowed(addr, time.Now()) {
 			r.natPings++
 			out = append(out, outPacket{data: reply, addr: addr})
 		}
@@ -387,8 +416,9 @@ func (r *Relay) dispatchAt(dgram []byte, addr netAddr, got time.Time) (out []out
 		return out
 	}
 	if l == nil {
-		if len(r.links) >= maxLinks {
-			return nil // at capacity: drop rather than grow unbounded
+		// Batch 95: only a console of a registered match gets a connection, or any answer to its challenge.
+		if !r.mayConnect(addr) || len(r.links) >= maxLinks || r.linksFrom(addr.IP) >= maxLinksPerIP {
+			return out
 		}
 		l = newLink(r, addr, key)
 		r.links[key] = l
@@ -425,6 +455,9 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 	for key, l := range r.links {
 		if !l.dead && now.Sub(l.lastSeen) > idleTimeout {
 			l.closedWhy(&out, "idle") // batch 78: went silent; tell the other console the connection is gone
+		}
+		if !l.accepted && !l.outbound && now.Sub(l.created) > handshakeLimit {
+			l.dead = true // batch 95: never finished its handshake
 		}
 		if l.dead {
 			_ = key

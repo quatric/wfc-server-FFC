@@ -542,8 +542,12 @@ func TestBattleBotHostPinned(t *testing.T) {
 	}
 	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), 600000104, 8)}
 	defer ds.conn.Close()
-	ds.handshake()
-	time.Sleep(100 * time.Millisecond)
+	// Batch 95: it is not even answered.
+	_, _ = ds.conn.Write(gt2.BuildReliable(0, gt2.TypeClientChallenge, 0, 0, make([]byte, gt2.ChallengeLen)))
+	_ = ds.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, err := ds.conn.Read(make([]byte, 64)); err == nil {
+		t.Fatalf("answered with %d bytes", n)
+	}
 	if m.State() == battlebot.Playing {
 		t.Fatal("a console at another address took the bot match")
 	}
