@@ -182,6 +182,8 @@ the same home connection.</li>
 <li>IP addresses: cleared after {{RETENTION}}. On your profile that counts from your last login (kept longer only
 while a ban on that profile is still running); event records and the restore page too.</li>
 <li>Scrambled network codes: deleted after 30 days.</li>
+<li>A scrambled check value for each console, to see if its login details stay the same: deleted {{RETENTION}} after
+its last login.</li>
 <li>Full battle records: kept on the server for 90 days, and copied to a private archive that only the server
 team can open, where they are kept until you ask us to remove them: ask a mod on our Discord and we delete your
 battle records from the server and the archive.</li>

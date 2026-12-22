@@ -100,6 +100,7 @@ type collector struct {
 	peakWritten map[time.Time]int
 	curDay      time.Time
 	lastDerived time.Time
+	forms       map[string]formNote // console_check.go
 }
 
 var c = newCollector()
@@ -114,6 +115,7 @@ func newCollector() *collector {
 		logins:      map[time.Time]int{},
 		peak:        map[time.Time]int{},
 		peakWritten: map[time.Time]int{},
+		forms:       map[string]formNote{},
 	}
 }
 

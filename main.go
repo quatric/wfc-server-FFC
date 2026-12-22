@@ -125,7 +125,15 @@ func purgeMain(args []string) int {
 	} else {
 		fmt.Printf("purge: network history older than %d days: %d rows deleted\n", database.NetHistoryDays, n)
 	}
-	if err != nil || nerr != nil {
+	k, kerr := db.PurgeConsoleChecks(days)
+	if kerr != nil && strings.Contains(kerr.Error(), "42P01") {
+		kerr = nil // the server creates the table at its next start
+	} else if kerr != nil {
+		fmt.Fprintln(os.Stderr, "purge: ffc_console_checks:", kerr)
+	} else {
+		fmt.Printf("purge: console checks not seen for %d days: %d rows deleted\n", days, k)
+	}
+	if err != nil || nerr != nil || kerr != nil {
 		return 1
 	}
 	return 0
