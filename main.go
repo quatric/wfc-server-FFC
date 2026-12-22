@@ -23,8 +23,10 @@ import (
 	"wwfc/connlimit"
 	"wwfc/database"
 	"wwfc/editor"
+	"wwfc/ffccollect"
 	"wwfc/ffcedit"
 	"wwfc/ffchold"
+	"wwfc/ffcplay"
 	"wwfc/ffcresults"
 	"wwfc/gamestats"
 	"wwfc/gpcm"
@@ -34,6 +36,7 @@ import (
 	"wwfc/natneg"
 	"wwfc/qr2"
 	"wwfc/race"
+	"wwfc/relay"
 	"wwfc/sake"
 	"wwfc/serverbrowser"
 
@@ -466,11 +469,38 @@ func releaseBackendHolds(client *rpc.Client) {
 	}
 }
 
+// saveBeforeExit (batch 97) keeps what only the running server knows when it stops without handing over to a new
+// backend, as every restart of the service does: open battles, playtime, counters, and the records of relayed matches.
+func saveBeforeExit() {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, save := range []func(){relay.Shutdown, ffcplay.Shutdown, ffccollect.Shutdown} {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						logging.Error("BACKEND", "Panic while saving before exit:", r)
+					}
+				}()
+				save()
+			}()
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(saveBeforeExitMax):
+		logging.Warn("BACKEND", "Not everything was saved before exit")
+	}
+}
+
+const saveBeforeExitMax = 10 * time.Second
+
 // RPCPacket.Shutdown is called by the frontend to shutdown the backend
 func (r *RPCPacket) Shutdown(stateUuid string, _ *struct{}) error {
 	defer recoverRPCMethod("RPCPacket.Shutdown")
 
 	if stateUuid == "" {
+		saveBeforeExit()
 		os.Exit(0)
 		return nil
 	}
@@ -810,6 +840,7 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	rpcMutex.Lock()
 	rpcBusyCount.Add(1)
 	pConn := &conn
+	defer connWriteLocks.Delete(pConn)
 	connMutex.Lock()
 	connections[server.rpcName][index] = pConn
 	connMutex.Unlock()
@@ -908,26 +939,23 @@ var (
 	ErrorBusy   = errors.New("backend is busy")
 )
 
-// RPCFrontendPacket.SendPacket is called by the backend to send a packet to a connection
-// Code audit of release 2dcfbc3, tier 1 item 5: rpcMutex is held across the Write call below for every
-// connection on every one of the four game servers (handleConnection takes the same mutex for its own
-// bookkeeping) - a client that stops reading (deliberately, or just stalled) would otherwise block this Write
-// forever and, with it, every other player's connection too, since nothing else holding rpcMutex could proceed
-// either. sendPacketWriteTimeout bounds that: long enough to absorb a normal network hiccup, short enough that
-// one stuck client can only ever delay everyone else by a few seconds, not indefinitely.
+// A client that stops reading may hold up its own packets for this long, then its connection is closed.
 const sendPacketWriteTimeout = 5 * time.Second
 
 func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) error {
 	defer recoverRPCMethod("RPCFrontendPacket.SendPacket")
 
-	// connMutex, not rpcMutex: see connMutex.
+	// connMutex, not rpcMutex: see connMutex. Batch 97: only for the lookup; the write waits under the connection's own
+	// lock, so one client that does not read holds up nobody else.
 	connMutex.Lock()
-	defer connMutex.Unlock()
-
 	conn := connections[args.Server][args.Index]
+	connMutex.Unlock()
 	if conn == nil {
 		return ErrBadIndex
 	}
+	lock, _ := connWriteLocks.LoadOrStore(conn, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 
 	// Review of 975a919: on any write error (deadline hit, partial write) close the connection. A partial or
 	// skipped packet leaves the client's GameSpy stream out of sync, so carrying on would only feed it garbage;
@@ -945,6 +973,9 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 
 	return nil
 }
+
+// connWriteLocks: one *sync.Mutex per open connection (*net.Conn), so its packets are written one at a time, in order.
+var connWriteLocks sync.Map
 
 // RPCFrontendPacket.CloseConnection is called by the backend to close a connection
 func (r *RPCFrontendPacket) CloseConnection(args RPCFrontendPacket, _ *struct{}) error {

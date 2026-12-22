@@ -11,7 +11,8 @@ set -euo pipefail
 
 BRANCH=${BRANCH:-release}   # release branch (FFC-DECOMP NET-17/18; human 2026-11-10: named `release`)
 COMMIT=${COMMIT:-FETCH_HEAD}   # default: head of the release branch $BRANCH
-GO_VER=1.25.0
+GO_VER=1.26.12   # with its sha256 from https://go.dev/dl/ ; change both together
+GO_SHA=625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
 DIR=/opt/wfc
 LOCAL_IP=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')
 # The NIC may carry a private/NAT address (e.g. 10.0.2.15); DNS answers must be the public IP.
@@ -22,9 +23,10 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -yq postgresql dnsmasq git ufw curl openssl dnsutils
 
-# Go (Ubuntu's is too old for go.mod 1.25)
+# Go (Ubuntu's is too old)
 if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go$GO_VER"; then
   curl -fsSL "https://go.dev/dl/go$GO_VER.linux-amd64.tar.gz" -o /tmp/go.tgz
+  echo "$GO_SHA  /tmp/go.tgz" | sha256sum -c --quiet
   rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go.tgz && rm /tmp/go.tgz
 fi
 export PATH=$PATH:/usr/local/go/bin
@@ -32,7 +34,7 @@ export PATH=$PATH:/usr/local/go/bin
 # Firewall (SSH first so we never lock ourselves out)
 ufw allow 22/tcp
 for p in 80 28910 29900 29901 29920; do ufw allow $p/tcp; done
-for p in 27900 27901 53; do ufw allow $p/udp; done
+for p in 27900 27901 27903 53; do ufw allow $p/udp; done
 ufw --force enable
 
 # Service user + Postgres
@@ -70,6 +72,7 @@ if [ ! -f $DIR/config.xml ]; then
       -e "s#<apiSecret>.*<#<apiSecret>$(openssl rand -hex 32)<#" \
       -e 's#<allowDefaultDolphinKeys>.*<#<allowDefaultDolphinKeys>false<#' \
       -e 's#<allowedGameCodes>.*<#<allowedGameCodes>VDE<#' \
+      -e 's#<adminLoopbackOnly>.*<#<adminLoopbackOnly>true<#' \
       -e '/<discord>/,/<\/discord>/d' \
       $DIR/config_example.xml > $DIR/config.xml
 fi
@@ -94,60 +97,22 @@ if ! systemctl restart dnsmasq; then
   journalctl -u dnsmasq -n 15 --no-pager || true
 fi
 
-# systemd service (the same sandbox as a reviewable file: deploy/wwfc.service; binary $DIR/wwfc)
-cat > /etc/systemd/system/wwfc.service <<UNIT
-[Unit]
-Description=FFC WFC server
-After=network-online.target postgresql.service
-Wants=network-online.target
-[Service]
-User=wwfc
-WorkingDirectory=$DIR
-ExecStart=$DIR/wwfc
-Restart=on-failure
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-# Sandbox (NET-34): read-only OS and /opt/wfc except the directories the server writes.
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=$DIR/balance $DIR/boot $DIR/package $DIR/dlc $DIR/state $DIR/logs
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectClock=yes
-ProtectHostname=yes
-ProtectProc=invisible
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
-SystemCallFilter=@system-service
-SystemCallFilter=~@privileged
-LimitNOFILE=65536
-SystemCallErrorNumber=EPERM
-RemoveIPC=yes
-[Install]
-WantedBy=multi-user.target
-UNIT
+# systemd service: the reviewed unit of the same commit, as on the live server
+install -m 0644 $DIR/deploy/wwfc.service /etc/systemd/system/wwfc.service
 systemctl daemon-reload && systemctl enable -q wwfc && systemctl restart wwfc
 
-# Nightly personal-data purge (NET-22): IPs, device IDs, friend codes, raw result reports older than
-# config.xml personalDataRetentionDays (default 90) are cleared. Runs before the backup.
+# Nightly purge: IP addresses older than config.xml personalDataRetentionDays (default 365) are cleared. Runs before the
+# backup.
 cat > /etc/cron.d/wwfc-purge <<CRON
 30 3 * * * wwfc cd $DIR && ./wwfc purge >/dev/null
 CRON
 
 # Nightly DB backup, 14 days kept (backups hold the same personal data: keep them shorter than the retention period)
 printf '127.0.0.1:5432:wwfc:wwfc:%s\n' "$DBPW" > /root/.pgpass && chmod 600 /root/.pgpass
-cat > /etc/cron.d/wwfc-backup <<CRON
-0 4 * * * root pg_dump -h 127.0.0.1 -U wwfc wwfc | gzip > /var/backups/wwfc-\$(date +\%F).sql.gz; find /var/backups -name 'wwfc-*.sql.gz' -mtime +14 -delete
+cat > /etc/cron.d/wwfc-backup <<'CRON'
+SHELL=/bin/bash
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+0 4 * * * root umask 077; set -o pipefail; f=/var/backups/wwfc-$(date +\%F).sql.gz; if pg_dump -h 127.0.0.1 -U wwfc wwfc | gzip > $f.tmp; then mv $f.tmp $f; find /var/backups -name 'wwfc-*.sql.gz' -mtime +13 -delete; else rm -f $f.tmp; logger -t wwfc-backup "pg_dump FAILED"; fi
 CRON
 
 sleep 3
@@ -157,4 +122,6 @@ echo "IP:      $IP"
 echo "commit:  $(git -C $DIR log -1 --format='%h %s')"
 echo "service: $(systemctl is-active wwfc)   (logs: journalctl -u wwfc -f)"
 echo "DNS:     $(dig +short @$LOCAL_IP gpcm.gs.nintendowifi.net 2>/dev/null || echo 'install dnsutils to check')"
-echo "Also add these ports to the Vultr firewall group if you use one: TCP 22,80,28910,29900,29901,29920 UDP 53,27900,27901"
+echo "Also add these ports to the Vultr firewall group if you use one: TCP 22,80,28910,29900,29901,29920 UDP 53,27900,27901,27903"
+echo "Not set up here: ffc_match.json, the battle bot's files (/opt/ffc-replay), the Discord bot (deploy/ffcbot.service) and the"
+echo "data from a backup. Copy ffc_match.example.json and restore those by hand."

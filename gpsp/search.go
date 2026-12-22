@@ -20,7 +20,7 @@ func handleSearch(command common.GameSpyCommand) string {
 
 	profileId, err := strconv.ParseUint(strProfileId, 10, 32)
 	if err != nil {
-		logging.Error(moduleName, "Invalid profileid:", strProfileId)
+		logging.Error(moduleName, "Invalid profileid:", logging.SafeValue(strProfileId))
 		return gpcm.ErrSearch.GetMessage()
 	}
 
@@ -31,7 +31,7 @@ func handleSearch(command common.GameSpyCommand) string {
 		"nick", "uniquenick", "email", "firstname", "lastname", "icquin", "skip",
 	} {
 		if value, ok := command.OtherValues[field]; ok {
-			logInfo += " " + aurora.BrightCyan(field).String() + ": '" + aurora.Cyan(value).String() + "'"
+			logInfo += " " + aurora.BrightCyan(field).String() + ": " + aurora.Cyan(logging.SafeValue(value)).String()
 		}
 	}
 

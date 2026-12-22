@@ -247,7 +247,7 @@ func ProcessGPStatusUpdate(profileID uint32, senderIP uint64, status string) {
 			return
 		}
 
-		if !session.setProfileID(moduleName, strconv.FormatUint(uint64(profileID), 10), "") {
+		if !session.setProfileID(moduleName, strconv.FormatUint(uint64(profileID), 10), session.Addr.IP.String()) {
 			return
 		}
 	}
@@ -263,8 +263,8 @@ func ProcessGPStatusUpdate(profileID uint32, senderIP uint64, status string) {
 	}
 
 	if status == "0" || status == "1" || status == "3" || status == "4" {
-		session := sessions[senderIP]
-		if session == nil || session.groupPointer == nil {
+		// Batch 97: senderIP comes from the client's own messages; only the player's own session leaves its group.
+		if session != login.session || sessions[senderIP] != session || session.groupPointer == nil {
 			return
 		}
 

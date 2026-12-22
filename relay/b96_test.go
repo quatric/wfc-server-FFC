@@ -198,3 +198,32 @@ func TestLobbyRowsOnRecords(t *testing.T) {
 	}
 	t.Logf("%d previews, %d fielded vivosaurs", previews, setups)
 }
+
+// Batch 97: the dial for a new match replaces an old outbound link only when that one is not in use.
+func TestDialKeepsLiveLink(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		accepted, replace bool
+		silent            time.Duration
+	}{{"half-open", false, true, 0}, {"in use", true, false, 0}, {"silent", true, true, liveTakeover + time.Second}} {
+		r := registeredRelay()
+		host, guest := udp("198.51.100.1", 1), udp("198.51.100.2", 1)
+		r.dispatch(natPing(3, 77, 0), guest)
+		var p *pair
+		for p = range r.active {
+		}
+		old := newLink(r, guest, guest.String())
+		old.outbound, old.prefixKnown, old.accepted = true, true, tc.accepted
+		old.lastSeen = time.Now().Add(-tc.silent)
+		old.pr, old.idx = &pair{}, 0
+		r.links[guest.String()] = old
+		h := newLink(r, host, host.String())
+		h.accepted, h.pr, h.idx = true, p, 0
+		p.links[0], p.firstAccept = h, time.Now().Add(-time.Second)
+		var out []outPacket
+		r.maybeDial(p, time.Now(), &out)
+		if got := r.links[guest.String()] != old; got != tc.replace {
+			t.Errorf("%s: replaced %v, want %v", tc.name, got, tc.replace)
+		}
+	}
+}

@@ -82,7 +82,9 @@ func removeSession(addr uint64, abandonEligible bool) {
 	}
 
 	if session.login != nil {
-		session.login.session = nil
+		if session.login.session == session { // batch 97: not when it only claimed the profile
+			session.login.session = nil
+		}
 		session.login = nil
 	}
 
@@ -291,14 +293,20 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 
 	session.login = loginInfo
 
+	// Batch 97: a session that has answered its challenge keeps the profile until the new one has answered its own
+	// (claimProfile, from the challenge reply).
+	claimOnly := loginInfo.session != nil && loginInfo.session != session && loginInfo.session.Authenticated && !session.Authenticated
+
 	// Constraint: only one session can exist with a given profile ID
-	if loginInfo.session != nil {
+	if loginInfo.session != nil && !claimOnly {
 		logging.Notice(moduleName, "Removing outdated session", aurora.BrightCyan(loginInfo.session.Addr.String()), "with PID", aurora.Cyan(newPID))
 		// A session replacement (the same profile reconnecting), not the player leaving a match.
 		removeSession(makeLookupAddr(loginInfo.session.Addr.String()), false)
 	}
 
-	loginInfo.session = session
+	if !claimOnly {
+		loginInfo.session = session
+	}
 
 	if loginInfo.DeviceAuthenticated {
 		session.Data["+deviceauth"] = "1"
@@ -313,6 +321,20 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 	logging.Notice(moduleName, "Opened session with PID", aurora.Cyan(newPID))
 
 	return true
+}
+
+// claimProfile gives a session that has just answered its challenge the profile it claimed (see claimOnly in
+// setProfileID), in place of the older session. Expects the global mutex to already be locked.
+func (session *Session) claimProfile(moduleName string) {
+	login := session.login
+	if login == nil || login.session == session || logins[login.ProfileID] != login {
+		return
+	}
+	if old := login.session; old != nil {
+		logging.Notice(moduleName, "Removing outdated session", aurora.BrightCyan(old.Addr.String()), "with PID", aurora.Cyan(login.ProfileID))
+		removeSession(makeLookupAddr(old.Addr.String()), false)
+	}
+	login.session = session
 }
 
 func makeLookupAddr(addr string) uint64 {

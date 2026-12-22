@@ -183,6 +183,7 @@ func CloseConnection(index uint64) {
 		})
 		session.presenceOffline()
 		ffcplay.Closed(session.User.ProfileId)
+		session.noteLoginWithoutStatus()
 	}
 
 	mutex.Lock()
