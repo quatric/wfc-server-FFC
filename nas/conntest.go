@@ -10,7 +10,6 @@ import (
 )
 
 func handleConnectionTest(w http.ResponseWriter, r *http.Request) {
-	logging.Debug("NAS", "Connection test from", aurora.Cyan(ffclimit.IPOf(r.RemoteAddr)))
 	response := "\n"
 	response += `            <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">` + "\n"
 	response += `            <html>` + "\n"
@@ -28,5 +27,17 @@ func handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Organization", "Nintendo")
 	w.Header().Set("Connection", "Keep-Alive")
 	w.WriteHeader(200)
-	_, _ = w.Write([]byte(response))
+	_, err := w.Write([]byte(response))
+
+	// The game runs this test before it logs in (error 52100 when it fails), so this line shows whether a console
+	// that can't connect reached the server at all. Capped per address: a login makes one or two of these.
+	ip := ffclimit.IPOf(r.RemoteAddr)
+	if !ffclimit.Allow(ffclimit.ConnTestLog, ip) {
+		return
+	}
+	if err != nil {
+		logging.Warn("NAS", "Internet test from", aurora.Cyan(ip), "not answered:", err)
+		return
+	}
+	logging.Info("NAS", "Internet test from", aurora.Cyan(ip), "answered")
 }
