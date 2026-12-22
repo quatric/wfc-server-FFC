@@ -43,7 +43,7 @@ const ffcErrorsHTML = `<!doctype html>
 <style>` + ffcInfoCSS + `</style></head><body>
 <h1>Error codes</h1>
 <p class="mut">Type the number the game showed you. Codes are 5 digits (for example 60000). On a 3DS a code like
-003-2002 is different: see the last entry.</p>
+003-2002 is different: see the last entry. <a href="/ffc/crossplay#ja" lang="ja">日本語の接続方法</a></p>
 <input id="q" inputmode="numeric" placeholder="Error code, e.g. 60000" autocomplete="off" aria-label="Error code">
 <div id="list">
 <div class="row" data-c="60000"><div class="code">60000</div>

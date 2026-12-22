@@ -93,6 +93,37 @@ type simDS struct {
 	shown [][]int // the five vivosaurs of each 0x100b4 the bot sent
 	*simConsole
 	keepalives int
+	jp         bool // batch 111: a Japanese console; the test itself reads and writes US layout
+}
+
+// sendApp sends game data in this console's own layout.
+func (d *simDS) sendApp(b []byte) {
+	d.t.Helper()
+	if d.jp {
+		var bad bool
+		if b, bad = transcodeAppPayload(b, true, xplay.US, xplay.JP); bad {
+			d.t.Fatal("test message does not convert to JP")
+		}
+	}
+	d.simConsole.sendApp(b)
+}
+
+// usLayout checks a message from the bot is in this console's layout and returns it in US layout.
+func (d *simDS) usLayout(b []byte) []byte {
+	d.t.Helper()
+	if !d.jp {
+		return b
+	}
+	for _, f := range gameFrames(b) {
+		if n, ok := xplay.MessageSize(f.id, xplay.JP); ok && len(f.body) != n {
+			d.t.Fatalf("message %#x to a Japanese console has %d bytes, want %d", f.id, len(f.body), n)
+		}
+	}
+	us, bad := transcodeAppPayload(b, true, xplay.JP, xplay.US)
+	if bad {
+		d.t.Fatalf("message from the bot is not JP layout: %x", b)
+	}
+	return us
 }
 
 // next returns the bot's next DWC message (kind, data), skipping and counting game keepalives.
@@ -102,6 +133,9 @@ func (d *simDS) next() (uint16, []byte) {
 		if kind == 1 && bytes.Equal(data, keepaliveMsg) {
 			d.keepalives++
 			continue
+		}
+		if kind == 1 {
+			data = d.usLayout(data)
 		}
 		return kind, data
 	}
@@ -239,6 +273,11 @@ func TestFakeServeNoop(t *testing.T) {}
 // startBotMatch brings up a relay with one registered bot match for host and connects the simulated host DS.
 func startBotMatch(t *testing.T, host uint32) (*Relay, *battlebot.Match, *simDS) {
 	t.Helper()
+	return startBotMatchIn(t, host, xplay.US)
+}
+
+func startBotMatchIn(t *testing.T, host uint32, reg xplay.Region) (*Relay, *battlebot.Match, *simDS) {
+	t.Helper()
 	r := NewRelay("")
 	if err := r.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
@@ -250,10 +289,10 @@ func startBotMatch(t *testing.T, host uint32) (*Relay, *battlebot.Match, *simDS)
 	if !m.Negotiate(0xc0ffee, net.IPv4(127, 0, 0, 1)) {
 		t.Fatal("negotiate")
 	}
-	if err := r.ExpectBot(0xc0ffee, host, net.IPv4(127, 0, 0, 1), xplay.US, testBot, m); err != nil {
+	if err := r.ExpectBot(0xc0ffee, host, net.IPv4(127, 0, 0, 1), reg, testBot, m); err != nil {
 		t.Fatal(err)
 	}
-	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 7)}
+	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 7), jp: reg == xplay.JP}
 	ds.handshake()
 	return r, m, ds
 }
@@ -292,7 +331,7 @@ func (d *simDS) lobbySetup(first bool) {
 	if u32at(f[0].body, 4) != 1 || len(f[0].body) != 0x2d8 {
 		d.t.Fatalf("bot team: side %d len %#x", u32at(f[0].body, 4), len(f[0].body))
 	}
-	if name := string(bytes.ReplaceAll(f[0].body[8:0x1a], []byte{0}, nil)); name != battlebot.Name {
+	if name := string(bytes.ReplaceAll(f[0].body[8:0x1a], []byte{0}, nil)); name != battlebot.BotNameFor(d.jp) {
 		d.t.Fatalf("bot team name %q", name)
 	}
 	if _, ok := xplay.TranscodeMessage(f[0].body, xplay.US, xplay.US); !ok {
@@ -312,7 +351,7 @@ func (d *simDS) lobbySetup(first bool) {
 	d.expect(idGo)
 	d.sendApp(append(dsf("scene"), mustHex(dsBundleHex)...))
 	f = d.expect(idSetup, idVivosaur, idVivosaur, idVivosaur)
-	if u32at(f[0].body, 4) != 1 || u32at(f[0].body, 8) == 0 || !strings.HasPrefix(string(f[0].body[0x0c:0x17]), battlebot.Name) {
+	if u32at(f[0].body, 4) != 1 || u32at(f[0].body, 8) == 0 || !strings.HasPrefix(string(f[0].body[0x0c:0x17]), battlebot.BotNameFor(d.jp)) {
 		d.t.Fatalf("bot setup %x", f[0].body[:0x20])
 	}
 	for i, v := range f[1:] {
@@ -377,7 +416,12 @@ func (d *simDS) hostCommand(action string) {
 	d.sendApp(dsf(action))
 }
 
-func TestBattleBotFullSession(t *testing.T) {
+func TestBattleBotFullSession(t *testing.T) { testBotFullSession(t, xplay.US) }
+
+// Batch 111 (owner: "make the battle bot accessible to Japanese players"): the same two battles with a Japanese console.
+func TestBattleBotFullSessionJapan(t *testing.T) { testBotFullSession(t, xplay.JP) }
+
+func testBotFullSession(t *testing.T, reg xplay.Region) {
 	setBotTimingForTest(t)
 	botConfigForTest(t, 2) // fake AI: the host moves first in battle 1, the bot in battle 2
 	dir := t.TempDir()
@@ -385,7 +429,7 @@ func TestBattleBotFullSession(t *testing.T) {
 	RecordDir = dir
 	defer func() { RecordDir = savedDir }()
 
-	r, m, ds := startBotMatch(t, 600000100)
+	r, m, ds := startBotMatchIn(t, 600000100, reg)
 	defer ds.conn.Close()
 	if m.State() != battlebot.Playing {
 		t.Fatalf("match state %v after the host connected", m.State())

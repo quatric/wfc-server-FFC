@@ -5,6 +5,7 @@ import (
 	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -29,9 +30,9 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 		// Batch 83: a battle bot has no users row; it is shown with the asker's own game code, like any friend.
 		mutex.Unlock()
 		user = database.User{ProfileId: uint32(profileId), GsbrCode: g.User.GsbrCode}
-		locstring = "MO=1:NAME=" + battlebot.BotName()
+		locstring = "MO=1:NAME=" + battlebot.BotNameFor(g.GameCode == ffcmatch.GameCodeJP)
 	} else if session, ok := sessions[uint32(profileId)]; ok && session.LoggedIn {
-		locstring = session.LocString
+		locstring = ffcNameFor(g.GameCode, session.LocString)
 		user = session.User
 		mutex.Unlock()
 	} else {

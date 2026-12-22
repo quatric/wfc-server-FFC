@@ -223,19 +223,27 @@ func TestBattleBotSkipsWhenFriendOnline(t *testing.T) {
 	}
 }
 
-// A JP host never gets the bot (US teams only for now), and the bot needs its AI files.
+// A Japanese host gets the bot too (batch 111), unless battle_bot_us_only; and the bot needs its AI files.
 func TestBattleBotUSOnlyAndReady(t *testing.T) {
 	botOn(t, true)
 	g := botPlayer(t, 800842, 600000842)
 	addBot(g)
 	g.GameCode = "VDEJ"
+	if !g.isActiveBotFor(testBotPID) || !strings.Contains(botStatus("VDEJ"), "NAME=FFC|") || !strings.Contains(botStatus("VDEE"), "NAME="+battlebot.BotName()+"|") {
+		t.Fatalf("Japanese host: %q", botStatus("VDEJ"))
+	}
+	c := ffcmatch.GetConfig()
+	c.BattleBotUSOnly = true
+	ffcmatch.SetConfigForTest(c)
 	mutex.Lock()
 	g.maybeStartBattleBot()
 	mutex.Unlock()
 	time.Sleep(20 * time.Millisecond)
-	if battlebot.ByHost(g.User.ProfileId) != nil {
-		t.Fatal("bot joined a JP host")
+	if battlebot.ByHost(g.User.ProfileId) != nil || g.isActiveBotFor(testBotPID) {
+		t.Fatal("battle_bot_us_only: bot joined a Japanese host")
 	}
+	c.BattleBotUSOnly = false
+	ffcmatch.SetConfigForTest(c)
 	g.GameCode = "VDEE"
 	botReady = func() string { return "the AI binary is missing" }
 	mutex.Lock()

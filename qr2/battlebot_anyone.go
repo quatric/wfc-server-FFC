@@ -20,7 +20,7 @@ import (
 // (dwc_mtype 0) and keeps asking the server browser for other searchers ("dwc_mtype = 0 and dwc_pid != me"); the DS
 // that finds one reserves it with a RESERVATION sent through the server browser (SendMessage), which the server
 // relays as a QR2 client message to the host's session; the host answers RESV_OK the same way, to the guest's search
-// ID. The bot plays the guest exactly so: when a US searcher's own query finds nobody (serverbrowser calls
+// ID. The bot plays the guest exactly so: when a searcher's own query finds nobody (serverbrowser calls
 // MaybeBotAnyone), no other searcher exists at all, it has searched battle_bot_anyone_wait_ms (default 0) and
 // battle_bot_anyone is on, the server sends that searcher a RESERVATION in the bot's name as a QR2 client message
 // (match type = the host's dwc_mtype, 0; from the bot's reserved search ID, as the server writes every relayed
@@ -124,7 +124,7 @@ func MaybeBotAnyone(pid string) {
 	go anyoneReserve(am)
 }
 
-// anyoneHostState checks searcher host may get the bot now: a US console, device authenticated, not restricted, its
+// anyoneHostState checks searcher host may get the bot now: a game version the bot plays, device authenticated, not restricted, its
 // QR2 session a lone Battle with Anyone searcher; and no other searcher is there for it. Returns the host's match type.
 func anyoneHostState(host uint32, pid string) (mtype byte, why string) {
 	// mtype: only dwc_mtype 0 searchers are joined (the Battle with Anyone query asks for "dwc_mtype = 0"), so the
@@ -139,8 +139,8 @@ func anyoneHostState(host uint32, pid string) (mtype byte, why string) {
 		return 0, "not device authenticated"
 	case login.Restricted:
 		return 0, "restricted"
-	case login.GameCode != ffcmatch.GameCodeUS:
-		return 0, "not a US console" // the bot's team messages are US layout (JP not supported yet)
+	case !ffcmatch.BattleBotPlays(login.GameCode):
+		return 0, "a game version the bot does not play"
 	}
 	s := login.session
 	if why := anyoneSearching(s); why != "" {

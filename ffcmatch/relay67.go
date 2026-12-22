@@ -17,6 +17,11 @@ const (
 // knownFFCRegion: the code is one of the two FFC releases.
 func knownFFCRegion(code string) bool { return code == GameCodeUS || code == GameCodeJP }
 
+// BattleBotPlays: the battle bot plays consoles with this game code (batch 111: both versions, see BattleBotUSOnly).
+func BattleBotPlays(code string) bool {
+	return code == GameCodeUS || code == GameCodeJP && !GetConfig().BattleBotUSOnly
+}
+
 // CrossRegionCodes: the two game codes are both FFC and are different regions, so a direct battle would crash and the
 // match needs the relay. Unknown codes (anything but the two FFC releases) are never relayed.
 func CrossRegionCodes(a, b string) bool {

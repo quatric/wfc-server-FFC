@@ -17,6 +17,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,6 +56,15 @@ func BotName() string {
 		n = n[:8]
 	}
 	return n
+}
+
+// BotNameFor: the bot's name for a console of this game version. The Japanese game holds 4 characters (batch 111).
+func BotNameFor(jp bool) string {
+	name := []rune(BotName())
+	if jp && len(name) > 4 {
+		name = name[:4]
+	}
+	return strings.TrimSpace(string(name))
 }
 
 // AI levels of the serve mode. "boss" exists in the simulator but is slow and no stronger than hard (owner,
