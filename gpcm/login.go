@@ -330,6 +330,7 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		logStuckLogin("GPCM", reason, cmdProfileId, g.User.ProfileId, g.User.PriorProfileId, g.User.UserId, g.GameCode)
 	}
 	logProfileReturnedMismatch(g.User.UserId, g.User.GsbrCode, cmdProfileId, g.User.ProfileId)
+	ffccollect.LoginDone(nasChallenge, g.User.UserId, g.User.ProfileId)
 
 	if g.User.Created {
 		logging.Event(

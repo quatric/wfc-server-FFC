@@ -237,6 +237,9 @@ func (c *Connection) UpdateTables() {
 	if err = c.CreateFFCStatsTables(); err != nil {
 		logging.Error("DATABASE", "Failed to create the FFC stats tables:", err)
 	}
+	if err = c.CreateConsoleChecksTable(); err != nil {
+		logging.Error("DATABASE", "Failed to create the console checks table:", err)
+	}
 
 	// Code audit of release 2dcfbc3, tier 2 item 7. Last: every column it references (last_ip_address,
 	// last_ingamesn, has_ban, ng_device_id) is only guaranteed to exist once the migrations above it have run.

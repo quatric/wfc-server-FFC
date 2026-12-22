@@ -8,10 +8,10 @@ import (
 
 // LogSaveCode is a save code (gsbrcd) as the server log shows it: the game code and a short keyed fingerprint (batch 116).
 // The same save always gets the same fingerprint while the server keeps its apiSecret.
-func LogSaveCode(gsbrcd string) string { return logSaveCode(gsbrcd, loadedAPISecret()) }
+func LogSaveCode(gsbrcd string) string { return logSaveCode(gsbrcd, LoadedAPISecret()) }
 
-// loadedAPISecret is the apiSecret once config.xml has been read (always, in the running server); it never reads it itself.
-func loadedAPISecret() string {
+// LoadedAPISecret is the apiSecret once config.xml has been read (always, in the running server); it never reads it itself.
+func LoadedAPISecret() string {
 	cmutex.Lock()
 	defer cmutex.Unlock()
 	if !configLoaded {
