@@ -96,6 +96,9 @@ func (session *NATNEGSession) handleInit(conn net.PacketConn, addr net.Addr, buf
 	if !sender.isMapped() {
 		return
 	}
+	if sender.ProfileID == "" {
+		sender.ProfileID, _ = profileIDByAddr(sender.ServerIP)
+	}
 
 	// Batch 83: a battle bot match: only the host negotiates; natneg answers for the bot (battlebot.go).
 	if m := battlebot.ByCookie(session.Cookie); m != nil {

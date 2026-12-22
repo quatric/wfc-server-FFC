@@ -37,6 +37,7 @@ const (
 	aiChoose
 	aiReset
 	aiPick // batch 87: counter-pick the fielded three from the host's lobby preview
+	aiTeam // batch 105: build another team, for a rematch
 )
 
 type aiOp struct {
@@ -45,6 +46,9 @@ type aiOp struct {
 	hex  string
 	seq  uint64
 	opp  [5]int // aiPick: the host's five preview rows
+	// aiTeam
+	team   battlebot.Team
+	extras [2]battlebot.Extra
 }
 
 // aiAnswer is one choose answer.
@@ -288,6 +292,11 @@ func (d *aiDriver) do(op aiOp) error {
 		}
 	case aiPick:
 		d.counterPick(op.opp)
+	case aiTeam:
+		d.mu.Lock()
+		d.team, d.extras = op.team, op.extras
+		d.mu.Unlock()
+		return d.buildTeam()
 	case aiChoose:
 		start := time.Now()
 		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level}, d.timeout)
@@ -380,6 +389,14 @@ func (d *aiDriver) queue(op aiOp) {
 // msg adds one game message (body from the id on) to the AI's battle log. side: 0 = host, 1 = bot.
 func (d *aiDriver) msg(side int, body []byte) {
 	d.queue(aiOp{kind: aiMsg, side: side, hex: hex.EncodeToString(body)})
+}
+
+// newTeam makes the driver build another team, for the next battle; teamReady waits for it.
+func (d *aiDriver) newTeam(team battlebot.Team, extras [2]battlebot.Extra) {
+	d.mu.Lock()
+	d.ready = false
+	d.mu.Unlock()
+	d.queue(aiOp{kind: aiTeam, team: team, extras: extras})
 }
 
 func (d *aiDriver) reset() {

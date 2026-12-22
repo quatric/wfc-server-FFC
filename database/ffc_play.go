@@ -231,6 +231,21 @@ func (c *Connection) SetBattleRecordFile(cookie, a, b uint32, file string) (int6
 	return tag.RowsAffected(), err
 }
 
+// SetBattleNatnegFailed: the pair's NATNEG session failed, reported after its ffc_battles row was written without a
+// result (both consoles had already hung up). A row that has a result, or is older than two minutes, stays.
+func (c *Connection) SetBattleNatnegFailed(cookie, a, b uint32, result int, at time.Time) (int64, error) {
+	if cookie == 0 {
+		return 0, nil
+	}
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `UPDATE ffc_battles SET natneg_result = $1, natneg_at = $2, end_reason = 'natneg_failed'
+		WHERE id = (SELECT id FROM ffc_battles WHERE natneg_cookie = $3 AND natneg_result IS NULL AND NOT connected
+		AND ended_at > $6 AND ((host_pid = $4 AND guest_pid = $5) OR (host_pid = $5 AND guest_pid = $4))
+		ORDER BY id DESC LIMIT 1)`, result, at.UTC(), int64(cookie), int64(a), int64(b), at.UTC().Add(-2*time.Minute))
+	return tag.RowsAffected(), err
+}
+
 func fcDigits(s string) string {
 	out := make([]byte, 0, 12)
 	for i := 0; i < len(s); i++ {

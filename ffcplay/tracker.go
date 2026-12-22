@@ -519,29 +519,48 @@ func (tr *tracker) reservedLocked(host, guest uint32, mtype byte, origin databas
 }
 
 // NatnegResult: the NATNEG pair of profiles a and b finished with result (1 = connected).
-func NatnegResult(a, b uint32, result byte) { t.natnegResult(a, b, result) }
+func NatnegResult(a, b uint32, result byte) { t.natnegResult(0, a, b, result) }
 
 // NatnegResultAddr is NatnegResult with the profile ids as the decimal strings qr2.ProfileIDByAddr returns.
-func NatnegResultAddr(a, b string, result byte) {
+// cookie names the NATNEG session, for a battle whose row is already written.
+func NatnegResultAddr(cookie uint32, a, b string, result byte) {
 	pa, errA := strconv.ParseUint(a, 10, 32)
 	pb, errB := strconv.ParseUint(b, 10, 32)
 	if errA != nil || errB != nil {
 		return
 	}
-	t.natnegResult(uint32(pa), uint32(pb), result)
+	t.natnegResult(cookie, uint32(pa), uint32(pb), result)
 }
 
-func (tr *tracker) natnegResult(a, b uint32, result byte) {
+// LateResultStore: the optional Store side of a failed result that comes after its battle ended (database.Connection).
+type LateResultStore interface {
+	SetBattleNatnegFailed(cookie, a, b uint32, result int, at time.Time) (int64, error)
+}
+
+func (tr *tracker) natnegResult(cookie, a, b uint32, result byte) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	if !tr.enabled {
 		return
 	}
 	k, bt := tr.findBattle(a, b)
+	now := tr.now()
+	if bt != nil && cookie != 0 && bt.b.NatnegCookie != cookie && (result != 1 || bt.b.NatnegCookie != 0) {
+		bt = nil // the result of an earlier session; this pair has reserved again since
+	}
+	if bt == nil && result != 1 && cookie != 0 {
+		// A console hangs up as soon as the connection fails, so the battle is often closed before the result is known.
+		tr.enqueue(func(st Store) {
+			if ls, ok := st.(LateResultStore); ok {
+				if _, err := ls.SetBattleNatnegFailed(cookie, a, b, int(result), now); err != nil {
+					logging.Error("FFCPLAY", "Late match failure write failed:", err)
+				}
+			}
+		})
+	}
 	if bt == nil || bt.b.NatnegResult != nil {
 		return
 	}
-	now := tr.now()
 	r := int(result)
 	bt.b.NatnegResult = &r
 	at := now
@@ -620,6 +639,20 @@ func (tr *tracker) recordWritten(cookie, a, b uint32, file string) {
 			logging.Error("FFCPLAY", "Battle record file write failed:", err)
 		}
 	})
+}
+
+// InMatch: pid is in an open battle that connected.
+func InMatch(pid uint32) bool { return t.inMatch(pid) }
+
+func (tr *tracker) inMatch(pid uint32) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for k, b := range tr.battles {
+		if b.natnegOK && (k[0] == pid || k[1] == pid) {
+			return true
+		}
+	}
+	return false
 }
 
 func (tr *tracker) findBattle(a, b uint32) ([2]uint32, *battle) {

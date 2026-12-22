@@ -1395,7 +1395,7 @@ achievement for being the top of the leaderboard is only for the combined leader
    Unix socket, no password; the bot user cannot reach the game database).
 3. User + binary: `sudo useradd --system --no-create-home --shell /usr/sbin/nologin ffcbot`;
    `cd ffcbot && go build -trimpath -o ffcbot . && sudo install -D -o root -g root -m 755 ffcbot /opt/ffcbot/ffcbot`.
-4. Config: `sudo install -o root -g ffcbot -m 640 ffcbot.example.json /etc/ffc/ffcbot.json` (edit ids; the example
+4. Config: `sudo install -D -o root -g ffcbot -m 640 ffcbot.example.json /etc/ffcbot/ffcbot.json` (edit ids; the example
    holds the owner's TEST server). The token stays root-only at `/etc/ffc/discord-token` (LoadCredential).
 5. Check without connecting to Discord:
    `sudo systemd-run --pipe --wait -p User=ffcbot -p LoadCredential=discord-token:/etc/ffc/discord-token -p LoadCredential=bot-api-key:/etc/ffc/bot-api-key /opt/ffcbot/ffcbot -check`

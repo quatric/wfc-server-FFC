@@ -63,10 +63,8 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 			}
 			session.logSameHomeOutcome(moduleName, clientIndex, connecting.Index, result)
 			// FFC battle record (ffcplay): the pair's NATNEG outcome.
-			if pidA, okA := qr2.ProfileIDByAddr(client.ServerIP); okA {
-				if pidB, okB := qr2.ProfileIDByAddr(connecting.ServerIP); okB {
-					ffcplay.NatnegResultAddr(pidA, pidB, result)
-				}
+			if pidA, pidB := client.profile(), connecting.profile(); pidA != "" && pidB != "" {
+				natnegResult(session.Cookie, pidA, pidB, result)
 			}
 			if !isValidIPv4Port(client.ServerIP) || !isValidIPv4Port(connecting.ServerIP) {
 				logging.Error(moduleName, "Report with invalid server IP", aurora.Cyan(client.ServerIP), aurora.Cyan(connecting.ServerIP))
@@ -78,6 +76,21 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 
 	// Send remaining requests
 	session.sendConnectRequests(moduleName)
+}
+
+// profileIDByAddr and natnegResult are qr2's and ffcplay's (tests replace them).
+var (
+	profileIDByAddr = qr2.ProfileIDByAddr
+	natnegResult    = ffcplay.NatnegResultAddr
+)
+
+// profile is the client's profile id: the one it registered with, else the one at its address now.
+func (client *NATNEGClient) profile() string {
+	if client.ProfileID != "" {
+		return client.ProfileID
+	}
+	pid, _ := profileIDByAddr(client.ServerIP)
+	return pid
 }
 
 // isValidIPv4Port reports whether s is "a.b.c.d:port", the only form

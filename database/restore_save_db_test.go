@@ -558,6 +558,7 @@ func TestSelfServiceRestoreAlreadyPlayingPostgres(t *testing.T) {
 		exec(`DELETE FROM ffc_searches WHERE profile_id BETWEEN $1 AND $1 + 9`, first)
 		exec(`DELETE FROM ffc_battles WHERE host_pid BETWEEN $1 AND $1 + 9 OR guest_pid BETWEEN $1 AND $1 + 9`, first)
 		exec(`DELETE FROM ffc_playtime_daily WHERE profile_id BETWEEN $1 AND $1 + 9`, first)
+		exec(`DELETE FROM ffc_playtime_daily WHERE profile_id BETWEEN $1 AND $1 + 9`, 123469600) // it follows the restore
 	}
 	f.users = append(f.users, 7709600, 7709601, 7709602, 7709603, 7709604)
 	clean()

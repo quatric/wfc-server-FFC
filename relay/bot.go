@@ -172,6 +172,7 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 	if p.rec != nil {
 		p.rec.bot, p.rec.botLevel, p.rec.botTeam, p.rec.botMode = botPid, b.level, team.ID, m.Mode()
 		p.rec.botRows, p.rec.botLobby, p.rec.botRoster = team.Rows[:], team.Lobby[:], team.Roster
+		p.rec.botTeams = []string{team.ID}
 	}
 	r.mu.Unlock()
 	logging.Notice("RELAY", "battle bot", aurora.Cyan(botPid), "("+m.Mode()+", level", b.level+", team", team.ID+")",
@@ -594,7 +595,25 @@ func (b *botSession) post(out *[]outPacket, body []byte, now time.Time) {
 		b.sendGame(out, botPost(true))
 		b.phase = bpLobby
 		b.sentTeam, b.sentGo, b.sentBundle, b.sentSideReady = false, false, false, false
+		b.nextTeam()
 	}
+}
+
+// nextTeam brings another team for the rematch (batch 105, owner: the bot rotates its teams). If none can be read it
+// keeps the one it has.
+func (b *botSession) nextTeam() {
+	team, extras, err := battlebot.PickTeam(b.rng, b.m.Anyone)
+	if err != nil {
+		logging.Warn("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "keeps its team:", err.Error())
+		return
+	}
+	b.team = team
+	b.ai.newTeam(team, extras)
+	if rc := b.p.rec; rc != nil {
+		rc.botTeams = append(rc.botTeams, team.ID)
+		rc.botRows, rc.botLobby, rc.botRoster = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...), team.Roster
+	}
+	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "brings team", team.ID, "for the rematch")
 }
 
 // closeLater ends the session with a GT2 Close after botCloseDelay.

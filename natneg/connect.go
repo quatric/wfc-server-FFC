@@ -184,13 +184,8 @@ func relayEndpointFor(moduleName string, sender, destination *NATNEGClient) (end
 // consoles' profiles (ffcplay; nothing when they do not resolve or no battle is open, e.g. a battle bot's session).
 // Memory only: the row is written when the battle ends.
 func noteBattleRelay(cookie uint32, sender, destination *NATNEGClient, state, why string) {
-	pa, okA := qr2.ProfileIDByAddr(sender.ServerIP)
-	pb, okB := qr2.ProfileIDByAddr(destination.ServerIP)
-	if !okA || !okB {
-		return
-	}
-	a, errA := strconv.ParseUint(pa, 10, 32)
-	b, errB := strconv.ParseUint(pb, 10, 32)
+	a, errA := strconv.ParseUint(sender.profile(), 10, 32) // batch 104: also when its QR2 session is gone already
+	b, errB := strconv.ParseUint(destination.profile(), 10, 32)
 	if errA != nil || errB != nil {
 		return
 	}

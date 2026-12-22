@@ -16,7 +16,7 @@ import (
 )
 
 func main() {
-	cfgPath := flag.String("config", "/etc/ffc/ffcbot.json", "config file")
+	cfgPath := flag.String("config", "/etc/ffcbot/ffcbot.json", "config file")
 	check := flag.Bool("check", false, "validate the config and secrets, connect to the database, then exit (no Discord connection)")
 	flag.Parse()
 	log.SetFlags(0) // journald adds timestamps

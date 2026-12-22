@@ -35,7 +35,7 @@ func TestBattleRelayColumns(t *testing.T) {
 	const host, guest = 600000206, 600000203
 	tr.reservedWith(host, guest, 3, database.BattleOrigin{})
 	tr.natnegRelay(guest, host, 0xabc, database.RelayStateFallback, "relay connection not up in time")
-	tr.natnegResult(host, guest, 1)
+	tr.natnegResult(0, host, guest, 1)
 	tr.recordWritten(0xdef, host, guest, "other.jsonl.gz") // not this session's cookie: queued as an update
 	tr.recordWritten(0xabc, guest, host, "20261220-040123_600000206_600000203.jsonl.gz")
 	*now = now.Add(20 * time.Second)
@@ -99,7 +99,7 @@ func TestReservedAnyone(t *testing.T) {
 	if b := tr.battles[[2]uint32{11, 12}]; b == nil || !b.b.ReservedAt.Equal(t0) {
 		t.Fatal("repeat restarted the battle")
 	}
-	tr.natnegResult(12, 11, 1)
+	tr.natnegResult(0, 12, 11, 1)
 	*now = now.Add(5 * time.Minute)
 	tr.closed(12)
 	drain(tr)

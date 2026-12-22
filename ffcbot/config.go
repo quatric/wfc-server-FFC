@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Config is /etc/ffc/ffcbot.json (non-secret). Secrets are files: the Discord bot token and the server's bot API key,
+// Config is /etc/ffcbot/ffcbot.json (non-secret). Secrets are files: the Discord bot token and the server's bot API key,
 // read from systemd credentials ($CREDENTIALS_DIRECTORY/discord-token, .../bot-api-key) when present, else from
 // TokenFile / APIKeyFile.
 type Config struct {
