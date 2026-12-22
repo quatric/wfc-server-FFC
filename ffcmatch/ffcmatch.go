@@ -142,7 +142,8 @@ type Config struct {
 	// BattleBotHosts (batch 84 v2, builder review): when non-empty, the bot joins only these host profile ids (friend
 	// battles and Battle with Anyone), for a scoped live test. Empty = any eligible host.
 	BattleBotHosts []uint32 `json:"battle_bot_hosts"`
-	// BattleBotDecisionMs: the longest the AI may take for one answer before the bot gives up. <= 0 = 5000.
+	// BattleBotDecisionMs: the longest the AI may take for one answer before the bot gives up; the AI itself is told
+	// to answer in 5/8 of it (relay/bot_ai.go thinkTime). <= 0 = 8000.
 	BattleBotDecisionMs int `json:"battle_bot_decision_ms"`
 	// BattleBotMemMB: address-space limit (RLIMIT_AS) of each AI process in MB. 0 = 512; < 0 = no limit.
 	BattleBotMemMB int `json:"battle_bot_mem_mb"`
@@ -171,10 +172,10 @@ const (
 	DefaultBattleBotMax         = 3
 	DefaultBattleBotJoinDelayMs = 2000
 	DefaultBattleBotBattles     = 3
-	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay111"        // batch 91: 1.11 (no duplicate end turn, idle guard)
+	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay112"        // batch 106: 1.12 (stronger, survives bad messages, time_ms)
 	DefaultBattleBotPack        = "/opt/ffc-replay/ffc_replay_usa.pack2" // the sparse, mapped pack (1.2+)
 	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
-	DefaultBattleBotDecisionMs  = 5000
+	DefaultBattleBotDecisionMs  = 8000
 	DefaultBattleBotMaxRounds   = 50
 	DefaultBattleBotCounterPick = "/opt/ffc-replay/repo/replay/counterpick/trio_model.npz"
 	DefaultBattleBotMemMB       = 512

@@ -299,13 +299,17 @@ func (d *aiDriver) do(op aiOp) error {
 		return d.buildTeam()
 	case aiChoose:
 		start := time.Now()
-		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level}, d.timeout)
+		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level,
+			"time_ms": thinkTime(d.timeout, battlebot.SimsRunning()).Milliseconds()}, d.timeout)
 		if err != nil {
 			return err
 		}
 		a, err := parseChoose(lines, botSide)
 		if err != nil {
 			return err
+		}
+		if note := aiTrouble(lines); note != "" {
+			logging.Warn("RELAY", "battle bot AI:", note)
 		}
 		a.seq = op.seq
 		d.mu.Lock()
@@ -314,6 +318,32 @@ func (d *aiDriver) do(op aiOp) error {
 		d.mu.Unlock()
 	}
 	return nil
+}
+
+// thinkTime is the time_ms of a choose (ffc_replay 1.12; older versions ignore it): the search stops at half of it, and
+// past all of it the AI answers with a quick move instead. It leaves room for that before timeout, when the bot gives
+// up. With several bot matches at once each move gets less, since they take turns on the one AI slot.
+func thinkTime(timeout time.Duration, matches int) time.Duration {
+	t := timeout * 5 / 8
+	if matches > 1 {
+		t = min(t, crowdedThinkTime)
+	}
+	return max(t, 500*time.Millisecond) // the least it takes
+}
+
+const crowdedThinkTime = 2 * time.Second
+
+// aiTrouble says when an answer was not the search's own choice ("" when it was).
+func aiTrouble(lines []Line) string {
+	for _, l := range lines {
+		if l.Type() == "warning" {
+			return "the search failed, a quick move instead: " + fmt.Sprint(map[string]any(l))
+		}
+		if l.Type() == "bot_done" && l.Str("how") == "fallback_end_turn" {
+			return "no move found, it ends its turn"
+		}
+	}
+	return ""
 }
 
 // wireIDs are the messages a choose answer may tell the bot to send.
