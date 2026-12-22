@@ -195,6 +195,9 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 	}
 	for _, a := range r.pingAddrs[p.cookie] {
 		key := a.String()
+		if old := r.links[key]; old != nil && old.outbound && old.pr != p {
+			r.dropLink(old) // batch 96: left over from an earlier attempt
+		}
 		if key == have.addrKey || r.links[key] != nil {
 			continue // the connected console itself, or the other one has started connecting
 		}
@@ -223,9 +226,9 @@ var liveTakeover = 5 * time.Second
 
 // mayClaim reports whether a console at addr may claim profile pid in match p (batch 82). Under the lock.
 func (r *Relay) mayClaim(p *pair, pid uint32, addr *net.UDPAddr) bool {
-	want := p.ipA
+	want, other := p.ipA, p.ipB
 	if pid == p.pidB {
-		want = p.ipB
+		want, other = p.ipB, p.ipA
 	}
 	if want == nil && !p.hasCookie {
 		return true // registered without addresses (tests, old callers): no basis to refuse
@@ -235,6 +238,9 @@ func (r *Relay) mayClaim(p *pair, pid uint32, addr *net.UDPAddr) bool {
 	}
 	if want != nil && want.Equal(addr.IP) {
 		return true
+	}
+	if want != nil && other != nil && other.Equal(addr.IP) {
+		return false // batch 96: the other player's address
 	}
 	if p.hasCookie {
 		for _, a := range r.pingAddrs[p.cookie] {

@@ -67,13 +67,17 @@ func TestSolveZeroSum(t *testing.T) {
 func TestLobbyRows(t *testing.T) {
 	b := make([]byte, 0x2d8)
 	for i, r := range []int{24, 108, 124, 10, 32} {
-		b[0xd4+4*i] = 1
-		b[0xd6+4*i] = byte(r)
+		b[0xf8+0x60*i+0x58] = byte(r)
+		b[0xf8+0x60*i+0x59] = 3 // the word's other bytes are not the species
 	}
 	if r, ok := LobbyRows(b); !ok || r != [5]int{24, 108, 124, 10, 32} {
 		t.Fatalf("%v %v", r, ok)
 	}
-	b[0xd6+4*4] = 24 // a repeat
+	b[0xf8+0x60*4+0x58] = 0 // four are enough
+	if r, ok := LobbyRows(b); !ok || r != [5]int{24, 108, 124, 10, 0} || len(trios(r)) != 4 {
+		t.Fatalf("four: %v %v", r, ok)
+	}
+	b[0xf8+0x60*4+0x58] = 24 // a repeat
 	if _, ok := LobbyRows(b); ok {
 		t.Fatal("repeated row accepted")
 	}

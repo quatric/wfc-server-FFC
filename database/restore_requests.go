@@ -339,6 +339,9 @@ const (
 	// ReasonRecentlyActive (batch 37, red team "restore squatting"): the friend code's own profile was active on this
 	// server within RecentlyActiveWindow, so whoever knows the code could be claiming someone else's: a mod reviews.
 	ReasonRecentlyActive = "old_profile_recently_active"
+	// ReasonAlreadyPlaying (batch 96): the fresh profile has already searched, battled or played online, so its save
+	// works with the id it has; the name alone does not show whose request this is: a mod reviews.
+	ReasonAlreadyPlaying = "profile_already_playing"
 )
 
 // SelfServiceRestore performs one self-service restore attempt atomically: see the package comment above.
@@ -469,6 +472,13 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return SelfServiceRestoreResult{}, err
 	} else if active {
 		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, ReasonRecentlyActive, "recently_active_review_limit")
+	}
+
+	// Batch 96: match_results, the older test for this, is not written by stock games.
+	if playing, err := playedOnline(ctx, tx, newPID); err != nil {
+		return SelfServiceRestoreResult{}, err
+	} else if playing {
+		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, ReasonAlreadyPlaying, "already_playing_review_limit")
 	}
 
 	over, err := c.deviceOverLimit(ctx, tx, candidate.UserId)
@@ -770,6 +780,19 @@ const queryOldProfileRecentlyActive = `SELECT
 			AND COALESCE(event_data->>'user_id', '') <> $3::bigint::text))) OR
 	EXISTS(SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = $1 AND new_user_id <> $3
 		AND created_at > LOCALTIMESTAMP - make_interval(secs => $2))`
+
+const queryPlayedOnline = `SELECT
+	EXISTS(SELECT 1 FROM ffc_searches WHERE profile_id = $1) OR
+	EXISTS(SELECT 1 FROM ffc_battles WHERE host_pid = $1 OR guest_pid = $1) OR
+	EXISTS(SELECT 1 FROM ffc_playtime_daily WHERE profile_id = $1 AND active_s > 0)`
+
+// playedOnline reports whether pid has searched, battled or played online here (batch 96). A save that needs a
+// restore is refused by its own game right after login, so it never has: 0 of the first 20 restores.
+func playedOnline(ctx context.Context, tx pgx.Tx, pid uint32) (bool, error) {
+	var played bool
+	err := tx.QueryRow(ctx, queryPlayedOnline, int64(pid)).Scan(&played)
+	return played, err
+}
 
 // oldProfileRecentlyActive reports whether the friend code's profile pid was active within RecentlyActiveWindow
 // (queryOldProfileRecentlyActive); userID is the console asking for the restore.

@@ -51,13 +51,19 @@ var (
 	botKind3Ms        = uint32(16)              // the "half round trip" the bot reports in DWC kind 3
 	botMenuDelay      = 700 * time.Millisecond  // bot's 0x100e3(01) after its command starts (the host's 0x100b9)
 	botActDelay       = 1800 * time.Millisecond // bot's command at the earliest this long after the 0x100b9
-	botStall          = 20 * time.Second        // the bot's turn and nothing moves for this long: give up
-	botOverWait       = 30 * time.Second        // the AI saw a knockout, the console has not ended the battle: give up
-	botCloseDelay     = 1500 * time.Millisecond // after the bot's quit 0x100b2, before GT2 Close
-	botCloseWait      = 3 * time.Second         // Close sent, Closed never came: drop the link
-	botSilence        = 30 * time.Second        // nothing from the host for this long: end
-	botConnectWait    = 60 * time.Second        // registered, the host never connected: end
-	botMaxSession     = 90 * time.Minute
+	// The bot's turn, and the console has not asked for its next command for this long: give up. An attack or the effects
+	// at the end of a turn play for up to 24 s in the relay records; a console that is gone falls silent (botSilence).
+	botStall = 45 * time.Second
+	// The battle is over for the AI. Consoles then say nothing until a player picks rematch (0x100b2) or leaves, up to 37 s
+	// in the records and as long as the player likes. botOverNudge: the console asked for a command and is still waiting,
+	// so it does not think the battle is over: end the turn, as the game itself would. botOverWait: close.
+	botOverNudge   = 90 * time.Second
+	botOverWait    = 10 * time.Minute
+	botCloseDelay  = 1500 * time.Millisecond // after the bot's quit 0x100b2, before GT2 Close
+	botCloseWait   = 3 * time.Second         // Close sent, Closed never came: drop the link
+	botSilence     = 30 * time.Second        // nothing from the host for this long: end
+	botConnectWait = 60 * time.Second        // registered, the host never connected: end
+	botMaxSession  = 90 * time.Minute
 )
 
 // Message ids the bot reads or sends (US layout; the ids are the same in both regions).
@@ -85,7 +91,7 @@ type botPhase int
 const (
 	bpHandshake botPhase = iota // GT2 up, waiting for DWC kinds 2 and 4
 	bpLobby                     // 0x100b3 / 0x100b4 / 0x100b1
-	bpBattle                    // from the host's 0x100ba bundle to 0x100e5
+	bpBattle                    // from the host's 0x100ba bundle to a 0x100e5 (give-up) or 0x100b2 (after a knockout)
 	bpPost                      // 0x100b2 exchange
 	bpClosing
 )
@@ -129,6 +135,7 @@ type botSession struct {
 	plan       [][]byte  // AI-chosen messages still to send, one per bot command
 	cmdOpen    bool      // the host's 0x100b9 opened a command that is (or may be) the bot's
 	cmdAt      time.Time // ... when
+	menuAt     time.Time // the bot opened its menu for that command
 	menuSent   bool      // the bot's 0x100e3(01) for the open command
 	lastMove   time.Time // last progress in a bot turn (stall guard)
 	simOver    bool      // the AI says the battle is over (knockout / draw)
@@ -278,8 +285,7 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 	switch id {
 	case idReady:
 		if b.phase != bpLobby {
-			b.abort(out, "0x100b3 outside the lobby")
-			return
+			return // batch 96: some consoles repeat it all through a battle (5 of 21 records); opponents ignore it
 		}
 		if !b.sentReady {
 			b.sentReady = true
@@ -298,6 +304,8 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			if !b.m.Anyone {
 				if opp, ok := battlebot.LobbyRows(body); ok {
 					b.ai.pick(opp)
+				} else {
+					b.ai.setPickNote("no counter-pick: the host's preview was not readable")
 				}
 			}
 			b.sendWanted(out)
@@ -392,8 +400,10 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 		}
 		b.endBattle(out, body)
 	case idPost:
-		if b.phase == bpBattle && b.simOver {
-			b.endBattle(out, nil) // a knockout the host did not announce with 0x100e5: the post-battle exchange starts
+		if b.phase == bpBattle {
+			// Batch 96: a knockout. Consoles never announce one: the next message is this one, from a player who picked
+			// rematch. The bot asks its AI only on its own turn, so it may not know yet.
+			b.endBattle(out, nil)
 		}
 		b.post(out, body, now)
 	default:
@@ -492,22 +502,17 @@ func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
 			b.abort(out, "the AI wants to act during the host's command")
 			return
 		}
-		b.actorKnown, b.botActs, b.plan, b.lastMove = true, true, a.wires, now
+		b.actorKnown, b.botActs, b.plan, b.lastMove, b.simOver = true, true, a.wires, now, false
 	case a.end == "turn":
 		if b.actorKnown && b.botActs {
 			b.abort(out, "the AI and the console disagree about whose turn it is")
 			return
 		}
-		b.actorKnown, b.botActs, b.cmdOpen = true, false, false
-	default: // ko / draw: the consoles end the battle themselves
+		b.actorKnown, b.botActs, b.cmdOpen, b.simOver = true, false, false, false
+	default:
+		// ko / draw: the consoles end the battle themselves. Batch 96: the bot answers their 0x100b9 and says nothing more,
+		// as a console does after a knockout; tick has the rare case where the console still waits for a command.
 		b.simOver, b.plan, b.overAt = true, nil, now
-		if b.actorKnown && b.botActs {
-			// Over during the bot's own turn with no command left: the game ended the turn by itself and the knockout
-			// (or draw) happens in the turn-end effects, which the console only plays after the bot's 0x100e4. If the
-			// console asks for another command, the bot ends its turn; if the bot's last attack was the knockout, the
-			// console sends 0x100e5 instead.
-			b.plan = [][]byte{binary.LittleEndian.AppendUint32(nil, idEndTurn)}
-		}
 		logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "AI says the battle is over:", a.end, "winner side", aurora.Cyan(a.winner))
 	}
 }
@@ -518,13 +523,13 @@ func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
 		return
 	}
 	if !b.menuSent {
-		if now.Before(b.cmdAt.Add(botMenuDelay)) {
-			return
+		if len(b.plan) == 0 || now.Before(b.cmdAt.Add(botMenuDelay)) {
+			return // batch 96: not before the AI has a command; its answer may be that the battle is over
 		}
-		b.menuSent = true
+		b.menuSent, b.menuAt = true, now
 		b.sendGame(out, botMsg(idMenu, 1))
 	}
-	if len(b.plan) == 0 || now.Before(b.cmdAt.Add(botActDelay)) {
+	if len(b.plan) == 0 || now.Before(b.cmdAt.Add(botActDelay)) || now.Before(b.menuAt.Add(botActDelay-botMenuDelay)) {
 		return
 	}
 	w := b.plan[0]
@@ -543,16 +548,12 @@ func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
 	}
 }
 
-// endBattle handles the battle's 0x100e5: body +4 winning side, +8 gave up.
+// endBattle handles the end of the battle: the host's 0x100e5 (it gave up; body +4 winning side), or nil after a
+// knockout.
 func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.phase = bpPost
 	b.queue = b.queue[:0]
 	b.plan, b.cmdOpen = nil, false
-	if len(body) >= 12 && body[8] == 0 && !b.gaveUp {
-		// Knockout: both consoles reach it in lockstep and both send 0x100e5. The bot cannot see it coming, so it echoes
-		// the host's verdict. (Not yet seen in a record: every recorded battle ended in a give-up.)
-		b.sendGame(out, frameBody(append([]byte(nil), body...)))
-	}
 	b.rematch = !b.gaveUp && b.battles < b.maxBattles && b.ai.failed() == ""
 	b.sentPost, b.sentPost2 = false, false
 	winner := -1
@@ -678,11 +679,15 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 	}
 	if b.phase == bpBattle {
 		b.botCommand(out, now)
-		if b.actorKnown && b.botActs && !b.simOver && now.Sub(b.lastMove) > botStall {
+		if b.actorKnown && b.botActs && !b.simOver && !b.cmdOpen && now.Sub(b.lastMove) > botStall {
 			b.abort(out, "the bot's turn stalled")
 		}
+		if b.simOver && b.cmdOpen && b.botActs && now.Sub(b.overAt) > botOverNudge {
+			b.cmdOpen, b.botActs = false, false
+			b.sendGame(out, append(botMsg(idEndTurn), botMsg(idMenu, 0)...))
+		}
 		if b.simOver && now.Sub(b.overAt) > botOverWait {
-			b.abort(out, "the battle is over for the AI but the console never ended it")
+			b.closeLater(now, "nobody went on after the battle")
 		}
 	}
 	kept := b.queue[:0]

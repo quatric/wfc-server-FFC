@@ -20,6 +20,7 @@ var (
 	fallbackFor    = 30 * time.Minute
 	fallbackGTWait = 12 * time.Second // DWC drops a connection after 20 s with nothing received
 	fallbackMax    = 4096
+	fallbackSettle = 5 * time.Second
 )
 
 var (
@@ -76,7 +77,18 @@ func failureCounts(heard bool) bool {
 
 // ReportFailed is natneg's report of a relayed session that failed for a console (batch 79; batch 92: only a mark when
 // relay_fallback allows it).
+//
+// Batch 96: with "server" the question is asked fallbackSettle after the report, when the other console's own pings have
+// had time to arrive.
 func ReportFailed(cookie, a, b uint32, why string) {
+	if ffcmatch.GetConfig().RelayFallbackMode() == ffcmatch.RelayFallbackServer {
+		time.AfterFunc(fallbackSettle, func() { reportFailed(cookie, a, b, why) })
+		return
+	}
+	reportFailed(cookie, a, b, why)
+}
+
+func reportFailed(cookie, a, b uint32, why string) {
 	heard := false
 	if r := Default(); r != nil {
 		heard = r.Heard(cookie)

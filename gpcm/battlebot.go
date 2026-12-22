@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"wwfc/battlebot"
@@ -69,7 +70,8 @@ func (g *GameSpySession) botAddFriend(bot uint32) {
 
 // isActiveBotFor reports whether pid is a live bot this session may see (switch on, listed id, FFC).
 func (g *GameSpySession) isActiveBotFor(pid uint32) bool {
-	return g.GameName == ffcGameName && battlebot.IsBot(pid)
+	// Batch 96 (owner): not to a console the bot does not play, or its player waits in a room nobody joins.
+	return g.GameName == ffcGameName && botGameCodes[g.GameCode] && battlebot.IsBot(pid)
 }
 
 // maybeStartBattleBot is called when g's GP status becomes 6 (hosting a friend battle): if one of its mutual friends is
@@ -99,16 +101,91 @@ type botLoopHooks struct {
 	reserveSearch func() uint64
 }
 
-// startBattleBot claims a bot seat for host and runs the reservation (in its own goroutine).
-func startBattleBot(host, bot uint32, h botLoopHooks) {
-	m, err := battlebot.Begin(host, bot)
-	if err != nil {
-		if err != battlebot.ErrBusy && err != battlebot.ErrCooldown && err != battlebot.ErrNotHost {
-			logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
-		}
-		return
+// Batch 96: hosts the bot is waiting to join (one loop each). The DS reports that it is hosting only at the start, so a
+// bot turned away then (just played this host, every seat taken, AI not tested yet, a friend online) looks again.
+var (
+	botWaitEvery = 5 * time.Second
+	botWaitTries = 120 // 10 minutes
+	botWaiting   = map[uint32]bool{}
+	botWaitMu    sync.Mutex
+)
+
+func botWaitClaim(host uint32) bool {
+	botWaitMu.Lock()
+	defer botWaitMu.Unlock()
+	if botWaiting[host] {
+		return false
 	}
-	botReserve(m, h)
+	botWaiting[host] = true
+	return true
+}
+
+func botWaitRelease(host uint32) {
+	botWaitMu.Lock()
+	delete(botWaiting, host)
+	botWaitMu.Unlock()
+}
+
+// startBattleBot claims a bot seat for host, as soon as nothing temporary is in the way and while it keeps hosting, and
+// runs the reservation (in its own goroutine).
+func startBattleBot(host, bot uint32, h botLoopHooks) {
+	if m := waitBotSeat(host, bot, h); m != nil {
+		botReserve(m, h)
+	}
+}
+
+func waitBotSeat(host, bot uint32, h botLoopHooks) *battlebot.Match {
+	if !botWaitClaim(host) {
+		return nil
+	}
+	defer botWaitRelease(host)
+	last := ""
+	for try := 0; try < botWaitTries; try++ {
+		if try > 0 {
+			h.sleep(botWaitEvery)
+			if botHostGone(host, bot) != "" {
+				return nil
+			}
+		}
+		why := ""
+		if friend := otherFriendOnline(host); friend != 0 {
+			why = "mutual friend " + uintStr(friend) + " is online"
+		} else {
+			m, err := battlebot.Begin(host, bot)
+			switch err {
+			case nil:
+				return m
+			case battlebot.ErrBusy, battlebot.ErrNotHost:
+				return nil
+			case battlebot.ErrCooldown, battlebot.ErrFull, battlebot.ErrAINotReady, battlebot.ErrSimFull:
+				why = err.Error()
+			default:
+				logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
+				return nil
+			}
+		}
+		if why != last {
+			logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "waiting to join:", why)
+			last = why
+		}
+	}
+	return nil
+}
+
+// botHostGone says why host is no longer hosting a friend battle for bot ("" while it is).
+func botHostGone(host, bot uint32) string {
+	mutex.Lock()
+	defer mutex.Unlock()
+	s, ok := sessions[host]
+	switch {
+	case !ok || !s.LoggedIn:
+		return "the host logged out"
+	case !strings.HasPrefix(s.Status, "|s|6|"):
+		return "the host stopped hosting"
+	case !s.isFriendAuthorized(bot):
+		return "the bot is no longer the host's friend"
+	}
+	return ""
 }
 
 // botReserve waits the join delay, then sends the bot's RESERVATION to the host until it answers (RESV_OK moves the
@@ -148,18 +225,7 @@ func botReserve(m *battlebot.Match, h botLoopHooks) {
 // botHostReady checks the host is still hosting a friend battle for the bot. stop != "" ends the match; ready=false
 // waits (its QR2 session is not there yet, or it has not had its own lookup answered: its DS would say RESV_WAIT).
 func botHostReady(host, bot uint32, try int, hostState func(uint32) (qr2.BotHostState, bool)) (ready bool, stop string) {
-	mutex.Lock()
-	s, ok := sessions[host]
-	switch {
-	case !ok || !s.LoggedIn:
-		stop = "the host logged out"
-	case !strings.HasPrefix(s.Status, "|s|6|"):
-		stop = "the host stopped hosting"
-	case !s.isFriendAuthorized(bot):
-		stop = "the bot is no longer the host's friend"
-	}
-	mutex.Unlock()
-	if stop != "" {
+	if stop = botHostGone(host, bot); stop != "" {
 		return false, stop
 	}
 	st, ok := hostState(host)

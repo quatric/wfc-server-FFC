@@ -230,7 +230,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   count, a range no player can hold; one is enough), `battle_bot_max` (3: bot matches AND AI processes at once),
   `battle_bot_join_delay_ms` (2000), `battle_bot_battles` (3: then the bot answers "quit"), `battle_bot_level`
   ("hard"; easy | normal | hard, "boss" = hard), `battle_bot_name` ("FFC Bot", ASCII, max 8), `battle_bot_sim`
-  (/opt/ffc-replay/ffc_replay), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack), `battle_bot_teams`
+  (/opt/ffc-replay/ffc_replay111; 1.10 is the oldest that may run), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
   ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
   `battle_bot_decision_ms` (5000), `battle_bot_mem_mb` (512, RLIMIT_AS per AI process; -1 = none),
   `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0). Needs the relay running (`relay_listen_addr`,
@@ -240,7 +240,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   RLIMIT_AS, own TMPDIR. Every setup/battle message of both sides goes in (`msg`), the bot asks `choose` after the
   setups and on each of its turns and sends exactly the returned bytes (0x100c9 + 0x100d7 = two commands, one per
   0x100b9). The keepalive runs on its own while the AI thinks. AI start failure, death, an answer slower than
-  battle_bot_decision_ms, an unexpected answer, a turn disagreement with the console, or a bot turn stalled 20 s ->
+  battle_bot_decision_ms, an unexpected answer, a turn disagreement with the console, or a bot turn stalled 45 s ->
   0x100e5 give-up (or a GT2 Close in the lobby) and the session ends.
 - Team: every match picks one pool entry at random (all lists of all files; the 150 tournament teams by default).
   `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
@@ -269,9 +269,8 @@ Every game message of a relayed match is checked against what a stock DS sends (
 - **Enforced:** the framing, and the sizes and fixed values of the messages the relay re-lays (`relay/xplay`). The match
   ends for both consoles with `end_reason` `invalid_message`. Unreliable packets other than DWC's match commands are
   dropped and the match goes on. Batch 93: DWC messages of kinds 1-4 only, within the DS's own sizes.
-- **Log only:** message types outside the 14 seen live, sizes, sides, turn order, zones, species, at most 3 vivosaurs,
-  rank, name, flags, combatant ids, skill slots, rotations. The first hit per rule, console and match
-  is logged ("message check: ..."), all are counted in the record's `check_hits`; the message still goes through.
+- Other checks compare the messages with what the game sends: the first difference per rule, console and match is logged
+  ("message check: ...") and all are counted in the record's `check_hits`.
 - Before enforcing a rule, run it over fresh records:
   `FFC_RELAY_RECORDS=<dir of *.jsonl.gz> go test ./relay -run TestMessageChecksOnRecords -v`.
 - `relay_fallback` (`ffc_match.json`, read live) sets when a pair whose relayed match

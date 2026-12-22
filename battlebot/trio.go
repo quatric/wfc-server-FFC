@@ -173,12 +173,17 @@ func sortTrio(t *[3]int) { sort.Ints(t[:]) }
 
 // trios lists the 3-of-5 choices of five rows (sorted, in itertools.combinations order).
 func trios(five [5]int) [][3]int {
-	s := five
-	sort.Ints(s[:])
+	var s []int
+	for _, r := range five {
+		if r != 0 { // batch 96: 0 = an empty slot of a team of three or four
+			s = append(s, r)
+		}
+	}
+	sort.Ints(s)
 	var out [][3]int
-	for i := 0; i < 5; i++ {
-		for j := i + 1; j < 5; j++ {
-			for k := j + 1; k < 5; k++ {
+	for i := range s {
+		for j := i + 1; j < len(s); j++ {
+			for k := j + 1; k < len(s); k++ {
 				out = append(out, [3]int{s[i], s[j], s[k]})
 			}
 		}
@@ -362,20 +367,27 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	return out, note, nil
 }
 
-// LobbyRows reads the five vivosaur rows of a console's 0x100b4 lobby body (the (1, row) pairs at +0xd4).
+// LobbyRows reads the species rows of a US console's 0x100b4 lobby body: the low byte of +0x58 of its five 0x60-byte
+// vivosaur records at +0xf8 (0 = an empty slot; three are enough). Batch 96: the (1, row) pairs at +0xd4, read before,
+// are not what the player brings: 31 of 96 recorded previews differ there.
 func LobbyRows(body []byte) ([5]int, bool) {
+	const first, size, species = 0xf8, 0x60, 0x58
 	var r [5]int
-	if len(body) < 0xe8 {
+	if len(body) != first+5*size {
 		return r, false
 	}
-	seen := map[int]bool{}
-	for i := 0; i < 5; i++ {
-		row := int(binary.LittleEndian.Uint16(body[0xd6+4*i:]))
-		if binary.LittleEndian.Uint16(body[0xd4+4*i:]) != 1 || row <= 0 || row > maxRow || seen[row] {
-			return r, false
+	seen, n := map[int]bool{}, 0
+	for i := range r {
+		row := int(body[first+size*i+species])
+		if row == 0 {
+			continue
+		}
+		if row > maxRow || seen[row] {
+			return [5]int{}, false
 		}
 		seen[row] = true
 		r[i] = row
+		n++
 	}
-	return r, true
+	return r, n >= 3
 }
