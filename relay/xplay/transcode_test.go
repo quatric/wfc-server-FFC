@@ -22,6 +22,9 @@ func buildUS(id uint32, idx uint32) []byte {
 	}
 	binary.LittleEndian.PutUint32(b[0:4], id)
 	binary.LittleEndian.PutUint32(b[4:8], idx)
+	if id == msgD1 {
+		binary.LittleEndian.PutUint32(b[n-4:], 0) // the game always sends 0
+	}
 	return b
 }
 
@@ -219,5 +222,25 @@ func TestDropAndPassthrough(t *testing.T) {
 	}
 	if _, ok := TranscodeMessage(buildUS(msgD1, 0)[:50], US, US); ok {
 		t.Fatal("same-region short known message must be refused")
+	}
+}
+
+// Batch 92: a 0x100d1 whose fixed last word is not 0 is refused for every region pair.
+func TestFixedWordRefused(t *testing.T) {
+	for _, reg := range []Region{US, JP} {
+		n, _ := MessageSize(msgD1, reg)
+		for _, to := range []Region{US, JP} {
+			for off := n - 4; off < n; off++ {
+				b := make([]byte, n)
+				binary.LittleEndian.PutUint32(b, msgD1)
+				if _, ok := TranscodeMessage(b, reg, to); !ok {
+					t.Fatalf("%v->%v: a stock message was refused", reg, to)
+				}
+				b[off] = 1
+				if _, ok := TranscodeMessage(b, reg, to); ok {
+					t.Fatalf("%v->%v: byte %#x set and still forwarded", reg, to, off)
+				}
+			}
+		}
 	}
 }

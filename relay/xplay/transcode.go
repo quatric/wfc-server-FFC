@@ -148,7 +148,8 @@ func runScript(dst, src []byte, from, to Region, segs []seg) bool {
 
 // TranscodeMessage converts one reassembled app message from the sender's region to the receiver's. It
 // returns the (possibly rewritten) body with ok=true to forward, or ok=false to drop it: a known message
-// with the wrong size for the sender's region, or a 0x100b4 whose entry index is out of range (SEC-175).
+// with the wrong size for the sender's region, a 0x100b4 whose entry index is out of range (SEC-175), or (batch 92) a
+// 0x100d1 whose fixed last word differs from what the game sends.
 // Messages identical in both games, and any unknown id, pass through unchanged.
 //
 // Batch 82: the same checks now run for same-region matches too (from == to): a known message of the wrong size or
@@ -156,8 +157,8 @@ func runScript(dst, src []byte, from, to Region, segs []seg) bool {
 // always NUL-terminates them. Before, same-region traffic passed unchecked, so a crafted message reached a stock
 // opponent as sent.
 func TranscodeMessage(body []byte, from, to Region) ([]byte, bool) {
-	if len(body) < 8 {
-		return body, true
+	if len(body) < 4 {
+		return body, len(body) == 0 // a keepalive has no body; anything else needs an id
 	}
 	id := binary.LittleEndian.Uint32(body[0:4])
 	if id == msgName {
@@ -167,11 +168,15 @@ func TranscodeMessage(body []byte, from, to Region) ([]byte, bool) {
 	if !ok {
 		return body, true // identical layout in both games
 	}
+	if len(body) != sizeOf(sp.segs, from) {
+		return nil, false // malformed for the sender's region
+	}
 	if sp.clampIdx && binary.LittleEndian.Uint32(body[4:8]) > 4 {
 		return nil, false // SEC-175: out-of-range entry index
 	}
-	if len(body) != sizeOf(sp.segs, from) {
-		return nil, false // malformed for the sender's region
+	if id == msgD1 && binary.LittleEndian.Uint32(body[len(body)-4:]) != 0 {
+		// Batch 92: the game always sends 0 here.
+		return nil, false
 	}
 	if from == to {
 		return terminateText(body, from, sp.segs), true // checked; same layout, every other byte left as sent

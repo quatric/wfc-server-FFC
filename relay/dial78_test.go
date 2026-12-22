@@ -51,14 +51,14 @@ func TestDialFallbackReachesListeningHost(t *testing.T) {
 		_, _ = c.conn.Write(natPing(3, cookie, 0))
 		c.waitFor(t, "ping reply", func(d []byte) bool { return isNatneg(d) })
 	}
-	client.handshake()                           // the joining console connects
-	client.sendApp(frame(0x34, []byte{1, 2, 3})) // queued for the host until it is reached
-	host.hostAccept(t, "100")                    // the relay connects to the waiting host
-	if _, got := host.recvApp(); !bytes.Equal(got, frame(0x34, []byte{1, 2, 3})) {
+	client.handshake()             // the joining console connects
+	client.sendApp(gm(0x100b9, 1)) // queued for the host until it is reached
+	host.hostAccept(t, "100")      // the relay connects to the waiting host
+	if _, got := host.recvApp(); !bytes.Equal(got, gm(0x100b9, 1)) {
 		t.Fatalf("host got %x", got)
 	}
-	host.sendApp(frame(0x35, []byte{9}))
-	if _, got := client.recvApp(); !bytes.Equal(got, frame(0x35, []byte{9})) {
+	host.sendApp(gm(0x100b6, 2))
+	if _, got := client.recvApp(); !bytes.Equal(got, gm(0x100b6, 2)) {
 		t.Fatalf("client got %x", got)
 	}
 }

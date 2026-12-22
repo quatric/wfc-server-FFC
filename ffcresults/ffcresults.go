@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"wwfc/battlebot"
@@ -191,6 +192,14 @@ func hasBot(s Summary) bool {
 			return true
 		}
 	}
+	// Batch 91: a summary without legs (no battle exported) still names both profiles in the record name
+	// (<date>-<time>_<pid>_<pid>).
+	parts := strings.Split(s.Record, "_")
+	for _, p := range parts[1:] {
+		if v, err := strconv.ParseUint(p, 10, 32); err == nil && (battlebot.ValidBotPID(uint32(v)) || battlebot.Listed(uint32(v))) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -332,7 +341,7 @@ func sideOf(role [2]int, want int) int {
 
 // Stats counts one import run.
 type Stats struct {
-	Files, Battles, Changed, Linked, SkippedBot, Failed int
+	Files, Battles, Changed, Linked, SkippedBot, SkippedEmpty, Failed int
 }
 
 // Import imports each summary file. A file that fails is reported on out and counted; the others still import.
@@ -348,6 +357,10 @@ func Import(st Store, paths []string, out io.Writer, now time.Time) Stats {
 		}
 		if hasBot(s) {
 			n.SkippedBot++
+			continue
+		}
+		if len(s.Battles) == 0 {
+			n.SkippedEmpty++ // batch 91: a session with no battle (e.g. a bot match whose AI never started): nothing to store
 			continue
 		}
 		file := s.Record + ".jsonl.gz"

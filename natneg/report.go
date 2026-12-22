@@ -52,7 +52,7 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 		// Batch 79: a relayed attempt that failed sends this pair's retry direct, as soon as the first console
 		// reports it (relay.MarkDirect; cross-region pairs are never sent direct, see relayEndpointFor).
 		if session.RelayEndpoint != "" && result != 1 {
-			markRelayFailed(client.ServerIP, connecting.ServerIP)
+			markRelayFailed(session.Cookie, client.ServerIP, connecting.ServerIP)
 		}
 		client.ConnectingIndex = clientIndex
 		client.ConnectAck = false
@@ -94,8 +94,9 @@ func isValidIPv4Port(s string) bool {
 	return err == nil && p >= 0 && p <= 0xffff
 }
 
-// markRelayFailed resolves the two consoles' profiles and marks the pair to go direct next time (batch 79).
-func markRelayFailed(addrA, addrB string) {
+// markRelayFailed resolves the two consoles' profiles and marks the pair to go direct next time (batch 79),
+// as far as relay_fallback allows it (batch 92).
+func markRelayFailed(cookie uint32, addrA, addrB string) {
 	pa, okA := qr2.ProfileIDByAddr(addrA)
 	pb, okB := qr2.ProfileIDByAddr(addrB)
 	if !okA || !okB {
@@ -104,6 +105,6 @@ func markRelayFailed(addrA, addrB string) {
 	a, errA := strconv.ParseUint(pa, 10, 32)
 	b, errB := strconv.ParseUint(pb, 10, 32)
 	if errA == nil && errB == nil {
-		relay.MarkDirect(uint32(a), uint32(b), "natneg reported a failed relayed connection")
+		relay.ReportFailed(cookie, uint32(a), uint32(b), "natneg reported a failed relayed connection")
 	}
 }

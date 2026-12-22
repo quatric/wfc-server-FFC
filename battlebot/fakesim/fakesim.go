@@ -6,7 +6,7 @@
 // the bot's batch 83 template, with the requested side, seed and name); "choose" follows the turn rule (a side keeps
 // the turn until its 0x100e4; who starts alternates per battle, from FAKE_FIRST) and answers move + attack
 // (0x100c9 + 0x100d7) for the first command of a turn, then end turn (0x100e4); after FAKE_KO_TURNS end turns the
-// battle is a knockout. FAKE_MODE makes it misbehave: die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
+// battle is a knockout. FAKE_MODE makes it misbehave: stalled, die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
 // bad_wire. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
 package fakesim
 
@@ -173,7 +173,7 @@ func Main() {
 				emit(map[string]any{"type": "choice", "kind": "attack", "ms": 0.1})
 				emit(map[string]any{"type": "wire", "id": "0x100c9", "hex": side1(moveHex, side)})
 				emit(map[string]any{"type": "wire", "id": "0x100d7", "hex": side1(atkHex, side)})
-				emit(map[string]any{"type": "bot_done"})
+				emit(map[string]any{"type": "bot_done", "stalled": mode == "stalled"})
 			default:
 				emit(map[string]any{"type": "wire", "id": "0x100e4", "hex": endHex})
 				emit(map[string]any{"type": "bot_done", "how": "auto_end_turn"})

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 	"wwfc/relay/gt2"
 	"wwfc/relay/xplay"
@@ -42,6 +43,7 @@ type pair struct {
 	fellBack    bool        // batch 79: this pair was marked to go direct next time
 	ipA, ipB    net.IP      // batch 82: the public IP natneg saw for each profile (nil = not known)
 	bot         *botSession // batch 83: the relay itself plays slot 1 (pidB, a battle bot); nil for two consoles
+	checks      matchChecks // batch 92: message checks (msgcheck.go)
 }
 
 // Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
@@ -219,7 +221,7 @@ func isClientChallenge(d []byte, prefixLen int) bool {
 func (r *Relay) SameRegionAllowed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return !time.Now().Before(r.pauseUntil)
+	return !time.Now().Before(r.pauseUntil) || ffcmatch.GetConfig().RelayFallbackMode() == ffcmatch.RelayFallbackOff
 }
 
 // judge counts a match's outcome once for the safety switch. Called under the lock from tick.
@@ -238,6 +240,9 @@ func (r *Relay) judge(p *pair, now time.Time) {
 		return
 	}
 	p.judged = true
+	if !failureCounts(r.heardPair(p)) {
+		return // batch 92, relay_fallback
+	}
 	r.fails++
 	logging.Warn("RELAY", "a relayed match did not connect", r.fails, "in a row")
 	if r.fails >= breakerTrips {
@@ -454,9 +459,7 @@ func (r *Relay) tick(now time.Time) (out []outPacket) {
 				}
 			}
 			delete(r.active, p)
-			if p.hasCookie {
-				delete(r.pingAddrs, p.cookie)
-			}
+			r.forgetPings(p)
 			rc := p.rec
 			p.rec = nil // no link can reach it now; write it off the lock
 			if rc != nil && rc.connected && !rc.done {

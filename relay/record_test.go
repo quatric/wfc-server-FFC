@@ -34,10 +34,10 @@ func TestRelayRecordsMatch(t *testing.T) {
 	us.handshake()
 	jp.handshake()
 
-	payload := frame(0x12, usTeamPacket(3, 0xA1B2C3D4))
+	payload := frame(0, usTeamPacket(3, 0xA1B2C3D4))
 	us.sendApp(payload)
 	jp.recvApp()
-	back := frame(0x34, []byte{0x00, 0x02, 0x00, 0x00, 0xbe, 0xef})
+	back := frame(0, []byte{0x00, 0x02, 0x00, 0x00, 0xbe, 0xef})
 	jp.sendApp(back)
 	us.recvApp()
 	time.Sleep(50 * time.Millisecond) // let the last acks land

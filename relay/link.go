@@ -562,11 +562,17 @@ func (l *link) recvUnreliable(p []byte, out *[]outPacket) {
 
 // forwardMessage hands a complete message to the peer link, or holds it if the peer is not up yet. kind 1 is
 // game data (transcoded); DWC kinds 2-4 are the console's own matchmaking traffic (passed through). For an
-// unreliable message kind is 1 (always game data).
+// unreliable message kind is 1; only DWC's match commands are passed on (batch 92).
 func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]outPacket) {
 	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
 	now := time.Now()
 	l.rec().messageHeld(l.idx, reliable, kind, msg, now, l.curHold)
+	if kind == 1 && l.pr != nil && l.idx >= 0 && l.idx <= 1 {
+		l.pr.checkGameMessage(l.idx, l.region, reliable, msg) // batch 92
+	}
+	if !reliable && !isMatchCommand(msg) {
+		return // batch 92: not from the game. A lost unreliable packet is normal, so the match goes on
+	}
 	if l.pr != nil && l.pr.bot != nil && l.idx == 0 {
 		l.pr.bot.receive(reliable, kind, msg, out) // batch 83: the bot is the other side
 		return
@@ -596,7 +602,7 @@ func (l *link) sendMessage(out *[]outPacket, m queuedMsg) {
 	data := m.data
 	if m.kind == 1 { // game data; DWC kinds 2-4 pass through untouched
 		var bad bool
-		data, bad = transcodeAppPayload(m.data, m.src, l.region)
+		data, bad = transcodeAppPayload(m.data, m.reliable, m.src, l.region)
 		if bad {
 			// Batch 82: a malformed known message (wrong size, out-of-range index) is never passed on. Dropping it
 			// alone would leave the two consoles out of step, so the match is ended cleanly for both.
@@ -649,6 +655,9 @@ func (l *link) flushQueued(out *[]outPacket) {
 	q := l.queued
 	l.queued = nil
 	for _, m := range q {
+		if l.dead {
+			return // batch 92: an earlier one was refused and ended the match
+		}
 		l.sendMessage(out, m)
 	}
 }
@@ -689,25 +698,89 @@ func (l *link) refreshAck(m *outMsg) {
 // endianness). Until then this is the best-known framing (the one that worked live).
 const frameKindApp = 1
 
-// transcodeAppPayload walks the app framing and converts each message for the peer's region via
-// xplay.TranscodeMessage: a message whose layout differs US<->JP is re-laid, a same-layout message is
-// forwarded unchanged, and a known message that is malformed (or a 0x100b4 with an out-of-range index) is
-// dropped rather than forwarded corrupt. A non-app frame is forwarded verbatim, and anything whose framing
-// cannot be parsed is passed through untouched. The length written back includes the 4-byte header.
-// knownGameIDs are the battle message ids seen in real FFC battles and the decomp's message map. Batch 82 logs the
-// first sighting of any other id (log only, not enforced) so a later batch can refuse unknown ids safely.
-var knownGameIDs = map[uint32]bool{
-	0x100b2: true, 0x100b4: true, 0x100b9: true, 0x100ba: true, 0x100c9: true, 0x100d1: true,
-	0x100d7: true, 0x100e4: true, 0x100e5: true, 0x100e6: true, 0x1013e: true, 0x100fa: true,
+// appFrame is one app message of a payload: [u8 1][u8 type][u16 len incl. the 4-byte header][body].
+type appFrame struct {
+	typ  byte   // 0 = game message, 1 = the game's keepalive (no body)
+	body []byte // from the id on
 }
 
+// matchCommandMagic starts DWC's own unreliable match commands, which the DS handles below the game: [8 bytes magic]
+// [u8 command]..., at least matchCommandMin bytes. 0x83, the host's connection polling, is the one seen in battles.
+var matchCommandMagic = []byte{0xbb, 0x49, 0xcc, 0x4d, 0x5a, 0, 0, 0}
+
+const (
+	matchCommandMin  = 20
+	matchCommandPoll = 0x83
+	pollSize         = 32 // in both regions
+)
+
+func isMatchCommand(p []byte) bool {
+	return len(p) >= matchCommandMin && bytes.HasPrefix(p, matchCommandMagic)
+}
+
+// splitFrames parses a payload of kind 1 strictly (batch 92). Reliable: one or more frames, each of kind 1 and type 0
+// or 1 with a length that fits, up to exactly the end of the payload; a game message always has an id. Unreliable:
+// only a match command (verbatim: not app traffic). That is all a stock console sends (41,651 payloads in the first
+// relay records). ok=false: refuse the whole payload.
+func splitFrames(payload []byte, reliable bool) (frames []appFrame, verbatim, ok bool) {
+	if !reliable {
+		ok = isMatchCommand(payload)
+		return nil, ok, ok
+	}
+	if len(payload) == 0 {
+		return nil, false, false
+	}
+	for i := 0; i < len(payload); {
+		if len(payload)-i < 4 || payload[i] != frameKindApp || payload[i+1] > 1 {
+			return nil, false, false
+		}
+		flen := int(binary.LittleEndian.Uint16(payload[i+2:]))
+		if flen < 4 || i+flen > len(payload) || payload[i+1] == 0 && flen < 8 {
+			return nil, false, false
+		}
+		frames = append(frames, appFrame{payload[i+1], payload[i+4 : i+flen]})
+		i += flen
+	}
+	return frames, false, true
+}
+
+// transcodeAppPayload converts each app message of a payload for the peer's region via xplay.TranscodeMessage: a
+// message whose layout differs US<->JP is re-laid, a same-layout message is forwarded unchanged. It runs for every
+// match, same-region too (batch 82). bad=true: the payload is malformed or a message was refused; nothing of it may
+// be forwarded.
+func transcodeAppPayload(payload []byte, reliable bool, from, to xplay.Region) (out []byte, bad bool) {
+	frames, verbatim, ok := splitFrames(payload, reliable)
+	if !ok {
+		return nil, true
+	}
+	if verbatim {
+		return payload, false
+	}
+	out = make([]byte, 0, len(payload))
+	for _, f := range frames {
+		if len(f.body) >= 4 {
+			noteGameID(binary.LittleEndian.Uint32(f.body))
+		}
+		nb, ok := xplay.TranscodeMessage(f.body, from, to)
+		if !ok {
+			return nil, true
+		}
+		nlen := len(nb) + 4 // the length field includes the header
+		out = append(out, frameKindApp, f.typ, byte(nlen), byte(nlen>>8))
+		out = append(out, nb...)
+	}
+	return out, false
+}
+
+// Batch 82 logs the first sighting of a message type outside the known list; since batch 92 that list is
+// liveGameIDs (msgcheck.go), what stock consoles really send.
 var (
 	unknownIDMu   sync.Mutex
 	unknownIDSeen = map[uint32]bool{}
 )
 
 func noteGameID(id uint32) {
-	if knownGameIDs[id] {
+	if liveGameIDs[id] {
 		return
 	}
 	unknownIDMu.Lock()
@@ -719,42 +792,6 @@ func noteGameID(id uint32) {
 	if first {
 		logging.Notice("RELAY", "game message id not in the known list:", fmt.Sprintf("%#x", id))
 	}
-}
-
-// Batch 82: it runs for every match, same-region too, and reports bad=true for a malformed known message instead
-// of silently dropping that frame.
-func transcodeAppPayload(payload []byte, from, to xplay.Region) (out []byte, bad bool) {
-	out = make([]byte, 0, len(payload))
-	i := 0
-	for i+4 <= len(payload) {
-		kind, typ := payload[i], payload[i+1]
-		flen := int(binary.LittleEndian.Uint16(payload[i+2:])) // includes the 4-byte header
-		if flen < 4 || i+flen > len(payload) {
-			break // unknown/truncated framing: pass the remainder through untouched
-		}
-		frameEnd := i + flen
-		if kind != frameKindApp {
-			out = append(out, payload[i:frameEnd]...) // not an app message: verbatim
-			i = frameEnd
-			continue
-		}
-		body := payload[i+4 : frameEnd] // [u32 id][...]
-		if len(body) >= 4 {
-			noteGameID(binary.LittleEndian.Uint32(body))
-		}
-		nb, ok := xplay.TranscodeMessage(body, from, to)
-		if !ok {
-			return nil, true // known message, malformed or out-of-range index
-		}
-		nlen := len(nb) + 4 // length field includes the header
-		out = append(out, kind, typ, byte(nlen), byte(nlen>>8))
-		out = append(out, nb...)
-		i = frameEnd
-	}
-	if i < len(payload) {
-		out = append(out, payload[i:]...)
-	}
-	return out, false
 }
 
 // ackBytes is an Ack payload: the next seq expected, in GT2 byte order.

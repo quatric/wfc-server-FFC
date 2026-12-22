@@ -138,8 +138,31 @@ func (r *Relay) pingReplyAllowed(addr *net.UDPAddr, now time.Time) bool {
 
 const maxPingCookies = 4096
 
+// forgetPings drops the ping sockets of a match that was just removed, unless a newer registration of the same natneg
+// session still needs them. Under the relay lock.
+func (r *Relay) forgetPings(p *pair) {
+	if p.hasCookie && !r.registered(p.cookie) {
+		delete(r.pingAddrs, p.cookie)
+	}
+}
+
+// registered reports whether a match of this natneg session is registered. Under the relay lock.
+func (r *Relay) registered(cookie uint32) bool {
+	for p := range r.active {
+		if p.hasCookie && p.cookie == cookie {
+			return true
+		}
+	}
+	return false
+}
+
 // notePingAddr remembers a console's game socket for a natneg session (at most two per cookie).
+// Batch 92: only for the session of a registered match, which is what forgets it again; natneg registers the match
+// before it tells the consoles where to ping.
 func (r *Relay) notePingAddr(cookie uint32, addr *net.UDPAddr) {
+	if !r.registered(cookie) {
+		return
+	}
 	as := r.pingAddrs[cookie]
 	for _, a := range as {
 		if a.String() == addr.String() {

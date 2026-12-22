@@ -64,7 +64,7 @@ func TestMalformedSameRegionEndsMatch(t *testing.T) {
 	defer jp.conn.Close()
 	us.handshake()
 	jp.handshake()
-	us.sendApp(frame(0x12, usTeamPacket(9, 0))) // 0x100b4 with entry index 9 (SEC-175)
+	us.sendApp(frame(0, usTeamPacket(9, 0))) // 0x100b4 with entry index 9 (SEC-175)
 	jp.waitFor(t, "Closed (match ended)", isType(gt2.TypeClosed))
 	us.waitFor(t, "Closed (match ended)", isType(gt2.TypeClosed))
 }

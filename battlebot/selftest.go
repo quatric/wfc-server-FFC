@@ -60,10 +60,13 @@ func aiKey(c ffcmatch.Config) string {
 	return key
 }
 
+// StartSelfTest starts the background self-test (idempotent). wwfc calls it at startup; AIReady also starts it.
+func StartSelfTest() { selfTestStarted.Do(func() { go selfTestLoop() }) }
+
 // AIReady reports whether the AI passed its self-test for the current configuration, and starts the background
 // checker. Never blocks.
 func AIReady() (bool, string) {
-	selfTestStarted.Do(func() { go selfTestLoop() })
+	StartSelfTest()
 	selfTestMu.Lock()
 	defer selfTestMu.Unlock()
 	if selfTestBypass {

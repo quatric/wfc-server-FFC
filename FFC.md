@@ -262,6 +262,22 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   `(battle bot, anyone)`, `Battle bot ... joins Battle with Anyone searcher`, `battle bot ... (friend|anyone, level,
   team) expects host`, `battle bot ... ending the session: AI: ...`, `battle bot AI stopped after N decisions`.
 
+## Relay message checks (batch 92)
+
+Every game message of a relayed match is checked against what a stock DS sends (`relay/msgcheck.go`).
+
+- **Enforced:** the framing, and the sizes and fixed values of the messages the relay re-lays (`relay/xplay`). The match
+  ends for both consoles with `end_reason` `invalid_message`. Unreliable packets other than DWC's match commands are
+  dropped and the match goes on.
+- **Log only:** message types outside the 14 seen live, sizes, sides, turn order, zones, species, at most 3 vivosaurs,
+  rank, name, flags, combatant ids, skill slots, rotations. The first hit per rule, console and match
+  is logged ("message check: ..."), all are counted in the record's `check_hits`; the message still goes through.
+- Before enforcing a rule, run it over fresh records:
+  `FFC_RELAY_RECORDS=<dir of *.jsonl.gz> go test ./relay -run TestMessageChecksOnRecords -v`.
+- `relay_fallback` (`ffc_match.json`, read live) sets when a pair whose relayed match
+  failed may play direct: `any` (default: any failure, also a console's own report), `server` (only when the relay heard
+  from neither console), `off` (never; nothing pauses the relay either).
+
 ## Challenges (ffc-decomp ROADMAP #73, server part)
 - `challenges.json` next to the server (`challenges.example.json`; re-read per request): id, title, start/end (UTC),
   kind `games` | `wins` | `games_with` | `wins_with` (+ `creature` id), `target`, optional `queue` (ranked default,

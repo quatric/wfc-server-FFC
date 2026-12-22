@@ -39,7 +39,7 @@ func TestParsePoolFormats(t *testing.T) {
 	if l, _, err := ParsePool("x", []byte(`[{"rows":[5,6,7]}]`), nil); err != nil || len(l) != 1 || l[0].ID != "x/1" {
 		t.Fatalf("bare list: %+v %v", l, err)
 	}
-	// The 150-team format: non-list keys ignored, roster bench read, "player" never read.
+	// The 150-team format: non-list keys ignored, roster bench read, "player" read into Credit only (batch 91).
 	p, bad, err := ParsePool("tournament_teams_150", []byte(pool150), nil)
 	if err != nil || len(p) != 2 || bad != 0 {
 		t.Fatalf("150: %d %d %v", len(p), bad, err)
@@ -53,8 +53,16 @@ func TestParsePoolFormats(t *testing.T) {
 	if len(p[1].Bench) != 0 {
 		t.Fatalf("a roster with a repeated vivosaur has no bench: %+v", p[1].Bench)
 	}
-	if s := fmt.Sprintf("%+v", p); strings.Contains(s, "Player") {
-		t.Fatal("a player name reached the team")
+	// Batch 91 (owner): the player's public tournament name is read for the nicknames, into Credit only.
+	for _, tm := range p {
+		c := tm
+		c.Credit = ""
+		if s := fmt.Sprintf("%+v", c); strings.Contains(s, "Player") {
+			t.Fatal("a player name reached the team outside Credit")
+		}
+	}
+	if !strings.Contains(p[0].Credit, "Player") {
+		t.Fatalf("credit %q: want the player's name", p[0].Credit)
 	}
 	if _, _, err := ParsePool("x", []byte(`"nope"`), nil); err == nil {
 		t.Fatal("a string is not a pool")
@@ -172,5 +180,19 @@ func TestStrongestForAnyone(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Fatal("with no win figures every team should be possible")
+	}
+}
+
+// Batch 91: a pool entry's credit name is its "credit_name" (the bracket name), else its "player"; trimmed.
+func TestPoolCreditName(t *testing.T) {
+	teams, bad, err := ParsePool("t", []byte(`{"teams":[
+		{"rows":[93,128,137],"player":"Sheet","credit_name":" Bracket "},
+		{"rows":[98,128,137],"player":"OnlySheet"},
+		{"rows":[33,140,144]}]}`), nil)
+	if err != nil || bad != 0 || len(teams) != 3 {
+		t.Fatal(teams, bad, err)
+	}
+	if teams[0].Credit != "Bracket" || teams[1].Credit != "OnlySheet" || teams[2].Credit != "" {
+		t.Fatalf("credits %q %q %q", teams[0].Credit, teams[1].Credit, teams[2].Credit)
 	}
 }

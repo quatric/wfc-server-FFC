@@ -55,11 +55,13 @@ type aiAnswer struct {
 	waiting int
 	winner  int
 	how     string
+	stalled bool // batch 91: the AI's own guard says the bot has not attacked for many turns (ffc_replay 1.11)
 }
 
 type aiDriver struct {
 	level   string
 	timeout time.Duration
+	jp      bool // batch 91: the host is a JP console (nicknames up to 8 characters)
 	team    battlebot.Team
 	extras  [2]battlebot.Extra
 	name    string
@@ -88,8 +90,8 @@ type aiDriver struct {
 // aiQueue bounds the requests waiting for the process (a battle has a few hundred messages; the process keeps up).
 const aiQueue = 512
 
-func newAIDriver(level string, team battlebot.Team, extras [2]battlebot.Extra, name string, timeout time.Duration) *aiDriver {
-	d := &aiDriver{level: level, team: team, extras: extras, name: name, timeout: timeout,
+func newAIDriver(level string, team battlebot.Team, extras [2]battlebot.Extra, name string, timeout time.Duration, jp bool) *aiDriver {
+	d := &aiDriver{level: level, team: team, extras: extras, name: name, timeout: timeout, jp: jp,
 		ops: make(chan aiOp, aiQueue), quit: make(chan struct{})}
 	go d.run()
 	return d
@@ -159,8 +161,17 @@ func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time
 // teamRecords asks the AI for a team. It returns the four setup bodies (0x100ba + three 0x100d1) and, from
 // ffc_replay 1.2 on, the simulator's own 0x100b4 lobby body (nil from 1.1, which sends only the four).
 func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []byte, error) {
-	lines, err := d.sim.Do(map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
-		"formation": d.team.Formation, "name": d.name, "seed": seed, "team_skill": 1}, d.teamTimeout())
+	req := map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
+		"formation": d.team.Formation, "name": d.name, "seed": seed, "team_skill": 1}
+	// Batch 91 (owner): the vivosaurs carry the tournament player's name; ffc_replay 1.8 keeps the characters the DS
+	// font can draw, cuts to the region's length and falls back to the species' short name (older versions ignore it).
+	if d.team.Credit != "" {
+		req["nickname"] = d.team.Credit
+	}
+	if d.jp {
+		req["region"] = "JP"
+	}
+	lines, err := d.sim.Do(req, d.teamTimeout())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -331,6 +342,7 @@ func parseChoose(lines []Line, side int) (*aiAnswer, error) {
 			}
 		case "bot_done":
 			a.how = l.Str("how")
+			a.stalled, _ = l["stalled"].(bool) // on bot_done even when the AI made no decision; absent before 1.11
 		}
 	}
 	switch {
