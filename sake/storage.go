@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffccollect"
@@ -470,6 +471,9 @@ func getMyRecords(moduleName string, profileId uint32, gameInfo common.GameInfo,
 	return StorageResponseBody{GetMyRecordsResponse: &response}
 }
 
+// recordLocks serialise the checked updates of a record (this process is the only writer).
+var recordLocks [64]sync.Mutex
+
 func updateRecord(moduleName string, profileId uint32, gameInfo common.GameInfo, request StorageRequestCommon) StorageResponseBody {
 	if request.TableID == "" {
 		logging.Error(moduleName, "No table ID provided")
@@ -509,6 +513,11 @@ func updateRecord(moduleName string, profileId uint32, gameInfo common.GameInfo,
 	record.OwnerId = int32(profileId)
 
 	if table.CheckRecordFunc != nil {
+		// Batch 99: read, check and write are one step per record, or two updates that each pass could together store what
+		// the check refuses.
+		lock := &recordLocks[uint32(record.RecordId)%uint32(len(recordLocks))]
+		lock.Lock()
+		defer lock.Unlock()
 		// An update may carry only some fields: check the record as it will be stored (stored fields with the
 		// input applied), so a slot's rules follow its rev_id_N even when rev_id_N itself isn't in this request.
 		stored, err := sakeStoredRecordFields(gameInfo.GameID, int32(profileId), request.TableID, record.RecordId)

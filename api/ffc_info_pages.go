@@ -195,6 +195,8 @@ battle records from the server and the archive.</li>
 <ul>
 <li>Your in-game name and battle results can appear on the public leaderboard and in our Discord posts.</li>
 <li>Our Discord posts never include IP addresses, device IDs or friend codes.</li>
+<li>Battle records, with in-game names, are also used by the server team to improve its battle simulator and to predict
+tournament battles. The predictions may be shown in public; the records stay private.</li>
 <li>Only the server admins can see the rest. We don't sell or share your data with anyone.</li>
 </ul>
 <h2>Questions or deletion</h2>

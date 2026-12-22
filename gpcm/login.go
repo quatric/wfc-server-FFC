@@ -320,6 +320,14 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		cmdProfileId = uint32(cmdProfileId2)
 	}
 
+	// Batch 99: a DS game never names a profile id (no login since 2026-11-05 did). The server would move the save to any
+	// free id it names, past every check of the restore page, so it is only logged.
+	if g.UnitCode == UnitCodeDS && cmdProfileId != 0 {
+		logging.Warn(g.ModuleName, "Login names profile id", aurora.Cyan(cmdProfileId), "- ignored for a DS game")
+		logging.Event("ffc_login_profile_id_ignored", map[string]any{"requested_profile_id": cmdProfileId})
+		cmdProfileId = 0
+	}
+
 	if !g.performLoginWithDatabase(authTokenObj.UserID, common.NullTerminatedString(authTokenObj.GsbrCode[:]), cmdProfileId, defaultKey, deviceId, deviceAuth) {
 		return
 	}
