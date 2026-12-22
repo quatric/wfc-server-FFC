@@ -23,7 +23,7 @@ import (
 // A save that was online on another server (Nintendo WFC, Wiimmfi, ...) stores its old profile ID and refuses any other one
 // (DWC error 60000: DWCi_GPConnectCallback compares the lc profileid with the save's). The DS never sends that ID, but the
 // player can read their friend code in the game, and a friend code is the profile ID + a checksum. profile_id = the profile
-// this server made for that save on its failed login (log: "Created new GPCM user: <userid> <gsbrcd> <pid>"). The code's
+// this server made for that save on its failed login (log: "Created new GPCM user: <userid> <game code>-<fingerprint> <pid>"). The code's
 // checksum must be valid for the profile's game (gsbrcd[:4]); UpdateProfileID refuses IDs >= 1000000000 (this server's own
 // range) and IDs another profile already uses. The player then just connects again: same friend code, same friend list.
 
@@ -71,7 +71,7 @@ func HandleFFCRestoreFC(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	logging.Notice("API", "Restored friend code: profile", aurora.Cyan(old), "->", aurora.Cyan(pid), "gsbrcd", aurora.Cyan(user.GsbrCode))
+	logging.Notice("API", "Restored friend code: profile", aurora.Cyan(old), "->", aurora.Cyan(pid), "gsbrcd", aurora.Cyan(common.LogSaveCode(user.GsbrCode)))
 	// Second review of 88fdb96: old_profile_id/profile_id meant opposite things in different responses on this
 	// endpoint's own family (the undo reply had them swapped relative to this one, and the admin list used
 	// old_profile_id/new_profile_id with yet another meaning). restored_profile_id/throwaway_profile_id are now
@@ -277,7 +277,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	ffccollect.RestoreSucceeded()
 
 	logging.Notice("API", "Self-service restored friend code: profile", aurora.Cyan(result.NewProfileID), "->", aurora.Cyan(result.OldProfileID),
-		"gsbrcd", aurora.Cyan(result.GsbrCode))
+		"gsbrcd", aurora.Cyan(common.LogSaveCode(result.GsbrCode)))
 	logging.Event("ffc_self_restore", map[string]any{"throwaway_profile_id": result.NewProfileID, "restored_profile_id": result.OldProfileID})
 
 	replyOK(w, map[string]any{"throwaway_profile_id": result.NewProfileID, "restored_profile_id": result.OldProfileID,
@@ -615,7 +615,7 @@ func serveRestoreReview(w http.ResponseWriter, rawRef json.RawMessage, profileID
 		return
 	}
 	logging.Notice("API", "Restore review", aurora.Cyan(ffcRestoreRef(ref)), "resolved by", aurora.Cyan(by), "- profile", aurora.Cyan(result.NewProfileID), "->", aurora.Cyan(result.OldProfileID),
-		"gsbrcd", aurora.Cyan(result.GsbrCode))
+		"gsbrcd", aurora.Cyan(common.LogSaveCode(result.GsbrCode)))
 	logging.Event("ffc_restore_review_closed", map[string]any{"ref": ref, "outcome": "restored",
 		"throwaway_profile_id": result.NewProfileID, "restored_profile_id": result.OldProfileID, "by": by})
 	// request_id is the success row's id: the one /api/ffc/admin/restore_fc/undo takes.

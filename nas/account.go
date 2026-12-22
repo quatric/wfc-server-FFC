@@ -174,7 +174,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		if !hasIngamesn {
 			ingamesn = devname
 		}
-		logging.Notice(moduleName, "Login (DS)", aurora.Cyan(token.UserID), aurora.Cyan(logging.OneLine(string(gsbrcd))), "devname:", aurora.Cyan(logging.OneLine(common.UTF16Decode(devname, endianness))), "name:", aurora.Cyan(logging.OneLine(ingamesnStr)))
+		logging.Notice(moduleName, "Login (DS)", aurora.Cyan(token.UserID), aurora.Cyan(common.LogSaveCode(string(gsbrcd))), "devname:", aurora.Cyan(logging.OneLine(common.UTF16Decode(devname, endianness))), "name:", aurora.Cyan(logging.OneLine(ingamesnStr)))
 		ffcplay.NoteDevice(token.UserID, common.UTF16Decode(devname, endianness)) // "melonDS" or "DS" for /link (ffcplay)
 
 	case true:
@@ -205,7 +205,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		}
 		token.Region = regionByte[0]
 
-		logging.Notice(moduleName, "Login (Wii)", aurora.Cyan(token.UserID), aurora.Cyan(logging.OneLine(string(gsbrcd))), "name:", aurora.Cyan(logging.OneLine(ingamesnStr)))
+		logging.Notice(moduleName, "Login (Wii)", aurora.Cyan(token.UserID), aurora.Cyan(common.LogSaveCode(string(gsbrcd))), "name:", aurora.Cyan(logging.OneLine(ingamesnStr)))
 	}
 
 	if ffclockdown.Enabled() && !lockdownAdmits(moduleName, token.UserID) {
