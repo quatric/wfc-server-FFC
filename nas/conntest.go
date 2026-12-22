@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"net"
 	"net/http"
 	"strconv"
 	"wwfc/ffclimit"
@@ -32,6 +33,9 @@ func handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 	// The game runs this test before it logs in (error 52100 when it fails), so this line shows whether a console
 	// that can't connect reached the server at all. Capped per address: a login makes one or two of these.
 	ip := ffclimit.IPOf(r.RemoteAddr)
+	if p := net.ParseIP(ip); p != nil && p.IsLoopback() {
+		return // the server's own check, every 2 minutes
+	}
 	if !ffclimit.Allow(ffclimit.ConnTestLog, ip) {
 		return
 	}

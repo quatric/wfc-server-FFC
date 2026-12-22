@@ -498,6 +498,7 @@ func (d *aiDriver) counterPick(opp [5]int) {
 		d.setPickNote("kept the pool team's three: " + err.Error())
 		return
 	}
+	trio = d.team.Order(trio) // batch 114: the best starter of the picked three goes into the attack zone
 	d.mu.Lock()
 	same := trio == d.picked
 	d.mu.Unlock()
