@@ -576,8 +576,11 @@ func (c *simConsole) sendUnreliableRaw(b []byte) { _, _ = c.conn.Write(b) }
 // The AI process fails mid-battle (dies, hangs past battle_bot_decision_ms, answers garbage or a message it may not
 // send): the bot gives up cleanly (0x100e5, the host wins), quits after the host's 0x100b2, and the process is gone.
 func TestBattleBotAIFailureGivesUp(t *testing.T) {
-	for i, mode := range []string{"die_on_choose", "hang_on_choose", "garbage_on_choose", "bad_wire"} {
+	for i, mode := range []string{"die_on_choose", "hang_on_choose", "garbage_on_choose", "bad_wire", "die_on_choose late",
+		"hang_on_choose late", "garbage_on_choose late", "bad_wire late"} {
 		t.Run(mode, func(t *testing.T) {
+			// late (batch 98): the console's messages were on their way when the bot gave up.
+			mode, late := strings.CutSuffix(mode, " late")
 			setBotTimingForTest(t)
 			botConfigForTest(t, 3, "FAKE_MODE="+mode, "FAKE_FIRST=1")
 			c := ffcmatch.GetConfig()
@@ -588,6 +591,9 @@ func TestBattleBotAIFailureGivesUp(t *testing.T) {
 			defer ds.conn.Close()
 			ds.dwcHandshake()
 			ds.lobbySetup(true) // the AI may fail before the bot answers 0x100b6
+			if late {
+				time.Sleep(700 * time.Millisecond)
+			}
 			ds.sendApp(dsf("sideReady"))
 			ds.sendApp(dsf("turnReady"))
 			f := ds.expectEventually(idEnd)

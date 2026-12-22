@@ -190,18 +190,20 @@ func (c *Connection) ClearProfile(profileId uint32) (User, bool) {
 	return user, true
 }
 
-func (c *Connection) BanUser(profileId uint32, tos bool, length time.Duration, reason string, reasonHidden string, moderator string) bool {
+// BanUser reports whether the profile exists and is now banned.
+func (c *Connection) BanUser(profileId uint32, tos bool, length time.Duration, reason string, reasonHidden string, moderator string) (found bool, err error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	_, err := c.pool.Exec(ctx, UpdateUserBan, profileId, time.Now().UTC(), time.Now().UTC().Add(length), reason, reasonHidden, moderator, tos)
-	return err == nil
+	tag, err := c.pool.Exec(ctx, UpdateUserBan, profileId, time.Now().UTC(), time.Now().UTC().Add(length), reason, reasonHidden, moderator, tos)
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
-func (c *Connection) UnbanUser(profileId uint32) bool {
+// UnbanUser reports whether the profile exists.
+func (c *Connection) UnbanUser(profileId uint32) (found bool, err error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	_, err := c.pool.Exec(ctx, DisableUserBan, profileId)
-	return err == nil
+	tag, err := c.pool.Exec(ctx, DisableUserBan, profileId)
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 func (c *Connection) SearchUserBan(profileId uint32, ngDeviceId uint32, ipAddress string, lastIpAddress string) (

@@ -282,6 +282,9 @@ func gameFrames(msg []byte) []gameFrame {
 
 // game handles one game message from the host.
 func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Time) {
+	if b.gaveUp && b.phase == bpPost && id != idPost && id != idEnd {
+		return // batch 98: the host sent it before the bot's give-up arrived; the 0x100b2 exchange still follows
+	}
 	switch id {
 	case idReady:
 		if b.phase != bpLobby {

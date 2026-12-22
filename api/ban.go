@@ -21,6 +21,15 @@ type BanRequestSpec struct {
 	Moderator    string `json:"moderator"`
 }
 
+// banMinutes adds up a ban's length, at most 100 years (batch 98: longer ones overflowed and had expired at once).
+func banMinutes(days, hours, minutes uint64) uint64 {
+	const most = 100 * 365 * 24 * 60
+	if days > most || hours > most || minutes > most {
+		return most
+	}
+	return min(days*24*60+hours*60+minutes, most)
+}
+
 func HandleBan(w http.ResponseWriter, r *http.Request) {
 	req := BanRequestSpec{}
 	err := parsePost(r, w, &req, RoleModerator)
@@ -43,7 +52,7 @@ func HandleBan(w http.ResponseWriter, r *http.Request) {
 		moderator = "admin"
 	}
 
-	minutes := req.Days*24*60 + req.Hours*60 + req.Minutes
+	minutes := banMinutes(uint64(req.Days), uint64(req.Hours), uint64(req.Minutes))
 	if minutes == 0 {
 		replyError(w, http.StatusBadRequest, APIErrorInvalidBanLength)
 		return
@@ -51,8 +60,13 @@ func HandleBan(w http.ResponseWriter, r *http.Request) {
 
 	length := time.Duration(minutes) * time.Minute
 
-	if !db.BanUser(req.ProfileID, req.Tos, length, req.Reason, req.ReasonHidden, moderator) {
+	found, err := db.BanUser(req.ProfileID, req.Tos, length, req.Reason, req.ReasonHidden, moderator)
+	if err != nil {
 		replyError(w, http.StatusInternalServerError, APIErrorBanFailed)
+		return
+	}
+	if !found {
+		replyError(w, http.StatusNotFound, APIErrorInvalidProfileID)
 		return
 	}
 
