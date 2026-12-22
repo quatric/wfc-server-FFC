@@ -172,12 +172,12 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 
 	created, err := c.tryCreateGPCMUser(&user, profileId, ngDeviceId)
 	if err != nil {
-		logging.Error("DATABASE", "Error creating user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId), "\nerror:", err.Error())
+		logging.Error("DATABASE", "Error creating user:", aurora.Cyan(userId), aurora.Cyan(common.LogSaveCode(gsbrcd)), aurora.Cyan(user.ProfileId), "\nerror:", err.Error())
 		return User{}, err
 	}
 
 	if created {
-		logging.Notice("DATABASE", "Created new GPCM user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId))
+		logging.Notice("DATABASE", "Created new GPCM user:", aurora.Cyan(userId), aurora.Cyan(common.LogSaveCode(gsbrcd)), aurora.Cyan(user.ProfileId))
 		user.Created = true
 
 		// A new profile on a console that already has one: the save presented profile id 0 or a game code the
@@ -273,13 +273,13 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 		if profileId != 0 && user.ProfileId != profileId {
 			err := c.UpdateProfileID(&user, profileId)
 			if err != nil {
-				logging.Warn("DATABASE", "Could not update", aurora.Cyan(userId), aurora.Cyan(gsbrcd), "profile ID from", aurora.Cyan(user.ProfileId), "to", aurora.Cyan(profileId))
+				logging.Warn("DATABASE", "Could not update", aurora.Cyan(userId), aurora.Cyan(common.LogSaveCode(gsbrcd)), "profile ID from", aurora.Cyan(user.ProfileId), "to", aurora.Cyan(profileId))
 			} else {
-				logging.Notice("DATABASE", "Updated GPCM user profile ID:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId))
+				logging.Notice("DATABASE", "Updated GPCM user profile ID:", aurora.Cyan(userId), aurora.Cyan(common.LogSaveCode(gsbrcd)), aurora.Cyan(user.ProfileId))
 			}
 		}
 
-		logging.Notice("DATABASE", "Log in GPCM user:", aurora.Cyan(userId), aurora.Cyan(user.GsbrCode), "-", aurora.Cyan(user.ProfileId))
+		logging.Notice("DATABASE", "Log in GPCM user:", aurora.Cyan(userId), aurora.Cyan(common.LogSaveCode(user.GsbrCode)), "-", aurora.Cyan(user.ProfileId))
 	}
 
 	// This should be set if the user already knows its own profile ID

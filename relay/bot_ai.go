@@ -324,8 +324,8 @@ func (d *aiDriver) do(op aiOp) error {
 	return nil
 }
 
-// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause: by what the AI's weaker
-// levels would do (they answer at once), else by the legal attack that spends most FP, else the bot ends its turn.
+// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause: by what a weaker level
+// of the AI would do (it answers at once), else by the legal attack that spends most FP, else the bot ends its turn.
 func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	if ffcmatch.GetConfig().BattleBotClauseOff || len(a.wires) == 0 {
 		return a, nil
@@ -342,24 +342,22 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	instead := func(what string) {
 		logging.Info("RELAY", "battle bot keeps the confusion clause: not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
 	}
-	for _, level := range []string{"normal", "easy"} {
-		if level == d.level {
-			continue
+	// One question to a weaker level (batch 116: it was two; with other matches busy each waits for the AI slot). Any answer
+	// that can't be used falls through; only a dead AI process is an error.
+	level := "normal"
+	if d.level == level {
+		level = "easy"
+	}
+	ls, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": level, "time_ms": clauseThinkTime.Milliseconds()}, d.timeout)
+	if err != nil {
+		return nil, err
+	}
+	if b, err := parseChoose(ls, botSide); err == nil && len(b.wires) > 0 {
+		if o, attack := battlebot.ChosenMove(ls); !attack || battlebot.ClauseBreach(o, opp) == "" {
+			instead("the " + level + " level's move instead")
+			b.stalled = a.stalled
+			return b, nil
 		}
-		ls, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": level}, d.timeout)
-		if err != nil {
-			return nil, err
-		}
-		b, err := parseChoose(ls, botSide)
-		if err != nil || len(b.wires) == 0 {
-			continue
-		}
-		if o, attack := battlebot.ChosenMove(ls); attack && battlebot.ClauseBreach(o, opp) != "" {
-			continue
-		}
-		instead("the " + level + " level's move instead")
-		b.stalled = a.stalled
-		return b, nil
 	}
 	b := *a
 	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found {
@@ -371,6 +369,9 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	}
 	return &b, nil
 }
+
+// clauseThinkTime is the time_ms of that question; the weaker levels answer in about 0.1 s.
+const clauseThinkTime = 500 * time.Millisecond
 
 // thinkTime is the time_ms of a choose (ffc_replay 1.12; older versions ignore it): the search stops at half of it, and
 // past all of it the AI answers with a quick move instead. It leaves room for that before timeout, when the bot gives
