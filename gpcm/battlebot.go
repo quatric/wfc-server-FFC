@@ -132,8 +132,11 @@ func botWaitRelease(host uint32) {
 // startBattleBot claims a bot seat for host, as soon as nothing temporary is in the way and while it keeps hosting, and
 // runs the reservation (in its own goroutine).
 func startBattleBot(host, bot uint32, h botLoopHooks) {
-	if m, friendsHadTime := waitBotSeat(host, bot, h); m != nil {
-		botReserve(m, h, friendsHadTime)
+	for {
+		m, friendsHadTime := waitBotSeat(host, bot, h)
+		if m == nil || !botReserve(m, h, friendsHadTime) {
+			return
+		}
 	}
 }
 
@@ -193,9 +196,11 @@ func botHostGone(host, bot uint32) string {
 	return ""
 }
 
+// again: look for a seat again.
+//
 // botReserve waits the join delay, then sends the bot's RESERVATION to the host until it answers (RESV_OK moves the
 // match on in botMatchMessage) or the host is no longer hosting for it.
-func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) {
+func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) (again bool) {
 	h.sleep(ffcmatch.GetConfig().BattleBotJoinDelay())
 	if friend := otherFriendOnline(m.Host); friend != 0 && !friendsHadTime {
 		// Batch 84 (owner): not a room a human friend could join. The host may be waiting for that friend (batch 101: for
@@ -203,23 +208,23 @@ func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) {
 		logging.Notice("GPCM:"+uintStr(m.Host), "Battle bot", aurora.Cyan(m.Bot), "not joining: mutual friend",
 			aurora.Cyan(friend), "is online")
 		m.End("a mutual friend of the host is online")
-		return
+		return true // batch 100: they logged in just now; they get their 30 s too
 	}
 	check := rand.Uint32() | 1
 	m.SetResvCheck(check)
 	searchID := h.reserveSearch()
 	for try := 0; ; try++ {
 		if m.State() != battlebot.Reserving {
-			return
+			return false
 		}
 		if try >= botResvTries {
 			m.End("no RESV_OK")
-			return
+			return false
 		}
 		ready, stop := botHostReady(m.Host, m.Bot, try, h.hostState)
 		if stop != "" {
 			m.End(stop)
-			return
+			return false
 		}
 		if ready {
 			sendBotReservation(m, searchID, check)

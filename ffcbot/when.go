@@ -213,13 +213,16 @@ func WhenPresets(now time.Time, loc *time.Location) []WhenPreset {
 	day := func(offset, h int) time.Time {
 		return time.Date(now.Year(), now.Month(), now.Day()+offset, h, 0, 0, 0, loc)
 	}
-	if t := day(0, 20); t.Sub(now) >= 30*time.Minute {
-		out = append(out, WhenPreset{"Tonight 8 PM ET", t})
-	}
-	out = append(out, WhenPreset{"Tomorrow 8 PM ET", day(1, 20)})
 	seen := map[int64]bool{}
 	for _, p := range out {
 		seen[p.At.Unix()] = true
+	}
+	// Batch 100: "In 1 hour" can be 8 PM exactly; Discord refuses a menu that has a value twice.
+	for _, p := range []WhenPreset{{"Tonight 8 PM ET", day(0, 20)}, {"Tomorrow 8 PM ET", day(1, 20)}} {
+		if p.At.Sub(now) >= 30*time.Minute && !seen[p.At.Unix()] {
+			seen[p.At.Unix()] = true
+			out = append(out, p)
+		}
 	}
 	for _, w := range []struct {
 		wd   time.Weekday

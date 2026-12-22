@@ -3,6 +3,7 @@ package sake
 import (
 	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"wwfc/common"
 	"wwfc/database"
@@ -78,5 +79,37 @@ func TestFFCTblMainNaRangesPostgres(t *testing.T) {
 	recs, err := db.GetSakeRecords(game.GameID, []int32{owner}, "tbl_main_na", []int32{cr.RecordID}, nil, "")
 	if err != nil || len(recs) != 1 || recs[0].Fields["rev_id_3"].Value != "0" {
 		t.Fatalf("stored after update: %v %v", recs, err)
+	}
+
+	// Batch 99: two updates at the same moment. Each passes against slot 3 as it is (empty: its fields aren't checked);
+	// stored together they would be a filled slot with a value the check refuses.
+	table := GetTable("dental2ds", "tbl_main_na")
+	empty := []RecordField{ffcField("rev_id_3", "intValue", "0"), ffcField("rev3_after_id", "intValue", "0")}
+	var fill []RecordField
+	for k, v := range ffcValidSlot(3, "102") {
+		if k != "rev3_after_id" {
+			fill = append(fill, ffcField(k, "intValue", v.Value))
+		}
+	}
+	for round := 0; round < 60; round++ {
+		up.Values.RecordFields = empty
+		if r := updateRecord("test", owner, game, up).UpdateRecordResponse; r == nil || r.UpdateRecordResult != ResultSuccess {
+			t.Fatalf("round %d: emptying: %+v", round, r)
+		}
+		var wg sync.WaitGroup
+		for _, fields := range [][]RecordField{fill, {ffcField("rev3_after_id", "intValue", "2000000000")}} {
+			req := StorageRequestCommon{TableID: "tbl_main_na", RecordID: cr.RecordID}
+			req.Values.RecordFields = fields
+			wg.Add(1)
+			go func() { defer wg.Done(); updateRecord("test", owner, game, req) }()
+		}
+		wg.Wait()
+		recs, err := db.GetSakeRecords(game.GameID, []int32{owner}, "tbl_main_na", []int32{cr.RecordID}, nil, "")
+		if err != nil || len(recs) != 1 {
+			t.Fatal(recs, err)
+		}
+		if bad := table.CheckRecordFunc(recs[0].Fields); bad != "" {
+			t.Fatalf("round %d: two updates stored %s = %s", round, bad, recs[0].Fields[bad].Value)
+		}
 	}
 }

@@ -149,7 +149,7 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 		b.fixSubmitted(i, g, parts[1])
 	case "mc":
 		id, err := strconv.ParseInt(pickedValue(i), 10, 64)
-		if err != nil || id <= 0 {
+		if err != nil || id == 0 {
 			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
@@ -259,7 +259,7 @@ func fixForm(m *Match, nameA, nameB, mod string) *discordgo.InteractionResponseD
 // which is now its Add exact score).
 func (b *Bot) fixPicked(i *discordgo.InteractionCreate, v string) {
 	id, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || id <= 0 || b.store == nil {
+	if err != nil || id == 0 || b.store == nil {
 		b.replyEphemeral(i, StaleButtonText)
 		return
 	}
@@ -302,7 +302,7 @@ func formValue(d discordgo.ModalSubmitInteractionData, id string) string {
 // fixSubmitted: the score form sent: the usual fix-score preview (its Yes applies it).
 func (b *Bot) fixSubmitted(i *discordgo.InteractionCreate, g *GuildConfig, idText string) {
 	id, err := strconv.ParseInt(idText, 10, 64)
-	if err != nil || id <= 0 || i.Type != discordgo.InteractionModalSubmit {
+	if err != nil || id == 0 || i.Type != discordgo.InteractionModalSubmit {
 		b.replyEphemeral(i, StaleButtonText)
 		return
 	}

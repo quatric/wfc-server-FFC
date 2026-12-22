@@ -638,7 +638,8 @@ func ForgetPrompt(user string) *discordgo.InteractionResponseData {
 	return &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
 		Content: "**Delete your FFC BOT data?** This can't be undone.\n" +
 			"• Unlinks every game; deletes your rating, levels, settings and season results.\n" +
-			"• Past matches show \"(deleted player)\"; your opponents keep their results.",
+			"• Past matches show \"(deleted player)\"; your opponents keep their results.\n" +
+			"• Kept: a banned game's link until its ban ends, and a mod's mark that two accounts are one player.",
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
 			discordgo.Button{Label: "Keep my data", Style: discordgo.SecondaryButton, CustomID: "forget:" + user + ":no"}, // batch 55 (WR-W82)
@@ -733,6 +734,8 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 }
 
 // unlinkOwn: the player's own unlink of one game (profile id as text): the answer line.
+const BannedUnlinkText = "That game is banned on the server, so it can't be unlinked. Ask a mod."
+
 func (b *Bot) unlinkOwn(ctx context.Context, user, profile string) string {
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
@@ -753,6 +756,9 @@ func (b *Bot) unlinkOwn(ctx context.Context, user, profile string) string {
 
 // unlinkProfile: unlinks p (one of the player's n games) and says so (batch 29's /settings unlink, unchanged).
 func (b *Bot) unlinkProfile(ctx context.Context, user string, p *Profile, n int) string {
+	if p.Banned {
+		return BannedUnlinkText // batch 100: the bot knows a ban by the linked game
+	}
 	if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
 		log.Printf("unlink %s: profile %d: ok=%v err=%v", user, p.ProfileID, ok, err)
 		return "Couldn't unlink that game. Try again in a minute."

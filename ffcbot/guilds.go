@@ -6,6 +6,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -37,10 +38,15 @@ func Merge(g GuildConfig, s GuildSettings) GuildConfig {
 
 // reloadGuilds rebuilds the effective per-server settings from the config and the database.
 func (b *Bot) reloadGuilds(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second) // the caller's may be used up by posts
+	defer cancel()
 	settings, err := b.store.AllGuildSettings(ctx)
 	if err != nil {
 		log.Printf("guild settings: %v", err)
-		settings = map[string]GuildSettings{}
+		// Batch 100: a failed read keeps what is known (it dropped every server's channels until the next reload).
+		b.gmu.RLock()
+		settings = b.gset
+		b.gmu.RUnlock()
 	}
 	m := map[string]GuildConfig{}
 	var order []string

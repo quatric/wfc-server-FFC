@@ -147,6 +147,9 @@ func confOf(t *Tournament, startsAt time.Time) TConfSnap {
 }
 
 func (c TConfSnap) apply(t *Tournament) {
+	if t.State == TStateCheckIn && !t.CheckInEnds.IsZero() { // batch 100: a check-in that is running ends earlier or later too
+		t.CheckInEnds = t.CheckInEnds.Add(time.Duration(c.CheckIn-t.CheckInMinutes) * time.Minute)
+	}
 	t.Name, t.Format, t.BestOf, t.SignupDeadline = c.Name, c.Format, c.BestOf, c.Deadline
 	t.RoundHours, t.CheckInMinutes, t.NoShowMinutes, t.SwissRounds = c.RoundHours, c.CheckIn, c.NoShow, c.SwissRounds
 	t.BracketReset, t.Seeding = c.Reset, c.Seeding
@@ -162,9 +165,9 @@ func setSnapOf(tid int64, m *TMatch) *TSetSnap {
 // UpdateTournamentSettings writes t's editable settings, only while it hasn't started (ok=false: it has).
 func (s *Store) UpdateTournamentSettings(ctx context.Context, t *Tournament) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, bracket_reset = $5, seeding = $6,
-		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11
+		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12
 		WHERE id = $1 AND state IN ('signup', 'checkin')`, t.ID, t.Name, t.Format, t.BestOf, t.BracketReset, t.Seeding,
-		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes)
+		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds))
 	if err != nil {
 		return false, err
 	}
@@ -752,6 +755,9 @@ func (b *Bot) saveEdit(g *GuildConfig, mod string, d tDraft) (string, bool) {
 		}
 	}
 	after.apply(t)
+	if t.State == TStateCheckIn && before.CheckIn != after.CheckIn && t.CheckInEnds.Before(b.now().Add(5*time.Minute)) {
+		return "Check-in is already open, and that length would end it right away. Pick a longer one.", false
+	}
 	if ok, err := b.store.UpdateTournamentSettings(ctx, t); err != nil || !ok {
 		if err != nil {
 			log.Printf("tournament %d edit: %v", t.ID, err)

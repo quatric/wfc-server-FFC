@@ -171,7 +171,7 @@ func ModFixCard(m *Match, nameA, nameB, tier, mod string) (string, []discordgo.M
 	text := fmt.Sprintf("**Fix match #%d: %s vs %s**\n%s\nWho won? %s\n-# Only the tier is wrong? Pick the tier, then the same winner: the score stays.",
 		m.ID, nameA, nameB, fixNowLine(m, nameA, nameB), tierLine(tier))
 	if m.TID != 0 {
-		text = fmt.Sprintf("**Fix match #%d: %s vs %s**\n%s\nWho won? It's a tournament battle: its set result is updated too.",
+		text = fmt.Sprintf("**Fix match #%d: %s vs %s**\n%s\nWho won? It's a tournament battle: its set result is updated too (until 24 hours after the tournament ends).",
 			m.ID, nameA, nameB, fixNowLine(m, nameA, nameB))
 	}
 	comps := []discordgo.MessageComponent{
@@ -474,7 +474,7 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		return
 	}
 	num, err := strconv.ParseInt(parts[1], 10, 64)
-	if parts[0] != "nk" && (err != nil || num <= 0) {
+	if parts[0] != "nk" && (err != nil || num == 0) {
 		b.replyEphemeral(i, StaleButtonText)
 		return
 	}

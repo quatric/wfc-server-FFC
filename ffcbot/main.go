@@ -82,6 +82,7 @@ func main() {
 	go b.loop(pollBattlesEvery, b.pollBattles)
 	go b.loop(pollLinksEvery, b.pollLinks)
 	go b.loop(tickEvery, b.tick)
+	go b.watchLock(lockStuckAfter)
 	go b.loop(rankSyncEvery, b.syncRanks)
 	go b.loop(statusEvery, b.statusTick)     // batch 14: status.go
 	go b.loop(time.Minute, b.uxTick)         // batch 17a: ux.go

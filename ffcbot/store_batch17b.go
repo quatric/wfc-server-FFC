@@ -63,6 +63,13 @@ var memberRewriteHooks = []func(ctx context.Context, tx pgx.Tx, from, to string,
 		_, err := tx.Exec(ctx, `UPDATE rematches SET by_discord = $2 WHERE by_discord = $1`, from, to)
 		return err
 	},
+	// The champion a finished tournament had last (finishKey, "<time>|<discord id>"): follows the account like
+	// tournaments.champion.
+	func(ctx context.Context, tx pgx.Tx, from, to string, _ bool) error {
+		_, err := tx.Exec(ctx, `UPDATE meta SET value = split_part(value, '|', 1) || '|' || $2::text
+			WHERE starts_with(key, $3) AND split_part(value, '|', 2) = $1`, from, to, finishPrefix)
+		return err
+	},
 	// Badges: deleted by /forget-me; moved by a transfer (the new account's own rows win on a clash).
 	func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
 		if !forget {

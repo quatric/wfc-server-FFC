@@ -82,7 +82,7 @@ func (s *Store) SamePersonPairs(ctx context.Context) (map[string]bool, error) {
 }
 
 func init() {
-	// The list follows a transfer; /forget-me drops the forgotten account's pairs (like the allow-list).
+	// The list follows a transfer; forget_me keeps it (batch 100, owner).
 	memberRewriteHooks = append(memberRewriteHooks, func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
 		if !forget {
 			if _, err := tx.Exec(ctx, `INSERT INTO rating_same_person (a, b, added_by, added_at)
@@ -92,6 +92,8 @@ func init() {
 				ON CONFLICT (a, b) DO NOTHING`, from, to); err != nil {
 				return err
 			}
+		} else {
+			return nil // batch 100 (owner): a mod's mark stays with the Discord id, or it could be shed with forget_me
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM rating_same_person WHERE a = $1 OR b = $1`, from)
 		return err
@@ -339,7 +341,7 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 		log.Printf("mod %s voided match %d in %s (void-pair)", mod, m.ID, guildID)
 		b.event(ctx, EventVoided, m.ID, "")
 		if m.TID != 0 {
-			b.onTournamentSession(ctx, m)
+			b.onTournamentSession(ctx, m, true)
 		}
 		done = append(done, "`#"+strconv.FormatInt(m.ID, 10)+"`")
 		ids = append(ids, m.ID)

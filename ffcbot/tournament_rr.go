@@ -80,6 +80,12 @@ func AdvanceRoundRobin(ms []*TMatch, round int, dropped map[string]bool, active 
 			return round, false
 		}
 		if round >= RoundRobinRounds(ms) || active < 2 {
+			// Batch 100: a set of an earlier round can be open again (its match was cancelled).
+			for _, m := range ms {
+				if m.Bracket == BracketRoundRobin && m.State == TMPlayable {
+					return round, false
+				}
+			}
 			return round, true
 		}
 		round++
