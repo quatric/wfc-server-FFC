@@ -1,6 +1,7 @@
 package gpcm
 
 import (
+	"bytes"
 	"encoding/gob"
 	"os"
 	"strings"
@@ -273,10 +274,15 @@ func HandlePacket(index uint64, data []byte) {
 
 	session.ReadBuffer = append(session.ReadBuffer, data...)
 
-	// Packets can be received in fragments, so make sure we're at the end of a packet
-	if string(session.ReadBuffer[max(0, length-7):length]) != `\final\` {
+	// Packets can be received in fragments, and one read can end in the middle of the next message (a game that
+	// sends a long burst, e.g. one addbuddy per saved friend at login): handle every complete message up to the
+	// last \final\ and keep the rest for the next read (FFC decomp SEC-174).
+	end := bytes.LastIndex(session.ReadBuffer, []byte(`\final\`))
+	if end < 0 {
 		return
 	}
+	length = end + len(`\final\`)
+	tail := append([]byte{}, session.ReadBuffer[length:]...)
 
 	builder := strings.Builder{}
 	builder.Grow(length)
@@ -298,7 +304,7 @@ func HandlePacket(index uint64, data []byte) {
 	}
 
 	message := builder.String()
-	session.ReadBuffer = []byte{}
+	session.ReadBuffer = tail
 
 	commands, err := common.ParseGameSpyMessage(message)
 	if err != nil {

@@ -59,7 +59,12 @@ func TestSelfTestGatesReservations(t *testing.T) {
 	c.BattleBotSim = "/nonexistent/b"
 	ffcmatch.SetConfigForTest(c)
 	waitAI(false)
-	time.Sleep(100 * time.Millisecond) // the first result is in (not just "not tested yet")
+	// wait for the first result (not just "not tested yet"); a fixed sleep failed on a busy machine
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, why := AIReady(); why != "not tested yet" {
+			break
+		}
+	}
 	if ok, why := AIReady(); ok || why == "not tested yet" {
 		t.Fatalf("broken AI: ready %v (%s)", ok, why)
 	}
