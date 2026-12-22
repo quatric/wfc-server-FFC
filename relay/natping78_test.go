@@ -53,7 +53,7 @@ func TestRelayAnswersNatPingThenGT2(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	r.ExpectPair(100, xplay.US, 200, xplay.US)
+	r.ExpectPairFrom(0x01020304, 100, net.IPv4(127, 0, 0, 1), xplay.US, 200, net.IPv4(127, 0, 0, 1), xplay.US)
 	us := dialConsole(t, r.LocalAddr(), 100, 1)
 	defer us.conn.Close()
 
@@ -98,6 +98,7 @@ func TestNoteUnknownRateLimit(t *testing.T) {
 // reply per socket per pingReplyGap, while the console's own 700 ms pings are all answered.
 func TestPingEchoLoopBroken(t *testing.T) {
 	r := NewRelay("")
+	r.ExpectPairCookie(7, 1, 0, 2, 0)
 	from := &net.UDPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 4000}
 	replies := 0
 	for i := 0; i < 5; i++ { // the console echoes within a round trip

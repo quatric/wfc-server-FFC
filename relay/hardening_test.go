@@ -15,6 +15,7 @@ func addr(i int) *net.UDPAddr { return &net.UDPAddr{IP: net.IPv4(10, 0, 0, byte(
 // afterward. dispatch recovers from any panic; this drives a pile of garbage through it.
 func TestRelaySurvivesGarbageDatagrams(t *testing.T) {
 	r := NewRelay("")
+	r.ExpectPair(1, 0, 2, 0)
 	rng := rand.New(rand.NewSource(1))
 	junk := [][]byte{
 		nil, {}, {0xfe}, {0xfe, 0xfe}, {0xfe, 0xfe, 0x01}, {0xfe, 0xfe, 0x03, 0x00},
@@ -42,6 +43,7 @@ func TestLinkCap(t *testing.T) {
 	maxLinks = 2
 
 	r := NewRelay("")
+	r.ExpectPair(1, 0, 2, 0)
 	rng := rand.New(rand.NewSource(2))
 	for i := 1; i <= 5; i++ {
 		r.dispatch(gt2.BuildReliable(0, gt2.TypeClientChallenge, 1, 0, gt2.GenChallenge(rng)), addr(i))

@@ -10,6 +10,7 @@ import (
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffccollect"
+	"wwfc/filter"
 	"wwfc/logging"
 
 	"github.com/jackc/pgx/v4"
@@ -208,8 +209,6 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logging.Info("SAKE", "Received storage request with SOAPAction:", aurora.Yellow(headerAction), "and body:", aurora.Cyan(logging.RedactSakeSecrets(string(body))))
-
 	// Parse the SOAP request XML
 	soap := StorageRequestEnvelope{}
 	err = xml.Unmarshal(body, &soap)
@@ -225,11 +224,9 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 
 	xmlName := soap.Body.Data.XMLName.Space + "/" + soap.Body.Data.XMLName.Local
 	if headerAction == xmlName || headerAction == `"`+xmlName+`"` {
-		logging.Info(moduleName, "SOAPAction:", aurora.Yellow(soap.Body.Data.XMLName.Local))
-
 		handler, ok := storageRequestHandlers[xmlName]
 		if !ok {
-			logging.Error(moduleName, "Unknown SOAPAction:", aurora.Cyan(xmlName))
+			logging.Error(moduleName, "Unknown SOAPAction:", aurora.Cyan(logging.SafeValue(xmlName)))
 			writeSoapFault(w, "Client", "Unknown SOAPAction")
 			return
 		}
@@ -239,11 +236,14 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 			logging.Error(moduleName, "Failed to get request identity:", aurora.Cyan(result))
 			response.Body.setResultTag(xmlName, result)
 		} else {
+			// Batch 95: what was asked, once the caller is known; never the bodies (up to 1 MB each, from anybody).
+			logging.Info(moduleName, "Profile", aurora.Cyan(profileId), aurora.Yellow(soap.Body.Data.XMLName.Local), "game", aurora.Cyan(gameInfo.Name),
+				"table", aurora.Cyan(logging.SafeValue(soap.Body.Data.TableID)), "request bytes", len(body))
 			countPlaza(gameInfo, soap.Body.Data.XMLName.Local, profileId)
 			response.Body = handler(moduleName, profileId, gameInfo, soap.Body.Data)
 		}
 	} else {
-		logging.Error(moduleName, "Invalid SOAPAction or XML request:", aurora.Cyan(headerAction))
+		logging.Error(moduleName, "Invalid SOAPAction or XML request:", aurora.Cyan(logging.SafeValue(headerAction)))
 		writeSoapFault(w, "Client", "SOAPAction does not match the request body")
 		return
 	}
@@ -255,7 +255,7 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logging.Info(moduleName, "Responding with body:", aurora.Cyan(logging.RedactSakeSecrets(string(out))))
+	logging.Info(moduleName, "Responding with", len(out), "bytes")
 
 	payload := append([]byte(xml.Header), out...)
 
@@ -279,11 +279,23 @@ func writeSoapFault(w http.ResponseWriter, code string, message string) {
 	_, _ = w.Write(payload)
 }
 
+const maxSortLen = 256 // batch 95
+
 func getRequestIdentity(moduleName string, request StorageRequestCommon) (uint32, common.GameInfo, Result) {
 	gameInfo := common.GetGameInfoByID(int(request.GameID))
 	if gameInfo == nil {
 		logging.Error(moduleName, "Invalid game ID:", aurora.Cyan(request.GameID))
 		return 0, common.GameInfo{}, ResultDatabaseUnavailable
+	}
+
+	if !gameServed(gameInfo.Name) {
+		logging.Warn(moduleName, "Storage refused for a game this server does not serve:", aurora.Cyan(gameInfo.Name))
+		return 0, common.GameInfo{}, ResultDatabaseUnavailable
+	}
+
+	if len(request.Filter) > filter.MaxLength || len(request.TargetFilter) > filter.MaxLength || len(request.Sort) > maxSortLen {
+		logging.Warn(moduleName, "Filter or sort too long:", len(request.Filter), len(request.TargetFilter), len(request.Sort))
+		return 0, common.GameInfo{}, ResultFilterInvalid
 	}
 
 	if gameInfo.SecretKey != request.SecretKey {

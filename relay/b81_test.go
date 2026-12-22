@@ -37,6 +37,7 @@ func TestDuplicateChallengeKeepsLink(t *testing.T) {
 // itself is never answered.
 func TestUnknownTrafficGetsClosed(t *testing.T) {
 	r := NewRelay("")
+	r.ExpectPair(1, 0, 2, 0)
 	from := &net.UDPAddr{IP: net.IPv4(203, 0, 113, 5), Port: 7}
 	out := r.dispatch(gt2.BuildReliable(0, gt2.TypeAppReliable, 5, 0, []byte("x")), from)
 	if len(out) != 1 || !isGT2Type(out[0].data, gt2.TypeClosed) || len(r.links) != 0 {

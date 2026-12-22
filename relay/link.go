@@ -45,6 +45,7 @@ type link struct {
 	pid      uint32
 	bound    bool // paired to a match
 	accepted bool // handshake complete (Accept sent)
+	created  time.Time
 
 	prefixLen   int
 	prefixKnown bool
@@ -159,7 +160,7 @@ type queuedMsg struct {
 const maxPending = 256
 
 func newLink(r *Relay, addr netAddr, key string) *link {
-	return &link{r: r, addr: addr, addrKey: key, sendSeq: 0, lastSeen: time.Now()} // batch 78: GT2 starts at seq 0
+	return &link{r: r, addr: addr, addrKey: key, sendSeq: 0, lastSeen: time.Now(), created: time.Now()} // batch 78: GT2 starts at seq 0
 }
 
 // ackField is the ack GT2 piggybacks and sends: the NEXT seq expected (batch 78, gt2Message.c; it was "last
@@ -320,7 +321,7 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 		// asked for at once with a Nack, so one loss no longer stalls everything behind it until the console's 1 s
 		// resend (first live matches: one leg had 71,633 such arrivals in 54 min).
 		now := time.Now()
-		if d := gt2.SNDiff(frame.Seq, l.recvExpected); d > 0 && d <= maxOutOfOrder {
+		if d := gt2.SNDiff(frame.Seq, l.recvExpected); l.accepted && d > 0 && d <= maxOutOfOrder { // batch 95: nothing is held before the handshake is complete
 			if _, held := l.ooo[frame.Seq]; !held && len(l.ooo) < maxOutOfOrder {
 				if l.ooo == nil {
 					l.ooo, l.oooAt = map[uint16]gt2.Frame{}, map[uint16]time.Time{}

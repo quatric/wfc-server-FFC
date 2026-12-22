@@ -2,6 +2,7 @@ package sake
 
 import (
 	"net/http"
+	"strings"
 	"wwfc/common"
 	"wwfc/database"
 )
@@ -16,9 +17,44 @@ func StartServer(reload bool) {
 
 	common.ReadGameList()
 
+	setServedGames(config.AllowedGameCodes)
+
 	// Start SQL
 	db = database.Start(config)
 }
+
+// servedGames are the GameSpy names whose storage is served; nil = every game in game_list.tsv. Batch 95: the
+// allowedGameCodes setting held for logins only, so an FFC login could use the storage of any other game.
+var servedGames map[string]bool
+
+// gameNamesByCode maps an allowedGameCodes entry to its GameSpy name. A list with any other code stays unrestricted.
+var gameNamesByCode = map[string]string{"VDE": "dental2ds"}
+
+func setServedGames(allowedGameCodes string) {
+	served := map[string]bool{}
+	for _, c := range strings.Split(allowedGameCodes, ",") {
+		if c = strings.ToUpper(strings.TrimSpace(c)); c == "" {
+			continue
+		}
+		name := ""
+		for code, n := range gameNamesByCode {
+			if strings.HasPrefix(c, code) {
+				name = n
+			}
+		}
+		if name == "" {
+			served = nil
+			break
+		}
+		served[name] = true
+	}
+	if len(served) == 0 {
+		served = nil
+	}
+	servedGames = served
+}
+
+func gameServed(name string) bool { return servedGames == nil || servedGames[name] }
 
 func Shutdown() {
 	db.Close()

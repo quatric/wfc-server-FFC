@@ -2,6 +2,7 @@
 package filter
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -17,7 +18,37 @@ type parser struct {
 	state stateFn
 }
 
+// Limits of a filter (batch 95). The longest the game has sent is 200 characters with one level of brackets.
+const (
+	MaxLength  = 1024
+	MaxNesting = 16
+)
+
+var ErrTooComplex = errors.New("filter too long or too deeply nested")
+
+// withinLimits counts every bracket, quoted ones included, so it can only be stricter than the parser.
+func withinLimits(input string) bool {
+	if len(input) > MaxLength {
+		return false
+	}
+	depth := 0
+	for i := 0; i < len(input); i++ {
+		switch input[i] {
+		case '(', '[', '{':
+			if depth++; depth > MaxNesting {
+				return false
+			}
+		case ')', ']', '}':
+			depth--
+		}
+	}
+	return true
+}
+
 func Parse(input string) (root *TreeNode, err error) {
+	if !withinLimits(input) {
+		return nil, ErrTooComplex
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			root = nil

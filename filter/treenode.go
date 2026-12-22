@@ -121,8 +121,9 @@ func (n *TreeNode) StringContent() string {
 }
 
 func (n *TreeNode) String() string {
-	if n.StringContent() == "" {
+	content := n.StringContent() // once: calling it twice per level doubled the work at every level (batch 95)
+	if content == "" {
 		return n.Value.String()
 	}
-	return fmt.Sprintf("[%s:%s]", n.Value.String(), n.StringContent())
+	return fmt.Sprintf("[%s:%s]", n.Value.String(), content)
 }
