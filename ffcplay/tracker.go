@@ -641,6 +641,20 @@ func (tr *tracker) recordWritten(cookie, a, b uint32, file string) {
 	})
 }
 
+// InMatch: pid is in an open battle that connected.
+func InMatch(pid uint32) bool { return t.inMatch(pid) }
+
+func (tr *tracker) inMatch(pid uint32) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for k, b := range tr.battles {
+		if b.natnegOK && (k[0] == pid || k[1] == pid) {
+			return true
+		}
+	}
+	return false
+}
+
 func (tr *tracker) findBattle(a, b uint32) ([2]uint32, *battle) {
 	if bt := tr.battles[[2]uint32{a, b}]; bt != nil {
 		return [2]uint32{a, b}, bt

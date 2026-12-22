@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,7 @@ const dsBundleHex = "" +
 
 // simDS is the host console: a GT2 connector plus the DWC/game layer, reading the bot's messages in order.
 type simDS struct {
+	shown [][]int // the five vivosaurs of each 0x100b4 the bot sent
 	*simConsole
 	keepalives int
 }
@@ -301,6 +303,11 @@ func (d *simDS) lobbySetup(first bool) {
 			d.t.Fatalf("bot team vivosaur list %x", f[0].body[0xd4:0xe8])
 		}
 	}
+	var five []int
+	for i := 0; i < 5; i++ {
+		five = append(five, int(binary.LittleEndian.Uint16(f[0].body[0xd6+4*i:])))
+	}
+	d.shown = append(d.shown, five)
 	d.sendApp(dsf("go"))
 	d.expect(idGo)
 	d.sendApp(append(dsf("scene"), mustHex(dsBundleHex)...))
@@ -459,6 +466,10 @@ func TestBattleBotFullSession(t *testing.T) {
 	s := head.Summary
 	if s.BattleBot != testBot || s.Ranked == nil || *s.Ranked || s.Legs[1].Role != "bot" || s.Legs[1].MessagesIn == 0 {
 		t.Fatalf("record summary: bot %d ranked %v role %q bot msgs %d", s.BattleBot, s.Ranked, s.Legs[1].Role, s.Legs[1].MessagesIn)
+	}
+	// Batch 105: the rematch had another team, on the console and in the record.
+	if len(ds.shown) != 2 || slices.Equal(ds.shown[0], ds.shown[1]) || len(s.BotTeams) != 2 || s.BotTeams[0] != s.BotTeam || s.BotTeams[1] == s.BotTeam {
+		t.Fatalf("teams shown %v, in the record %v", ds.shown, s.BotTeams)
 	}
 	if s.BotLevel != "hard" || s.BotMode != "friend" || !strings.HasPrefix(s.BotTeam, "teams/") {
 		t.Fatalf("record summary: level %q mode %q team %q", s.BotLevel, s.BotMode, s.BotTeam)

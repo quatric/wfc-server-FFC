@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestBattleBotRealAI(t *testing.T) {
 		defer log.SetOutput(io.Discard)
 	}
 	setBotTimingForTest(t)
-	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 1,
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
 		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 8000,
 		BattleBotSim: sim, BattleBotPack: pack})
 	battlebot.ResetForTest()
@@ -145,142 +146,163 @@ func TestBattleBotRealAI(t *testing.T) {
 		return ds.expect(ids...)
 	}
 
-	// Lobby: the bot's team is its pool team, five legal records.
-	ds.sendApp(dsf("ready"))
-	expect(idReady)
-	ds.sendApp(mustHex(dsTeamHex))
-	f := expect(idTeam)
-	if _, ok := xplay.TranscodeMessage(f[0].body, xplay.US, xplay.US); !ok {
-		t.Fatal("the bot's lobby team fails the relay's message check")
-	}
-	var lobbyRows []int
-	for i := 0; i < 5; i++ {
-		lobbyRows = append(lobbyRows, int(binary.LittleEndian.Uint16(f[0].body[0xd6+4*i:])))
-	}
-	t.Logf("bot lobby rows %v", lobbyRows)
-	if os.Getenv("FFC_BOT_TEST_SIM") != "" { // batch 86: built on the sim's 0x100b4, so no recorded player's header data
-		for i, c := range f[0].body[0x20:0xd4] {
-			if c != 0 {
-				t.Fatalf("lobby header byte %#x is %#x, want 0 (template data)", 0x20+i, c)
+	// Two battles: batch 105, the rematch brings another team.
+	var shown [][]int
+	for battle := 1; battle <= 2; battle++ {
+		// Lobby: the bot's team is its pool team, five legal records.
+		if battle == 1 {
+			ds.sendApp(dsf("ready"))
+			expect(idReady)
+		}
+		asked := time.Now()
+		ds.sendApp(mustHex(dsTeamHex))
+		f := expect(idTeam)
+		waited := time.Since(asked).Round(time.Millisecond)
+		if _, ok := xplay.TranscodeMessage(f[0].body, xplay.US, xplay.US); !ok {
+			t.Fatal("the bot's lobby team fails the relay's message check")
+		}
+		var lobbyRows []int
+		for i := 0; i < 5; i++ {
+			lobbyRows = append(lobbyRows, int(binary.LittleEndian.Uint16(f[0].body[0xd6+4*i:])))
+		}
+		t.Logf("battle %d: bot lobby rows %v, sent after %v", battle, lobbyRows, waited)
+		shown = append(shown, lobbyRows)
+		if os.Getenv("FFC_BOT_TEST_SIM") != "" { // batch 86: built on the sim's 0x100b4, so no recorded player's header data
+			for i, c := range f[0].body[0x20:0xd4] {
+				if c != 0 {
+					t.Fatalf("lobby header byte %#x is %#x, want 0 (template data)", 0x20+i, c)
+				}
 			}
 		}
-	}
-	ds.sendApp(dsf("go"))
-	expect(idGo)
-	start := dsf("scene")
-	for _, b := range dsSetup {
-		start = append(start, frameBody(b)...)
-		feed(0, b)
-	}
-	ds.sendApp(start)
-	f = expect(idSetup, idVivosaur, idVivosaur, idVivosaur)
-	for _, fr := range f {
-		feed(1, fr.body)
-	}
-	for i := 0; i < 3; i++ {
-		if r := int(binary.LittleEndian.Uint16(f[1+i].body[0x10:])); r < 0 {
-			t.Fatal("bad record")
+		ds.sendApp(dsf("go"))
+		expect(idGo)
+		start := dsf("scene")
+		for _, b := range dsSetup {
+			start = append(start, frameBody(b)...)
+			feed(0, b)
 		}
-	}
-	ds.sendApp(dsf("sideReady"))
-	expect(idSideReady)
+		ds.sendApp(start)
+		f = expect(idSetup, idVivosaur, idVivosaur, idVivosaur)
+		for _, fr := range f {
+			feed(1, fr.body)
+		}
+		for i := 0; i < 3; i++ {
+			if r := int(binary.LittleEndian.Uint16(f[1+i].body[0x10:])); r < 0 {
+				t.Fatal("bad record")
+			}
+		}
+		ds.sendApp(dsf("sideReady"))
+		expect(idSideReady)
 
-	// The battle. The DS side asks its own AI only on its own turn: asked during the bot's turn, the AI would end that
-	// turn by itself (BOT.md: the game ends a side's turn when nothing is left), which the DS learns from the bot's
-	// 0x100e4 instead.
-	dsCmds, botCmds, botTurn, endTurns := 0, 0, false, 0
-	var over *aiAnswer
-	for step := 0; over == nil; step++ {
-		if step > 1000 || time.Now().After(deadline) {
-			// Batch 87: say why (seen once: 1000 steps with no knockout), with the battle's state from the DS side's AI.
-			var st []string
-			for _, l := range do(map[string]any{"op": "state"}) {
-				st = append(st, fmt.Sprint(map[string]any(l)))
-			}
-			t.Fatalf("no end after %d steps (%d DS / %d bot commands); state: %v", step, dsCmds, botCmds, st)
-		}
-		if botTurn {
-			ds.sendApp(dsf("turnReady"))
-			expect(idTurnReady)
-			if f := expect(idMenu); f[0].body[4] != 1 {
-				t.Fatalf("bot menu %x", f[0].body)
-			}
-			kind, data := ds.next()
-			fs := gameFrames(data)
-			if kind != 1 || len(fs) == 0 {
-				t.Fatalf("bot command: kind %d %x", kind, data)
-			}
-			switch fs[0].id {
-			case idEnd:
-				if endTurns >= 2*ffcmatch.GetConfig().BattleBotRoundLimit() {
-					// Batch 90: the round-limit backstop (battle_bot_max_rounds), not a failure.
-					t.Logf("the bot gave up at the round limit after %d end turns", endTurns)
-					return
-				}
-				t.Fatalf("the bot gave up mid-battle after %d DS / %d bot commands", dsCmds, botCmds)
-			case idAction, idAction2:
-				if len(fs) != 1 {
-					t.Fatalf("bot command %x", data)
-				}
-			case idEndTurn:
-				if len(fs) != 2 || fs[1].id != idMenu {
-					t.Fatalf("bot end turn %x", data)
-				}
-				endTurns++
-				ds.sendApp(dsf("menuClose"))
-				botTurn = false
-			default:
-				t.Fatalf("bot sent %#x as a command", fs[0].id)
-			}
-			feed(1, fs[0].body)
-			botCmds++
-			if botTurn {
+		// The battle. The DS side asks its own AI only on its own turn: asked during the bot's turn, the AI would end that
+		// turn by itself (BOT.md: the game ends a side's turn when nothing is left), which the DS learns from the bot's
+		// 0x100e4 instead.
+		dsCmds, botCmds, botTurn, endTurns := 0, 0, false, 0
+		var over *aiAnswer
+		for step := 0; over == nil; step++ {
+			if step > 1000 || time.Now().After(deadline) {
+				// Batch 87: say why (seen once: 1000 steps with no knockout), with the battle's state from the DS side's AI.
+				var st []string
 				for _, l := range do(map[string]any{"op": "state"}) {
-					if l.Type() == "end" && (l.Str("reason") == "ko" || l.Str("reason") == "draw") {
-						over = &aiAnswer{end: l.Str("reason"), winner: l.Int("winner")}
-					}
+					st = append(st, fmt.Sprint(map[string]any(l)))
 				}
+				t.Fatalf("no end after %d steps (%d DS / %d bot commands); state: %v", step, dsCmds, botCmds, st)
 			}
-			continue
-		}
-		lines := do(map[string]any{"op": "choose", "side": 0, "level": "easy"})
-		a, err := parseChoose(lines, 0)
-		if err != nil {
-			t.Fatalf("DS AI choose: %v (%v)", err, lines)
-		}
-		switch {
-		case len(a.wires) > 0:
-			for _, w := range a.wires {
+			if botTurn {
 				ds.sendApp(dsf("turnReady"))
 				expect(idTurnReady)
-				ds.sendApp(dsf("menuOpen"))
-				ds.sendApp(frameBody(w))
-				feed(0, w)
-				dsCmds++
-				if binary.LittleEndian.Uint32(w) == idEndTurn {
-					endTurns++
-					if f := expect(idMenu); f[0].body[4] != 0 {
-						t.Fatalf("after the DS's end turn: %x", f[0].body)
-					}
-					botTurn = true
+				if f := expect(idMenu); f[0].body[4] != 1 {
+					t.Fatalf("bot menu %x", f[0].body)
 				}
+				kind, data := ds.next()
+				fs := gameFrames(data)
+				if kind != 1 || len(fs) == 0 {
+					t.Fatalf("bot command: kind %d %x", kind, data)
+				}
+				switch fs[0].id {
+				case idEnd:
+					if endTurns >= 2*ffcmatch.GetConfig().BattleBotRoundLimit() {
+						// Batch 90: the round-limit backstop (battle_bot_max_rounds), not a failure.
+						t.Logf("the bot gave up at the round limit after %d end turns", endTurns)
+						return
+					}
+					t.Fatalf("the bot gave up mid-battle after %d DS / %d bot commands", dsCmds, botCmds)
+				case idAction, idAction2:
+					if len(fs) != 1 {
+						t.Fatalf("bot command %x", data)
+					}
+				case idEndTurn:
+					if len(fs) != 2 || fs[1].id != idMenu {
+						t.Fatalf("bot end turn %x", data)
+					}
+					endTurns++
+					ds.sendApp(dsf("menuClose"))
+					botTurn = false
+				default:
+					t.Fatalf("bot sent %#x as a command", fs[0].id)
+				}
+				feed(1, fs[0].body)
+				botCmds++
+				if botTurn {
+					for _, l := range do(map[string]any{"op": "state"}) {
+						if l.Type() == "end" && (l.Str("reason") == "ko" || l.Str("reason") == "draw") {
+							over = &aiAnswer{end: l.Str("reason"), winner: l.Int("winner")}
+						}
+					}
+				}
+				continue
 			}
-		case a.end == "turn":
-			botTurn = true // the bot moves first
-		default:
-			over = a
+			lines := do(map[string]any{"op": "choose", "side": 0, "level": "easy"})
+			a, err := parseChoose(lines, 0)
+			if err != nil {
+				t.Fatalf("DS AI choose: %v (%v)", err, lines)
+			}
+			switch {
+			case len(a.wires) > 0:
+				for _, w := range a.wires {
+					ds.sendApp(dsf("turnReady"))
+					expect(idTurnReady)
+					ds.sendApp(dsf("menuOpen"))
+					ds.sendApp(frameBody(w))
+					feed(0, w)
+					dsCmds++
+					if binary.LittleEndian.Uint32(w) == idEndTurn {
+						endTurns++
+						if f := expect(idMenu); f[0].body[4] != 0 {
+							t.Fatalf("after the DS's end turn: %x", f[0].body)
+						}
+						botTurn = true
+					}
+				}
+			case a.end == "turn":
+				botTurn = true // the bot moves first
+			default:
+				over = a
+			}
+		}
+
+		// Knockout / draw, as in the relay records (batch 96): one more 0x100b9, silence, then the player picks rematch (the
+		// bot, set to two battles here, then quits and closes).
+		t.Logf("battle over: %s, winner side %d, after %d DS and %d bot commands", over.end, over.winner, dsCmds, botCmds)
+		ds.sendApp(dsf("turnReady"))
+		expect(idTurnReady)
+		ds.expectQuiet(2500 * time.Millisecond)
+		ds.sendApp(dsf("rematch"))
+		if f := expect(idPost); (f[0].body[8] == 1) != (battle == 1) {
+			t.Fatalf("battle %d: bot post %x", battle, f[0].body)
+		}
+		if botCmds == 0 || dsCmds == 0 {
+			t.Fatalf("a side never acted: DS %d bot %d", dsCmds, botCmds)
+		}
+		if battle == 1 {
+			expect(idPost)
+			ds.sendApp(dsf("rematch"))
+			do(map[string]any{"op": "reset"})
+			battleLog = nil
 		}
 	}
-
-	// Knockout / draw, as in the relay records (batch 96): one more 0x100b9, silence, then the player picks rematch (the
-	// bot, set to one battle here, quits and closes).
-	t.Logf("battle over: %s, winner side %d, after %d DS and %d bot commands", over.end, over.winner, dsCmds, botCmds)
-	ds.sendApp(dsf("turnReady"))
-	expect(idTurnReady)
-	ds.expectQuiet(2500 * time.Millisecond)
-	ds.sendApp(dsf("rematch"))
-	if f := expect(idPost); f[0].body[8] != 0 {
-		t.Fatalf("bot post %x", f[0].body)
+	if slices.Equal(shown[0], shown[1]) {
+		t.Fatalf("the rematch had the same team %v", shown[0])
 	}
 	for {
 		fr, ok := ds.readFrame()
@@ -293,7 +315,4 @@ func TestBattleBotRealAI(t *testing.T) {
 	}
 	_, _ = ds.conn.Write(gt2.BuildUnreliableControl(0, gt2.TypeClosed, nil))
 	waitFor(t, func() bool { return m.Ended() })
-	if botCmds == 0 || dsCmds == 0 {
-		t.Fatalf("a side never acted: DS %d bot %d", dsCmds, botCmds)
-	}
 }

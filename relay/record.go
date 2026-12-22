@@ -97,6 +97,7 @@ type recorder struct {
 	bot        uint32 // batch 83: leg 1 is this battle bot (the relay played it); never ranked
 	botLevel   string // batch 84: its AI level, pool team id and mode (friend / anyone)
 	botTeam    string
+	botTeams   []string // batch 105: the team of each battle
 	botMode    string
 	botRows    []int    // the fielded three, then the lobby five (no names, no player)
 	botPicks   []string // batch 87: one line per battle: the counter-pick and its mix, or why the pool three were kept
@@ -311,6 +312,7 @@ type Summary struct {
 	BotLevel   string         `json:"battle_bot_level,omitempty"`  // batch 84: the bot's AI level
 	BotTeam    string         `json:"battle_bot_team,omitempty"`   // batch 84: the bot's pool team id
 	BotMode    string         `json:"battle_bot_mode,omitempty"`   // batch 84: friend | anyone
+	BotTeams   []string       `json:"battle_bot_teams,omitempty"`  // batch 105: the team of each battle (a rematch brings another)
 	BotRows    []int          `json:"battle_bot_rows,omitempty"`   // batch 84: the bot's fielded vivosaur rows
 	BotLobby   []int          `json:"battle_bot_lobby,omitempty"`  // batch 84: the five rows of its lobby preview
 	BotRoster  int            `json:"battle_bot_roster,omitempty"` // batch 84: the pool entry's roster number
@@ -354,7 +356,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		no := false
 		s.BattleBot, s.Ranked = rc.bot, &no
 		s.BotLevel, s.BotTeam, s.BotMode = rc.botLevel, rc.botTeam, rc.botMode
-		s.BotRows, s.BotLobby, s.BotRoster, s.BotPicks = rc.botRows, rc.botLobby, rc.botRoster, rc.botPicks
+		s.BotRows, s.BotLobby, s.BotRoster, s.BotPicks, s.BotTeams = rc.botRows, rc.botLobby, rc.botRoster, rc.botPicks, rc.botTeams
 		s.Legs[1].Role = "bot"
 	}
 	s.Cookie, s.EndReason, s.EndLeg, s.EndMs = rc.cookie, rc.endWhy, rc.endLeg, rc.ms(rc.endAt)

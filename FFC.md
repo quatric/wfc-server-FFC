@@ -240,7 +240,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
   `battle_bot_decision_ms` (5000), `battle_bot_mem_mb` (512, RLIMIT_AS per AI process; -1 = none),
   `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0), `battle_bot_hosts` ([] = everyone; else only these host
-  profile ids), `battle_bot_anyone_top` (1: Battle with Anyone uses the pool's strongest team), `battle_bot_counterpick`
+  profile ids), `battle_bot_anyone_top` (0 = Battle with Anyone uses every pool team; N = the N strongest), `battle_bot_counterpick`
   (the trio model for friend battles; "off" = the pool team's own three), `battle_bot_counterpick_mix` (false),
   `battle_bot_max_rounds` (50; -1 = no limit). Needs the relay running (`relay_listen_addr`,
   `relay_public_endpoint`). US consoles only.
@@ -251,8 +251,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   0x100b9). The keepalive runs on its own while the AI thinks. AI start failure, death, an answer slower than
   battle_bot_decision_ms, an unexpected answer, a turn disagreement with the console, or a bot turn stalled 45 s ->
   0x100e5 give-up (or a GT2 Close in the lobby) and the session ends.
-- Team: every match picks one pool entry at random (all lists of all files; the 150 tournament teams by default).
-  `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
+- Team: every battle, a rematch too, brings another pool entry; none comes twice before all have been used (since the
+  last restart). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
   lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
   vivosaurs carry the team owner's bracket name (`credit_name`, else `player`) as their nickname.

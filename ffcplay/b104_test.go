@@ -75,3 +75,21 @@ func (tr *tracker) connectedForTest(a, b uint32) bool {
 	_, bt := tr.findBattle(a, b)
 	return bt != nil && bt.natnegOK
 }
+
+// Batch 105: in a match = the battle connected and is still open.
+func TestInMatch(t *testing.T) {
+	st := &fakeStore{}
+	tr, _ := newTestTracker(st)
+	tr.reserved(21, 22, 0)
+	if tr.inMatch(21) {
+		t.Fatal("not connected yet")
+	}
+	tr.natnegResult(0, 21, 22, 1)
+	if !tr.inMatch(21) || !tr.inMatch(22) || tr.inMatch(23) {
+		t.Fatal(tr.inMatch(21), tr.inMatch(22), tr.inMatch(23))
+	}
+	tr.closed(21)
+	if tr.inMatch(22) {
+		t.Fatal("still in a match")
+	}
+}

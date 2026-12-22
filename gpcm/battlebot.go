@@ -10,6 +10,7 @@ import (
 	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/ffcmatch"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
 
@@ -334,13 +335,26 @@ func (g *GameSpySession) botMatchMessage(cmd byte, data common.MatchCommandData,
 	}
 }
 
-// otherFriendOnline returns a mutual friend of host who is online in FFC now and is not a bot (0 if none).
+// botFriendBusy: pid is in a match now, against a player or a bot (a test replaces it).
+var botFriendBusy = func(pid uint32) bool { return battlebot.ByHost(pid) != nil || ffcplay.InMatch(pid) }
+
+// otherFriendOnline returns a mutual friend of host who could join: online in FFC now, not a bot and not in a match
+// (0 if none).
 func otherFriendOnline(host uint32) uint32 {
+	for _, pid := range friendsOnline(host) {
+		if !botFriendBusy(pid) { // outside the session lock
+			return pid
+		}
+	}
+	return 0
+}
+
+func friendsOnline(host uint32) (out []uint32) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	s, ok := sessions[host]
 	if !ok {
-		return 0
+		return nil
 	}
 	for _, pid := range s.AuthFriendList {
 		if pid == host || battlebot.Listed(pid) || battlebot.ValidBotPID(pid) {
@@ -348,10 +362,10 @@ func otherFriendOnline(host uint32) uint32 {
 		}
 		f, ok := sessions[pid]
 		if ok && f.LoggedIn && f.GameName == ffcGameName && f.isFriendAuthorized(host) {
-			return pid
+			out = append(out, pid)
 		}
 	}
-	return 0
+	return out
 }
 
 func containsPID(xs []uint32, v uint32) bool {

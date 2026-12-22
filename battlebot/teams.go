@@ -267,10 +267,11 @@ func PickTeam(rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
 	if err != nil {
 		return Team{}, [2]Extra{}, err
 	}
-	t := teams[rng.Intn(len(teams))]
+	n0 := len(teams)
 	if anyone {
-		t = strongest(teams, ffcmatch.GetConfig().BattleBotAnyoneTopN(), rng)
+		n0 = ffcmatch.GetConfig().BattleBotAnyoneTopN()
 	}
+	t := nextTeam(strongest(teams, n0), rng)
 	var extras [2]Extra
 	n := 0
 	used := map[int]bool{t.Rows[0]: true, t.Rows[1]: true, t.Rows[2]: true}
@@ -299,22 +300,61 @@ func PickTeam(rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
 	return t, extras, nil
 }
 
-// strongest picks at random among the n pool teams with the highest win_pct_vs_field (batch 87, owner: Battle with
-// Anyone has no pick screen, the first three are fielded as listed, so the bot brings its strongest trios). Ties keep
-// pool order. With no win figures in the pool it is any team.
-func strongest(teams []Team, n int, rng *rand.Rand) Team {
+// Batch 105 (owner: "rotate between all 150 teams"): a team comes again only once every other one has been used.
+var (
+	usedMu    sync.Mutex
+	usedTeams = map[string]bool{} // Team.ID
+)
+
+// nextTeam draws a random one of teams that has not been used since the last time they all were.
+func nextTeam(teams []Team, rng *rand.Rand) Team {
+	usedMu.Lock()
+	defer usedMu.Unlock()
+	fresh := func() (out []Team) {
+		for _, t := range teams {
+			if !usedTeams[t.ID] {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	left := fresh()
+	if len(left) == 0 {
+		for _, t := range teams {
+			delete(usedTeams, t.ID)
+		}
+		left = teams
+		if len(teams) > 1 && lastTeam != "" { // not the same one twice in a row at the turn
+			usedTeams[lastTeam] = true
+			if f := fresh(); len(f) > 0 {
+				left = f
+			}
+			delete(usedTeams, lastTeam)
+		}
+	}
+	t := left[rng.Intn(len(left))]
+	usedTeams[t.ID], lastTeam = true, t.ID
+	return t
+}
+
+var lastTeam string // under usedMu
+
+// strongest returns the n pool teams with the highest win_pct_vs_field; ties keep pool order. n <= 0, or no win figures
+// in the pool: all of them.
+func strongest(teams []Team, n int) []Team {
 	idx := make([]int, len(teams))
 	for i := range idx {
 		idx[i] = i
 	}
 	sort.SliceStable(idx, func(a, b int) bool { return teams[idx[a]].WinPct > teams[idx[b]].WinPct })
-	if n < 1 {
-		n = 1
-	}
-	if n > len(idx) || teams[idx[0]].WinPct == 0 {
+	if n < 1 || n > len(idx) || teams[idx[0]].WinPct == 0 {
 		n = len(idx)
 	}
-	return teams[idx[rng.Intn(n)]]
+	out := make([]Team, n)
+	for i := range out {
+		out[i] = teams[idx[i]]
+	}
+	return out
 }
 
 // Extra is one of the two lobby-only vivosaurs.
@@ -325,4 +365,7 @@ func ResetPoolForTest() {
 	poolMu.Lock()
 	poolKey, poolBase, poolTeams, poolErr = "", "", nil, nil
 	poolMu.Unlock()
+	usedMu.Lock()
+	usedTeams, lastTeam = map[string]bool{}, ""
+	usedMu.Unlock()
 }

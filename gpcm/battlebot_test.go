@@ -292,6 +292,13 @@ func TestBattleBotFriendGetsThirtySeconds(t *testing.T) {
 	if slept, n, _ := run(true, true); slept != 10*time.Second || n != 0 {
 		t.Fatalf("host stopped: %v, %d reservations", slept, n)
 	}
+	// Batch 105 (owner): a friend who is in a match can't join: at once.
+	saved := botFriendBusy
+	botFriendBusy = func(pid uint32) bool { return pid == f.User.ProfileId }
+	if slept, n, _ := run(true, false); slept != 0 || n != 1 {
+		t.Fatalf("friend in a match: joined after %v (%d reservations)", slept, n)
+	}
+	botFriendBusy = saved
 	// No friend online: at once.
 	mutex.Lock()
 	g.Status, f.LoggedIn = "|s|6|", false
