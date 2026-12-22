@@ -237,6 +237,9 @@ func (l *link) detectPrefix(dgram []byte) bool {
 // handle processes one datagram from this console. The relay mutex is held; network sends are collected
 // into out and flushed by the caller after unlocking.
 func (l *link) handle(dgram []byte, out *[]outPacket) {
+	if l.dead {
+		return // batch 96: over; it is dropped at the next tick
+	}
 	l.lastSeen = time.Now()
 	l.rec().heard(l.idx, l.lastSeen)
 	if !l.prefixKnown && !l.detectPrefix(dgram) {
@@ -321,7 +324,7 @@ func (l *link) handle(dgram []byte, out *[]outPacket) {
 		// asked for at once with a Nack, so one loss no longer stalls everything behind it until the console's 1 s
 		// resend (first live matches: one leg had 71,633 such arrivals in 54 min).
 		now := time.Now()
-		if d := gt2.SNDiff(frame.Seq, l.recvExpected); l.accepted && d > 0 && d <= maxOutOfOrder { // batch 95: nothing is held before the handshake is complete
+		if d := gt2.SNDiff(frame.Seq, l.recvExpected); (l.accepted || l.outbound) && d > 0 && d <= maxOutOfOrder { // batch 95: nothing is held for a console still connecting
 			if _, held := l.ooo[frame.Seq]; !held && len(l.ooo) < maxOutOfOrder {
 				if l.ooo == nil {
 					l.ooo, l.oooAt = map[uint16]gt2.Frame{}, map[uint16]time.Time{}
@@ -362,8 +365,8 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 		l.enqueueReliable(out, gt2.TypeServerChallenge, append(append([]byte{}, resp...), cs...))
 
 	case gt2.TypeClientResponse:
-		if l.serverChallenge == nil || len(frame.Payload) < gt2.ChallengeLen {
-			return
+		if l.serverChallenge == nil || len(frame.Payload) < gt2.ChallengeLen || l.accepted || l.dead {
+			return // batch 96: one answer per connection
 		}
 		if !gt2.CheckResponse(l.serverChallenge, frame.Payload[:gt2.ChallengeLen]) {
 			return // bad response: do not accept
@@ -409,6 +412,11 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 			l.dwcReceive(frame.Payload, out)
 		}
 
+	case gt2.TypeReject:
+		if l.outbound && !l.accepted {
+			l.closedWhy(out, "rejected") // batch 96: the waiting console refused the connection
+		}
+
 	case gt2.TypeClose:
 		// Batch 78: the console is closing. Confirm with Closed, as a direct peer would, then end the match.
 		l.sendUnreliable(out, gt2.TypeClosed, nil)
@@ -444,9 +452,11 @@ func (l *link) closedWhy(out *[]outPacket, why string) {
 	}
 	l.endReason(why)
 	l.dead = true
-	if pe := l.peer(); pe != nil && pe.accepted && !pe.dead {
-		pe.sendUnreliable(out, gt2.TypeClosed, nil)
-		pe.dead = true
+	if pe := l.peer(); pe != nil && pe != l && !pe.dead {
+		if pe.accepted {
+			pe.sendUnreliable(out, gt2.TypeClosed, nil)
+		}
+		pe.dead = true // batch 96: also one still connecting, or a quick retry would find it in its way
 	}
 }
 
@@ -533,9 +543,20 @@ func dwcHeaderOK(kind uint16, total int64) bool {
 	return false
 }
 
-// dwcBodyOK checks the body of a complete DWC message (batch 94): kind 4 starts with 0 in a two-player match.
+// dwcBodyOK checks the first word of a complete DWC message: kind 4 has 0 in a two-player match (batch 94), kind 2 has
+// 1 in its 4-byte form and 0 in its 28-byte form (batch 96).
 func dwcBodyOK(kind uint16, body []byte) bool {
-	return kind != 4 || len(body) == 8 && binary.LittleEndian.Uint32(body) == 0
+	if kind != 2 && kind != 4 {
+		return true
+	}
+	if len(body) < 4 {
+		return false
+	}
+	want := uint32(0)
+	if kind == 2 && len(body) == 4 {
+		want = 1
+	}
+	return binary.LittleEndian.Uint32(body) == want
 }
 
 // refuseTransport ends the match for both consoles (batch 93), like a malformed game message.

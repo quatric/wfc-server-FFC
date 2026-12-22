@@ -272,15 +272,13 @@ func TestBattleBotRealAI(t *testing.T) {
 		}
 	}
 
-	// Knockout / draw: the DS announces it, the bot echoes it; the DS quits, the bot closes.
+	// Knockout / draw, as in the relay records (batch 96): one more 0x100b9, silence, then the player picks rematch (the
+	// bot, set to one battle here, quits and closes).
 	t.Logf("battle over: %s, winner side %d, after %d DS and %d bot commands", over.end, over.winner, dsCmds, botCmds)
-	winner := uint32(max(over.winner, 0))
-	ds.sendApp(frameBody(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32([]byte{0xe5, 0, 1, 0}, winner), 0)))
-	f = expect(idEnd)
-	if f[0].body[8] != 0 || binary.LittleEndian.Uint32(f[0].body[4:]) != winner {
-		t.Fatalf("bot KO echo %x", f[0].body)
-	}
-	ds.sendApp(frameBody(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32([]byte{0xb2, 0, 1, 0}, 0), 0)))
+	ds.sendApp(dsf("turnReady"))
+	expect(idTurnReady)
+	ds.expectQuiet(2500 * time.Millisecond)
+	ds.sendApp(dsf("rematch"))
 	if f := expect(idPost); f[0].body[8] != 0 {
 		t.Fatalf("bot post %x", f[0].body)
 	}

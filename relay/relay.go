@@ -88,8 +88,9 @@ type Relay struct {
 	// unrecognised-datagram log rate limit (batch 78, natping.go noteUnknown)
 	unknownWindow time.Time
 	unknownLogged int
-	fails         int       // relayed matches in a row that failed to connect (batch 76)
-	pauseUntil    time.Time // same-region relaying paused until then
+	fails         int             // relayed matches in a row that failed to connect (batch 76), each with other players
+	failedPIDs    map[uint32]bool // batch 96: the players of those matches
+	pauseUntil    time.Time       // same-region relaying paused until then
 
 	endpoint string // public ip:port natneg hands the consoles as the peer address
 	timeout  time.Duration
@@ -262,7 +263,7 @@ func (r *Relay) judge(p *pair, now time.Time) {
 	up := rc != nil && rc.legs[0].msgsIn > 0 && rc.legs[1].msgsIn > 0
 	if up {
 		p.judged = true
-		r.fails = 0
+		r.fails, r.failedPIDs = 0, nil
 		return
 	}
 	if now.Sub(p.created) < connectGrace {
@@ -272,10 +273,17 @@ func (r *Relay) judge(p *pair, now time.Time) {
 	if !failureCounts(r.heardPair(p)) {
 		return // batch 92, relay_fallback
 	}
+	if r.failedPIDs[p.pidA] || r.failedPIDs[p.pidB] {
+		return // batch 96: one player's connection trouble says nothing about the relay
+	}
+	if r.failedPIDs == nil {
+		r.failedPIDs = map[uint32]bool{}
+	}
+	r.failedPIDs[p.pidA], r.failedPIDs[p.pidB] = true, true
 	r.fails++
 	logging.Warn("RELAY", "a relayed match did not connect", r.fails, "in a row")
 	if r.fails >= breakerTrips {
-		r.fails = 0
+		r.fails, r.failedPIDs = 0, nil
 		r.pauseUntil = now.Add(breakerPause)
 		logging.Error("RELAY", "safety switch: relayed matches keep failing; same-region matches go direct for", breakerPause)
 	}

@@ -14,11 +14,8 @@ import (
 // ENFORCED (the match ends with invalid_message for both consoles): the framing (splitFrames), the checks of
 // xplay.TranscodeMessage. An unreliable packet that is not a match command is dropped; the match goes on.
 //
-// LOG ONLY, everything else here: the first hit of each rule per console and match is logged and all hits are counted
-// in the match record (check_hits); the message is forwarded as before. They are to be enforced only after real matches
-// show no false hit. The rules were first run over the 20 relay records of 2026-12-20..22 (91 battle setups by stock
-// US consoles, 2,636 moves): no hit. Not checked, because stock values vary: the FP change and the
-// flag at +0x18 of 0x100c9, and the second word of 0x100b3.
+// The other rules only record: the first hit of each per console and match is logged and all are counted in the match
+// record (check_hits). They were first run over the relay records of 2026-12-20..22: no hit.
 
 // liveGameIDs are the battle message types stock consoles send (relay records; lobby, battle and post-battle).
 var liveGameIDs = map[uint32]bool{

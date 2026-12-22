@@ -270,6 +270,14 @@ func (d *simDS) dwcHandshake() {
 // lobby runs one team exchange and the battle start, checking the bot's answers.
 func (d *simDS) lobby(first bool) {
 	d.t.Helper()
+	d.lobbySetup(first)
+	d.sendApp(dsf("sideReady"))
+	d.expect(idSideReady)
+}
+
+// lobbySetup is lobby up to both battle setups. The bot's AI is asked for its first command from then on.
+func (d *simDS) lobbySetup(first bool) {
+	d.t.Helper()
 	if first {
 		d.sendApp(dsf("ready"))
 		f := d.expect(idReady)
@@ -305,8 +313,6 @@ func (d *simDS) lobby(first bool) {
 			d.t.Fatalf("bot vivosaur %d: side %d", i, u32at(v.body, 8))
 		}
 	}
-	d.sendApp(dsf("sideReady"))
-	d.expect(idSideReady)
 }
 
 // botCommand: the host's 0x100b9 opens a bot command: the bot answers 0x100b9, opens its menu, then sends what its AI
@@ -581,7 +587,8 @@ func TestBattleBotAIFailureGivesUp(t *testing.T) {
 			defer r.Close()
 			defer ds.conn.Close()
 			ds.dwcHandshake()
-			ds.lobby(true)
+			ds.lobbySetup(true) // the AI may fail before the bot answers 0x100b6
+			ds.sendApp(dsf("sideReady"))
 			ds.sendApp(dsf("turnReady"))
 			f := ds.expectEventually(idEnd)
 			if u32at(f.body, 4) != 0 || f.body[8] != 1 {
@@ -623,27 +630,102 @@ func TestBattleBotAIStartFailureCloses(t *testing.T) {
 	waitFor(t, func() bool { return m.Ended() && battlebot.SimsRunning() == 0 })
 }
 
-// A knockout the AI saw coming: the host announces it with 0x100e5 (not a give-up) and the bot echoes it.
-func TestBattleBotKnockout(t *testing.T) {
+// Knockouts as the relay records have them: after the last attack both consoles send one more 0x100b9, then nothing until
+// a player picks rematch (0x100b2) or leaves. Nobody announces one with 0x100e5 (batch 96).
+func TestBattleBotKnockouts(t *testing.T) {
+	rematch := func(t *testing.T, ds *simDS) {
+		t.Helper()
+		ds.sendApp(dsf("rematch"))
+		if f := ds.expect(idPost); f[0].body[8] != 1 {
+			t.Fatalf("bot 0x100b2 %x: want rematch", f[0].body)
+		}
+		ds.expect(idPost)
+		ds.sendApp(dsf("rematch"))
+		ds.lobby(false) // and the next battle starts
+	}
+	t.Run("by the host", func(t *testing.T) {
+		setBotTimingForTest(t)
+		botConfigForTest(t, 3)
+		r, _, ds := startBotMatch(t, 600000121)
+		defer r.Close()
+		defer ds.conn.Close()
+		ds.dwcHandshake()
+		ds.lobby(true)
+		ds.hostCommand("attack")
+		ds.sendApp(dsf("turnReady"))
+		ds.expect(idTurnReady)
+		ds.expectQuiet(300 * time.Millisecond)
+		rematch(t, ds)
+	})
+	t.Run("by the bot", func(t *testing.T) {
+		setBotTimingForTest(t)
+		botConfigForTest(t, 3, "FAKE_FIRST=1", "FAKE_KO_ATTACK=1")
+		r, _, ds := startBotMatch(t, 600000122)
+		defer r.Close()
+		defer ds.conn.Close()
+		ds.dwcHandshake()
+		ds.lobby(true)
+		ds.botCommand(idAction2)
+		ds.botCommand(idAction)
+		ds.sendApp(dsf("turnReady"))
+		ds.expect(idTurnReady)
+		ds.expectQuiet(600 * time.Millisecond) // no menu, end turn or give-up on the result screen
+		rematch(t, ds)
+	})
+	t.Run("the console waits on", func(t *testing.T) { // it asked for a command and does not agree the battle is over
+		setBotTimingForTest(t)
+		saved := botOverNudge
+		botOverNudge = 200 * time.Millisecond
+		defer func() { botOverNudge = saved }()
+		botConfigForTest(t, 3, "FAKE_FIRST=1", "FAKE_KO_ATTACK=1")
+		r, _, ds := startBotMatch(t, 600000123)
+		defer r.Close()
+		defer ds.conn.Close()
+		ds.dwcHandshake()
+		ds.lobby(true)
+		ds.botCommand(idAction2)
+		ds.botCommand(idAction)
+		ds.sendApp(dsf("turnReady"))
+		ds.expect(idTurnReady)
+		ds.expect(idEndTurn, idMenu)
+		rematch(t, ds)
+	})
+	t.Run("nobody goes on", func(t *testing.T) {
+		setBotTimingForTest(t)
+		saved := botOverWait
+		botOverWait = 300 * time.Millisecond
+		defer func() { botOverWait = saved }()
+		botConfigForTest(t, 3, "FAKE_FIRST=1", "FAKE_KO_ATTACK=1")
+		r, m, ds := startBotMatch(t, 600000124)
+		defer r.Close()
+		defer ds.conn.Close()
+		ds.dwcHandshake()
+		ds.lobby(true)
+		ds.botCommand(idAction2)
+		ds.botCommand(idAction)
+		waitFor(t, m.Ended)
+	})
+}
+
+// Some consoles repeat 0x100b3 all through a battle: the bot plays on. And a long animation is not a stall while the
+// time allowed for it runs.
+func TestBattleBotReadyDuringBattle(t *testing.T) {
 	setBotTimingForTest(t)
-	botConfigForTest(t, 1, "FAKE_FIRST=1", "FAKE_KO_TURNS=1")
-	r, m, ds := startBotMatch(t, 600000121)
+	botConfigForTest(t, 3, "FAKE_FIRST=1")
+	r, _, ds := startBotMatch(t, 600000125)
 	defer r.Close()
 	defer ds.conn.Close()
 	ds.dwcHandshake()
 	ds.lobby(true)
-	ds.botTurn()
-	time.Sleep(100 * time.Millisecond) // the AI's "ko" answer
-	ko := frameBody([]byte{0xe5, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0})
-	ds.sendApp(ko)
-	if f := ds.expect(idEnd); f[0].body[8] != 0 || u32at(f[0].body, 4) != 1 {
-		t.Fatalf("bot KO echo %x", f[0].body)
+	for i := 0; i < 3; i++ {
+		ds.sendApp(dsf("ready"))
 	}
-	ds.sendApp(dsf("rematch"))
-	if f := ds.expect(idPost); f[0].body[8] != 0 {
-		t.Fatalf("battle_bot_battles 1: the bot quits, got %x", f[0].body)
-	}
-	waitFor(t, func() bool { return m.Ended() })
+	ds.botCommand(idAction2)
+	ds.sendApp(dsf("ready"))
+	ds.expectQuiet(200 * time.Millisecond)
+	ds.botCommand(idAction)
+	ds.botCommand(idEndTurn, idMenu)
+	ds.hostCommand("attack")
 }
 
 // Batch 87 (builder review of 86): with an AI that answers like ffc_replay 1.2 (five team messages), the bot's lobby

@@ -301,7 +301,7 @@ func TestRelayDWCReframe(t *testing.T) {
 	}
 
 	// (b) A DWC kind-2 message (console matchmaking traffic) is forwarded untouched, never transcoded or framed.
-	teamish := append(binary.LittleEndian.AppendUint32(nil, xplay.TeamPacketID), make([]byte, 24)...)
+	teamish := append(make([]byte, 4), bytes.Repeat([]byte{0xb4, 0, 1, 0}, 6)...)
 	us.sendAppKind(2, teamish)
 	kind, got = jp.recvApp()
 	if kind != 2 {

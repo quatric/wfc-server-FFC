@@ -539,3 +539,52 @@ func TestSelfServiceRestorePicksTheOnlineCandidatePostgres(t *testing.T) {
 		t.Fatalf("0 online: %+v %v", r, err)
 	}
 }
+
+// Batch 96: a fresh profile that has already searched, battled or played goes to a mod review and is not moved; a
+// login that never got any further is restored as before. A mod can still approve the review.
+func TestSelfServiceRestoreAlreadyPlayingPostgres(t *testing.T) {
+	db := startRestoreTestDB(t)
+	defer db.Close()
+	f := &restoreTestFixture{t: t, db: &db}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.pool.Exec(db.ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const first = 900009600
+	clean := func() {
+		f.clean()
+		exec(`DELETE FROM ffc_searches WHERE profile_id BETWEEN $1 AND $1 + 9`, first)
+		exec(`DELETE FROM ffc_battles WHERE host_pid BETWEEN $1 AND $1 + 9 OR guest_pid BETWEEN $1 AND $1 + 9`, first)
+		exec(`DELETE FROM ffc_playtime_daily WHERE profile_id BETWEEN $1 AND $1 + 9`, first)
+	}
+	f.users = append(f.users, 7709600, 7709601, 7709602, 7709603, 7709604)
+	clean()
+	defer clean()
+	since := time.Now().Add(-time.Hour)
+	for i, tc := range []struct {
+		name, row string
+		review    bool
+	}{
+		{"Fresh96", `INSERT INTO ffc_playtime_daily (profile_id, day) VALUES ($1, now()::date)`, false}, // connected, never active
+		{"Search96", `INSERT INTO ffc_searches (profile_id, started_at, ended_at, outcome) VALUES ($1, now(), now(), 'timeout')`, true},
+		{"Host96", `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at) VALUES ($1, 1, 0, now())`, true},
+		{"Guest96", `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at) VALUES (1, $1, 0, now())`, true},
+		{"Play96", `INSERT INTO ffc_playtime_daily (profile_id, day, active_s) VALUES ($1, now()::date, 60)`, true},
+	} {
+		pid, uid, gsbrcd, old := uint32(first+i), uint64(7709600+i), "VDEE960"+string(rune('0'+i)), uint32(123469600+i)
+		f.user(pid, uid, gsbrcd, tc.name)
+		exec(tc.row, int64(pid))
+		r, err := db.SelfServiceRestore(tc.name, since, common.CalcFriendCodeString(old, "VDEE"), "")
+		if err != nil {
+			t.Fatal(tc.name, err)
+		}
+		if tc.review && (r.Success || !r.PendingReview || r.Reason != ReasonAlreadyPlaying || f.pidOf(uid, gsbrcd) != pid) {
+			t.Errorf("%s: %+v, want a review and the profile left alone", tc.name, r)
+		}
+		if !tc.review && (!r.Success || f.pidOf(uid, gsbrcd) != old) {
+			t.Errorf("%s: %+v, want it restored", tc.name, r)
+		}
+	}
+}
