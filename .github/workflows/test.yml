@@ -1,0 +1,54 @@
+name: tests
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wwfc
+          POSTGRES_PASSWORD: CHANGEME   # the tests' own throwaway database
+          POSTGRES_DB: wwfc
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U wwfc" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - name: database tests
+        env:
+          FFC_TEST_PG: "1"
+          FFC_TEST_PG_ADDR: 127.0.0.1:5432
+          PGPASSWORD: CHANGEME
+        run: |
+          psql -q -h 127.0.0.1 -U wwfc wwfc -c 'CREATE ROLE wiilink' -f schema.sql -v ON_ERROR_STOP=1 > /dev/null
+          go test -count=1 -p 1 ./api ./database ./gpcm ./nas ./sake
+
+  ffcbot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ffcbot
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: ffcbot/go.sum
+      - run: go vet ./...
+      - run: go test -count=1 ./...

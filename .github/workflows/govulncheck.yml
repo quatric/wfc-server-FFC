@@ -16,8 +16,24 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod   # same toolchain as golangci-lint.yml; stdlib findings depend on it
+          go-version: "1.26.x"   # as in test.yml; standard library findings depend on it
+          check-latest: true
       - name: govulncheck
+        env:
+          # No fixed version exists for these two in pgx v4. Remove them once the server moves to pgx v5.
+          ACCEPTED: GO-2026-5004|GO-2026-4518
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          failed=0
+          for dir in . ffcbot; do
+            code=0
+            (cd "$dir" && govulncheck ./...) > scan.txt || code=$?
+            cat scan.txt
+            if [ "$code" = 3 ]; then   # 3 = something was found
+              new=$(sed -nE 's/^Vulnerability #[0-9]+: (GO-[0-9-]+).*/\1/p' scan.txt | grep -vxE "$ACCEPTED" || true)
+              if [ -n "$new" ] || ! grep -q '^Vulnerability #' scan.txt; then failed=1; fi
+            elif [ "$code" != 0 ]; then
+              failed=1
+            fi
+          done
+          exit $failed
