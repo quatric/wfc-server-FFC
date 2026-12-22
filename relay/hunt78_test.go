@@ -80,8 +80,10 @@ func TestEvictDoesNotClobberReplacement(t *testing.T) {
 	}
 }
 
-// Unreliable data beginning fe fe arrives escaped (fe fe fe fe ...), is forwarded, and reaches the peer escaped.
-func TestEscapedUnreliableForwarded(t *testing.T) {
+// Unreliable data beginning fe fe arrives escaped (fe fe fe fe ...) and is unescaped, not mistaken for a GT2 message.
+// Since batch 92 it is then dropped, since the game never sends such data; match commands still pass and the match goes
+// on. The relay's own escaping is checked directly.
+func TestEscapedUnreliable(t *testing.T) {
 	r := liveRelay(t)
 	r.ExpectPair(100, xplay.US, 200, xplay.US)
 	us := dialConsole(t, r.LocalAddr(), 100, 1)
@@ -91,8 +93,28 @@ func TestEscapedUnreliableForwarded(t *testing.T) {
 	us.handshake()
 	jp.handshake()
 	game := []byte{0xfe, 0xfe, 0x11, 0x22}
-	_, _ = us.conn.Write(append([]byte{0xfe, 0xfe}, game...))
-	jp.waitFor(t, "escaped data", func(d []byte) bool { return bytes.Equal(d, append([]byte{0xfe, 0xfe}, game...)) })
+	escaped := append([]byte{0xfe, 0xfe}, game...)
+	poll := append(append([]byte(nil), matchCommandMagic...), make([]byte, pollSize-8)...)
+	poll[8] = matchCommandPoll
+	_, _ = us.conn.Write(escaped)
+	_, _ = us.conn.Write(poll)
+	jp.waitFor(t, "the match command", func(d []byte) bool {
+		if bytes.Equal(d, escaped) || isType(gt2.TypeClosed)(d) {
+			t.Fatalf("got %x, want only the match command", d)
+		}
+		return bytes.Equal(d, poll)
+	})
+	us.sendApp(gm(0x100b9, 1))
+	if _, got := jp.recvApp(); !bytes.Equal(got, gm(0x100b9, 1)) {
+		t.Fatalf("after a dropped packet the peer got %x", got)
+	}
+
+	l := newLink(r, &net.UDPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 1}, "x")
+	var out []outPacket
+	l.sendRawUnreliable(&out, game)
+	if len(out) != 1 || !bytes.Equal(out[0].data, escaped) {
+		t.Fatalf("sent %v, want it escaped", out)
+	}
 }
 
 // Close from one console: it gets Closed, and the other console is told the connection is gone.

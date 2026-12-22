@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -100,11 +101,12 @@ type recorder struct {
 	botPicks   []string // batch 87: one line per battle: the counter-pick and its mix, or why the pool three were kept
 	botLobby   []int
 	botRoster  int
-	last       time.Time // last message from either console: the match's end (eviction comes later)
+	checks     *matchChecks // batch 92: the match's message checks
+	last       time.Time    // last message from either console: the match's end (eviction comes later)
 }
 
 func newRecorder(p *pair) *recorder {
-	return &recorder{start: p.created, pids: [2]uint32{p.pidA, p.pidB}, regs: [2]xplay.Region{p.regA, p.regB}, endLeg: -1, dialLeg: -1}
+	return &recorder{start: p.created, pids: [2]uint32{p.pidA, p.pidB}, regs: [2]xplay.Region{p.regA, p.regB}, endLeg: -1, dialLeg: -1, checks: &p.checks}
 }
 
 func addSample(s *[]float64, v float64) {
@@ -284,32 +286,33 @@ type LegSummary struct {
 
 // Summary is the header line of a match record (and the basis of the log line).
 type Summary struct {
-	Start      time.Time     `json:"start"`
-	DurationS  float64       `json:"duration_s"`
-	Legs       [2]LegSummary `json:"legs"`
-	ProcP50Us  float64       `json:"relay_proc_p50_us"`
-	ProcP99Us  float64       `json:"relay_proc_p99_us"`
-	ProcMaxUs  float64       `json:"relay_proc_max_us"`
-	OneWayMs   float64       `json:"relayed_one_way_typical_ms"`  // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
-	OneWayMin  float64       `json:"relayed_one_way_best_ms"`     // same from the minimum RTTs
-	SameRegion bool          `json:"same_region"`                 // relayed only for recording (relay_all)
-	FirstGone  int           `json:"first_silent_leg"`            // the leg whose console went silent first (-1 unknown); see end_leg
-	Cookie     uint32        `json:"natneg_cookie"`               // batch 81: joins the natneg log lines for this match
-	BattleBot  uint32        `json:"battle_bot,omitempty"`        // batch 83: leg 1 is this bot profile, played by the server
-	Ranked     *bool         `json:"ranked,omitempty"`            // batch 83: false for a bot match (never counts for ranked)
-	BotLevel   string        `json:"battle_bot_level,omitempty"`  // batch 84: the bot's AI level
-	BotTeam    string        `json:"battle_bot_team,omitempty"`   // batch 84: the bot's pool team id
-	BotMode    string        `json:"battle_bot_mode,omitempty"`   // batch 84: friend | anyone
-	BotRows    []int         `json:"battle_bot_rows,omitempty"`   // batch 84: the bot's fielded vivosaur rows
-	BotLobby   []int         `json:"battle_bot_lobby,omitempty"`  // batch 84: the five rows of its lobby preview
-	BotRoster  int           `json:"battle_bot_roster,omitempty"` // batch 84: the pool entry's roster number
-	BotPicks   []string      `json:"battle_bot_picks,omitempty"`  // batch 87: each battle's counter-pick (friend battles)
-	EndReason  string        `json:"end_reason"`                  // batch 81: close | closed | idle | stopped_acking | shutdown
-	EndLeg     int           `json:"end_leg"`                     // batch 81: the leg whose console ended it (-1 none)
-	EndMs      float64       `json:"end_ms"`
-	Events     int           `json:"events"`
-	Dropped    int           `json:"events_not_kept"`
-	RecordFile string        `json:"-"`
+	Start      time.Time      `json:"start"`
+	DurationS  float64        `json:"duration_s"`
+	Legs       [2]LegSummary  `json:"legs"`
+	ProcP50Us  float64        `json:"relay_proc_p50_us"`
+	ProcP99Us  float64        `json:"relay_proc_p99_us"`
+	ProcMaxUs  float64        `json:"relay_proc_max_us"`
+	OneWayMs   float64        `json:"relayed_one_way_typical_ms"`  // (p50 A + p50 B)/2 + relay p50: console -> relay -> console
+	OneWayMin  float64        `json:"relayed_one_way_best_ms"`     // same from the minimum RTTs
+	SameRegion bool           `json:"same_region"`                 // relayed only for recording (relay_all)
+	FirstGone  int            `json:"first_silent_leg"`            // the leg whose console went silent first (-1 unknown); see end_leg
+	Cookie     uint32         `json:"natneg_cookie"`               // batch 81: joins the natneg log lines for this match
+	BattleBot  uint32         `json:"battle_bot,omitempty"`        // batch 83: leg 1 is this bot profile, played by the server
+	Ranked     *bool          `json:"ranked,omitempty"`            // batch 83: false for a bot match (never counts for ranked)
+	BotLevel   string         `json:"battle_bot_level,omitempty"`  // batch 84: the bot's AI level
+	BotTeam    string         `json:"battle_bot_team,omitempty"`   // batch 84: the bot's pool team id
+	BotMode    string         `json:"battle_bot_mode,omitempty"`   // batch 84: friend | anyone
+	BotRows    []int          `json:"battle_bot_rows,omitempty"`   // batch 84: the bot's fielded vivosaur rows
+	BotLobby   []int          `json:"battle_bot_lobby,omitempty"`  // batch 84: the five rows of its lobby preview
+	BotRoster  int            `json:"battle_bot_roster,omitempty"` // batch 84: the pool entry's roster number
+	CheckHits  map[string]int `json:"check_hits,omitempty"`        // batch 92: message checks broken: "leg<i> <rule> <id>" -> times
+	BotPicks   []string       `json:"battle_bot_picks,omitempty"`  // batch 87: each battle's counter-pick (friend battles)
+	EndReason  string         `json:"end_reason"`                  // batch 81: close | closed | idle | stopped_acking | shutdown
+	EndLeg     int            `json:"end_leg"`                     // batch 81: the leg whose console ended it (-1 none)
+	EndMs      float64        `json:"end_ms"`
+	Events     int            `json:"events"`
+	Dropped    int            `json:"events_not_kept"`
+	RecordFile string         `json:"-"`
 }
 
 func regionName(r xplay.Region) string {
@@ -335,6 +338,9 @@ func (rc *recorder) summary(end time.Time) Summary {
 		}
 	}
 	s.SameRegion = rc.sameRegion
+	if rc.checks != nil && len(rc.checks.hits) > 0 {
+		s.CheckHits = maps.Clone(rc.checks.hits) // the file is written off the relay lock
+	}
 	if rc.bot != 0 {
 		no := false
 		s.BattleBot, s.Ranked = rc.bot, &no

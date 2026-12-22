@@ -100,6 +100,14 @@ type Config struct {
 	// relayed and direct battles can be compared. 0 or 100+ = every same-region battle relays. Read live.
 	RelayAllPercent int `json:"relay_all_percent"`
 
+	// RelayFallback (batch 92): when a same-region pair whose relayed match failed may play direct (relay/fallback.go),
+	// and when failures may pause same-region relaying (relay.SameRegionAllowed):
+	//   "any"    (default, batch 79) any failure, a console's own report included;
+	//   "server" only when the relay heard nothing from either console of that match;
+	//   "off"    never: no pair goes direct and nothing pauses the relay.
+	// Read live.
+	RelayFallback string `json:"relay_fallback"`
+
 	// Battle bot (batch 83, proof of concept, package battlebot): a player who adds a bot profile's friend code and
 	// hosts a friend battle gets the server as the opponent. The server joins as the guest through the relay; since
 	// batch 84 it fields a random pool team and plays with the ffc_replay AI (serve mode). Off unless battle_bot is true AND
@@ -170,6 +178,22 @@ const (
 	DefaultBattleBotCounterPick = "/opt/ffc-replay/repo/replay/counterpick/trio_model.npz"
 	DefaultBattleBotMemMB       = 512
 )
+
+// Values of relay_fallback.
+const (
+	RelayFallbackAny    = "any"
+	RelayFallbackServer = "server"
+	RelayFallbackOff    = "off"
+)
+
+// RelayFallbackMode is the effective relay_fallback (anything unknown = "any", the batch 79 behaviour).
+func (c Config) RelayFallbackMode() string {
+	switch c.RelayFallback {
+	case RelayFallbackServer, RelayFallbackOff:
+		return c.RelayFallback
+	}
+	return RelayFallbackAny
+}
 
 // BattleBotAnyoneTopN is the effective battle_bot_anyone_top.
 func (c Config) BattleBotAnyoneTopN() int {

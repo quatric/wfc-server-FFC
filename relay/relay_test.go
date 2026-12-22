@@ -201,14 +201,14 @@ func TestRelayEndToEnd(t *testing.T) {
 	jp.handshake()
 
 	// US console sends a team packet (to be transcoded to JP) and a non-team frame (to pass through).
-	other := frame(0x34, []byte{0x00, 0x02, 0x00, 0x00, 0xde, 0xad}) // id 0x200, not a transcoded message
-	payload := append(frame(0x12, usTeamPacket(3, 0xA1B2C3D4)), other...)
+	other := frame(0, []byte{0x00, 0x02, 0x00, 0x00, 0xde, 0xad}) // id 0x200, not a transcoded message
+	payload := append(frame(0, usTeamPacket(3, 0xA1B2C3D4)), other...)
 	us.sendApp(payload)
 
 	_, got := jp.recvApp()
 
 	// First frame: [kind][type][u16 len incl header], transcoded to JP layout.
-	if got[0] != frameKindApp || got[1] != 0x12 {
+	if got[0] != frameKindApp || got[1] != 0 {
 		t.Fatalf("kind/type not preserved: %#x %#x", got[0], got[1])
 	}
 	flen := int(binary.LittleEndian.Uint16(got[2:]))
@@ -255,7 +255,7 @@ func TestRelayReverseDirectionTranscodes(t *testing.T) {
 	binary.LittleEndian.PutUint32(jpBody[0:4], xplay.TeamPacketID)
 	binary.LittleEndian.PutUint32(jpBody[4:8], 1)
 	binary.LittleEndian.PutUint32(jpBody[8+0x0c:], 0x0BADF00D) // JP w14 -> US 0x14
-	jp.sendApp(frame(0x1, jpBody))
+	jp.sendApp(frame(0, jpBody))
 
 	_, got := us.recvApp()
 	flen := int(binary.LittleEndian.Uint16(got[2:]))
@@ -290,7 +290,7 @@ func TestRelayDWCReframe(t *testing.T) {
 	for i := 4; i < len(body); i++ {
 		body[i] = byte(i * 7)
 	}
-	gameBuf := frame(0x01, body) // one game frame, 3004 bytes
+	gameBuf := frame(0, body) // one game frame, 3004 bytes
 	us.sendApp(gameBuf)
 	kind, got := jp.recvApp()
 	if kind != 1 {
@@ -302,7 +302,7 @@ func TestRelayDWCReframe(t *testing.T) {
 
 	// (b) A DWC kind-2 message (console matchmaking traffic) is forwarded untouched, never transcoded -- even
 	// if its bytes look like a US team packet.
-	teamish := frame(0x02, usTeamPacket(0, 0xDEADBEEF))
+	teamish := frame(0, usTeamPacket(0, 0xDEADBEEF))
 	us.sendAppKind(2, teamish)
 	kind, got = jp.recvApp()
 	if kind != 2 {
@@ -341,7 +341,7 @@ func TestRelayDWCOversizeDropped(t *testing.T) {
 	us.sendReliable(gt2.TypeAppReliable, hdr)
 
 	// A valid team packet right after must still come through, proving the relay recovered.
-	us.sendApp(frame(0x12, usTeamPacket(1, 0xCAFEBABE)))
+	us.sendApp(frame(0, usTeamPacket(1, 0xCAFEBABE)))
 
 	kind, got := jp.recvApp()
 	if kind != 1 {

@@ -239,7 +239,7 @@ func (b *botSession) receive(reliable bool, kind uint16, msg []byte, out *[]outP
 	if b.ds != nil {
 		reg = b.ds.region
 	}
-	if _, bad := transcodeAppPayload(msg, reg, reg); bad {
+	if _, bad := transcodeAppPayload(msg, reliable, reg, reg); bad {
 		b.abort(out, "malformed game message")
 		return
 	}

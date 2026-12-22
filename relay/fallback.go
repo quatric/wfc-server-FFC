@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 )
 
@@ -61,8 +62,57 @@ func MarkDirect(a, b uint32, why string) {
 	}
 }
 
+// failureCounts (batch 92, relay_fallback) reports whether a failed relayed match may send players direct: heard is
+// whether the relay received anything from either console of that match.
+func failureCounts(heard bool) bool {
+	switch ffcmatch.GetConfig().RelayFallbackMode() {
+	case ffcmatch.RelayFallbackOff:
+		return false
+	case ffcmatch.RelayFallbackServer:
+		return !heard
+	}
+	return true
+}
+
+// ReportFailed is natneg's report of a relayed session that failed for a console (batch 79; batch 92: only a mark when
+// relay_fallback allows it).
+func ReportFailed(cookie, a, b uint32, why string) {
+	heard := false
+	if r := Default(); r != nil {
+		heard = r.Heard(cookie)
+	}
+	if !failureCounts(heard) {
+		logging.Notice("RELAY", "a relayed match failed, the pair stays on the relay (relay_fallback):", why)
+		return
+	}
+	MarkDirect(a, b, why)
+}
+
+// Heard reports whether the relay received anything from a console of the natneg session cookie.
+func (r *Relay) Heard(cookie uint32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.pingAddrs[cookie]) > 0 {
+		return true
+	}
+	for _, p := range r.pairs {
+		if p.hasCookie && p.cookie == cookie && r.heardPair(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// heardPair is Heard for a registered match. Under the relay lock.
+func (r *Relay) heardPair(p *pair) bool {
+	return p.links[0] != nil || p.links[1] != nil || !p.firstAccept.IsZero() || p.hasCookie && len(r.pingAddrs[p.cookie]) > 0
+}
+
 // DirectFallback reports whether this pair is marked to go direct now.
 func DirectFallback(a, b uint32) bool {
+	if ffcmatch.GetConfig().RelayFallbackMode() == ffcmatch.RelayFallbackOff {
+		return false // switched off live: marks made before no longer count
+	}
 	fallbackMu.Lock()
 	defer fallbackMu.Unlock()
 	until, ok := fallbackUntil[pairKey(a, b)]
@@ -97,5 +147,9 @@ func (r *Relay) checkGTUp(p *pair, now time.Time) {
 		return // it did connect (links may since have closed)
 	}
 	p.fellBack = true
+	if !failureCounts(r.heardPair(p)) {
+		logging.Notice("RELAY", "a relayed match did not connect in time, the pair stays on the relay (relay_fallback)")
+		return
+	}
 	go MarkDirect(p.pidA, p.pidB, "relay connection not up in time")
 }
