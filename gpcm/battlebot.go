@@ -106,8 +106,11 @@ type botLoopHooks struct {
 var (
 	botWaitEvery = 5 * time.Second
 	botWaitTries = 120 // 10 minutes
-	botWaiting   = map[uint32]bool{}
-	botWaitMu    sync.Mutex
+	// Batch 101 (owner): a friend who is online gets this long to join first (tries of botWaitEvery: 30 s), then the bot
+	// joins, unless somebody is in the room.
+	botFriendTries = 6
+	botWaiting     = map[uint32]bool{}
+	botWaitMu      sync.Mutex
 )
 
 func botWaitClaim(host uint32) bool {
@@ -129,14 +132,15 @@ func botWaitRelease(host uint32) {
 // startBattleBot claims a bot seat for host, as soon as nothing temporary is in the way and while it keeps hosting, and
 // runs the reservation (in its own goroutine).
 func startBattleBot(host, bot uint32, h botLoopHooks) {
-	if m := waitBotSeat(host, bot, h); m != nil {
-		botReserve(m, h)
+	if m, friendsHadTime := waitBotSeat(host, bot, h); m != nil {
+		botReserve(m, h, friendsHadTime)
 	}
 }
 
-func waitBotSeat(host, bot uint32, h botLoopHooks) *battlebot.Match {
+// friendsHadTime: a friend online no longer keeps the bot out.
+func waitBotSeat(host, bot uint32, h botLoopHooks) (m *battlebot.Match, friendsHadTime bool) {
 	if !botWaitClaim(host) {
-		return nil
+		return nil, false
 	}
 	defer botWaitRelease(host)
 	last := ""
@@ -144,24 +148,25 @@ func waitBotSeat(host, bot uint32, h botLoopHooks) *battlebot.Match {
 		if try > 0 {
 			h.sleep(botWaitEvery)
 			if botHostGone(host, bot) != "" {
-				return nil
+				return nil, false
 			}
 		}
 		why := ""
-		if friend := otherFriendOnline(host); friend != 0 {
-			why = "mutual friend " + uintStr(friend) + " is online"
+		friendsHadTime = try >= botFriendTries
+		if friend := otherFriendOnline(host); friend != 0 && !friendsHadTime {
+			why = "mutual friend " + uintStr(friend) + " is online and may join first"
 		} else {
 			m, err := battlebot.Begin(host, bot)
 			switch err {
 			case nil:
-				return m
+				return m, friendsHadTime
 			case battlebot.ErrBusy, battlebot.ErrNotHost:
-				return nil
+				return nil, false
 			case battlebot.ErrCooldown, battlebot.ErrFull, battlebot.ErrAINotReady, battlebot.ErrSimFull:
 				why = err.Error()
 			default:
 				logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
-				return nil
+				return nil, false
 			}
 		}
 		if why != last {
@@ -169,7 +174,7 @@ func waitBotSeat(host, bot uint32, h botLoopHooks) *battlebot.Match {
 			last = why
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // botHostGone says why host is no longer hosting a friend battle for bot ("" while it is).
@@ -190,10 +195,11 @@ func botHostGone(host, bot uint32) string {
 
 // botReserve waits the join delay, then sends the bot's RESERVATION to the host until it answers (RESV_OK moves the
 // match on in botMatchMessage) or the host is no longer hosting for it.
-func botReserve(m *battlebot.Match, h botLoopHooks) {
+func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) {
 	h.sleep(ffcmatch.GetConfig().BattleBotJoinDelay())
-	if friend := otherFriendOnline(m.Host); friend != 0 {
-		// Batch 84 (owner): never take a room a human friend could join. The host may be waiting for that friend.
+	if friend := otherFriendOnline(m.Host); friend != 0 && !friendsHadTime {
+		// Batch 84 (owner): not a room a human friend could join. The host may be waiting for that friend (batch 101: for
+		// botFriendTries; botHostReady below ends it when somebody has joined).
 		logging.Notice("GPCM:"+uintStr(m.Host), "Battle bot", aurora.Cyan(m.Bot), "not joining: mutual friend",
 			aurora.Cyan(friend), "is online")
 		m.End("a mutual friend of the host is online")

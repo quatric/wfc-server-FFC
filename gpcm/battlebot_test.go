@@ -195,7 +195,7 @@ func TestBattleBotSkipsWhenFriendOnline(t *testing.T) {
 		}
 		savedTries := botResvTries
 		botResvTries = 1
-		botReserve(m, h)
+		botReserve(m, h, false)
 		botResvTries = savedTries
 		return m, reserved
 	}
@@ -244,5 +244,59 @@ func TestBattleBotUSOnlyAndReady(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if battlebot.ByHost(g.User.ProfileId) != nil {
 		t.Fatal("bot joined without its AI")
+	}
+}
+
+// Batch 101 (owner): with a friend online the bot waits 30 s for them, then joins; it never joins a room with somebody in
+// it, and it goes when the host stops.
+func TestBattleBotFriendGetsThirtySeconds(t *testing.T) {
+	botOn(t, true)
+	g := botPlayer(t, 800861, 600000861)
+	f := botPlayer(t, 800862, 600000862)
+	addBot(g)
+	mutex.Lock()
+	g.AuthFriendList = append(g.AuthFriendList, f.User.ProfileId)
+	f.AuthFriendList = append(f.AuthFriendList, g.User.ProfileId)
+	g.Status = "|s|6|"
+	mutex.Unlock()
+	run := func(alone, stopsHosting bool) (slept time.Duration, reserved int, m *battlebot.Match) {
+		t.Helper()
+		battlebot.ResetForTest()
+		savedTries := botResvTries
+		botResvTries = 1
+		defer func() { botResvTries = savedTries }()
+		h := botLoopHooks{reserveSearch: func() uint64 { reserved++; return 4243 },
+			hostState: func(uint32) (qr2.BotHostState, bool) { return qr2.BotHostState{Alone: alone, SelfLookup: true}, true }}
+		h.sleep = func(d time.Duration) {
+			if d == botWaitEvery {
+				slept += d
+				if stopsHosting && slept == 10*time.Second {
+					mutex.Lock()
+					g.Status = "|s|1|"
+					mutex.Unlock()
+				}
+			}
+		}
+		startBattleBot(g.User.ProfileId, testBotPID, h)
+		return slept, reserved, battlebot.ByHost(g.User.ProfileId)
+	}
+	if slept, n, _ := run(true, false); slept != 30*time.Second || n != 1 {
+		t.Fatalf("friend online: joined after %v (%d reservations), want 30s", slept, n)
+	}
+	if !strings.Contains(g.WriteBuffer, "GPCM90vMAT") && len(takeSent(800861)) == 0 {
+		t.Fatal("no RESERVATION sent")
+	}
+	if _, _, m := run(false, false); m != nil && !m.Ended() {
+		t.Fatal("joined a room with somebody in it")
+	}
+	if slept, n, _ := run(true, true); slept != 10*time.Second || n != 0 {
+		t.Fatalf("host stopped: %v, %d reservations", slept, n)
+	}
+	// No friend online: at once.
+	mutex.Lock()
+	g.Status, f.LoggedIn = "|s|6|", false
+	mutex.Unlock()
+	if slept, n, _ := run(true, false); slept != 0 || n != 1 {
+		t.Fatalf("alone: joined after %v (%d reservations)", slept, n)
 	}
 }
