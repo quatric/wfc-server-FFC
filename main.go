@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 	"wwfc/api"
+	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/connlimit"
 	"wwfc/database"
@@ -137,8 +138,8 @@ func importBattleResultsMain(args []string, out io.Writer) int {
 	db := database.Start(config)
 	defer db.Close()
 	n := ffcresults.Import(&db, paths, out, time.Now())
-	fmt.Fprintf(out, "import-battle-results: %d files, %d battles (%d new or changed), %d linked to a battle session, %d battle bot records skipped, %d failed\n",
-		n.Files, n.Battles, n.Changed, n.Linked, n.SkippedBot, n.Failed)
+	fmt.Fprintf(out, "import-battle-results: %d files, %d battles (%d new or changed), %d linked to a battle session, %d battle bot records skipped, %d without battles, %d failed\n",
+		n.Files, n.Battles, n.Changed, n.Linked, n.SkippedBot, n.SkippedEmpty, n.Failed)
 	if n.Failed > 0 {
 		return 1
 	}
@@ -296,6 +297,11 @@ func backendMain(noSignal, noReload bool) {
 
 	// Wait for all servers to start
 	wg.Wait()
+
+	// Batch 91 (ops review of 90): the battle bot's AI self-test starts with the server (it runs only while
+	// battle_bot is on), so the first player is never refused while a first test runs, and a broken AI shows in the
+	// log at startup rather than at the first reservation.
+	battlebot.StartSelfTest()
 
 	// Log via event that the backend has started
 	// Batch 37: with the release commit and an optional ops reason (deploy markers for the dashboard).

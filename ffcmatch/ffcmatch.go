@@ -169,7 +169,7 @@ const (
 	DefaultBattleBotMax         = 3
 	DefaultBattleBotJoinDelayMs = 2000
 	DefaultBattleBotBattles     = 3
-	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay15"         // batch 90: 1.5 (battles past round 50)
+	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay111"        // batch 91: 1.11 (no duplicate end turn, idle guard)
 	DefaultBattleBotPack        = "/opt/ffc-replay/ffc_replay_usa.pack2" // the sparse, mapped pack (1.2+)
 	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
 	DefaultBattleBotDecisionMs  = 5000

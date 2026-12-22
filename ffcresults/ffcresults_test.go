@@ -135,15 +135,19 @@ func TestImport(t *testing.T) {
 	bb, _ := json.Marshal(bot)
 	_ = os.WriteFile(filepath.Join(dir, bot.Record+".summary.json"), bb, 0o600)
 	_ = os.WriteFile(filepath.Join(dir, "broken.summary.json"), []byte("{"), 0o600)
+	// Batch 91: a bot record with no battle exported has no legs, only the record name; and a human session with no
+	// battle. Both are skipped, not failed.
+	_ = os.WriteFile(filepath.Join(dir, "20261221-234517_600000201_999000001.summary.json"), []byte(`{"battles":[]}`), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "20261221-235000_600000201_600000202.summary.json"), []byte(`{"battles":[]}`), 0o600)
 
 	st := &fakeStore{links: map[string]database.BattleLink{rec + ".jsonl.gz": {ID: 7, HostPID: 600000201, GuestPID: 600000202}}}
 	paths, err := SummaryFiles(dir)
-	if err != nil || len(paths) != 3 {
+	if err != nil || len(paths) != 5 {
 		t.Fatal(paths, err)
 	}
 	var out bytes.Buffer
 	n := Import(st, paths, &out, now)
-	if n != (Stats{Files: 3, Battles: 3, Changed: 3, Linked: 1, SkippedBot: 1, Failed: 1}) || !strings.Contains(out.String(), "broken.summary.json") {
+	if n != (Stats{Files: 5, Battles: 3, Changed: 3, Linked: 1, SkippedBot: 2, SkippedEmpty: 1, Failed: 1}) || !strings.Contains(out.String(), "broken.summary.json") {
 		t.Fatalf("%+v %s", n, out.String())
 	}
 	for _, r := range st.rows {

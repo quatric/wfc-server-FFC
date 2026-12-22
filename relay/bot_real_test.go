@@ -8,6 +8,8 @@ import (
 	"log"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,8 +80,21 @@ func TestBattleBotRealAI(t *testing.T) {
 		}
 		return lines
 	}
+	// FFC_BOT_TEST_LOGDIR (batch 91, decomp request): keep the battle log as the AI saw it, one "side hex" line per
+	// msg, so any battle can be replayed exactly.
+	var battleLog []string
+	if dir := os.Getenv("FFC_BOT_TEST_LOGDIR"); dir != "" {
+		t.Cleanup(func() {
+			if t.Failed() || os.Getenv("FFC_BOT_TEST_KEEPALL") != "" {
+				p := filepath.Join(dir, fmt.Sprintf("battle-%d.txt", time.Now().UnixNano()))
+				_ = os.WriteFile(p, []byte(strings.Join(battleLog, "\n")+"\n"), 0o644)
+				t.Logf("battle log: %s", p)
+			}
+		})
+	}
 	feed := func(side int, body []byte) {
 		t.Helper()
+		battleLog = append(battleLog, fmt.Sprintf("%d %s", side, hex.EncodeToString(body)))
 		if l := do(map[string]any{"op": "msg", "from": side, "hex": hex.EncodeToString(body)}); l[0].Type() != "ok" {
 			t.Fatalf("DS AI msg: %v", l)
 		}

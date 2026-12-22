@@ -158,7 +158,7 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 		ipA: append(net.IP(nil), hostIP...)}
 	b := &botSession{r: r, p: p, m: m, rng: rng, started: time.Now(), maxBattles: c.BattleBotBattlesPerSession(),
 		team: team, level: battlebot.Level()}
-	b.ai = newAIDriver(b.level, team, extras, battlebot.BotName(), c.BattleBotDecision())
+	b.ai = newAIDriver(b.level, team, extras, battlebot.BotName(), c.BattleBotDecision(), reg == xplay.JP)
 	p.bot = b
 	r.expect(p)
 	r.mu.Lock()
@@ -480,6 +480,12 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 
 // onAnswer takes the AI's answer to the latest choose.
 func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
+	if a.stalled && len(a.wires) > 0 {
+		// Batch 91 (builder): six bot turns in a row without an attack, although the AI forces one from the third on
+		// whenever it can. Give up now instead of at battle_bot_max_rounds.
+		b.abort(out, "the AI is stalled")
+		return
+	}
 	switch {
 	case len(a.wires) > 0:
 		if b.actorKnown && !b.botActs {

@@ -22,8 +22,10 @@ import (
 // {"rows":[a,b,c],"kaseki":[k1,k2,k3],"names":[...],"rank_in_list":n}. A file may also be a bare list; keys that are
 // not lists (the 150-team file's "source" and "notes") are ignored. The default pool is the 150 tournament teams
 // (tournament_teams_150.json, list "teams"): "rows"/"kaseki" are the fielded three, "roster_rows"/"roster_kaseki" all
-// five (shown in the lobby preview). Only those fields are read: a "player" field is never read, so no player's name
-// can reach a console or a record.
+// five (shown in the lobby preview). Batch 91 (owner): the bot's vivosaurs are nicknamed after the tournament player
+// whose team it fields, as public tournament names: "credit_name" (the bracket name), else "player" (the roster-sheet
+// name). That is the only use of a name: it goes to the AI's team request and so to the opponent's console, never into
+// a record or a log.
 
 // Team is one pool entry.
 type Team struct {
@@ -38,6 +40,7 @@ type Team struct {
 	// (the serve team op's formation, 0 if none).
 	WinPct    float64
 	Formation int
+	Credit    string // batch 91: the tournament player's public name, for the nicknames ("" if none)
 }
 
 const (
@@ -56,6 +59,8 @@ type poolEntry struct {
 	RosterKaseki []int    `json:"roster_kaseki"`
 	WinPct       float64  `json:"win_pct_vs_field"`
 	Formation    int      `json:"formation"`
+	CreditName   string   `json:"credit_name"`
+	Player       string   `json:"player"`
 }
 
 // ParsePool reads one pool file's content. name is the file's short name (used in team ids); lists, when not empty,
@@ -148,6 +153,13 @@ func (pe poolEntry) team() (Team, bool) {
 		}
 	}
 	t.Names, t.Roster, t.WinPct, t.Formation = pe.Names, pe.Roster, pe.WinPct, pe.Formation
+	t.Credit = strings.TrimSpace(pe.CreditName)
+	if t.Credit == "" {
+		t.Credit = strings.TrimSpace(pe.Player)
+	}
+	if len(t.Credit) > 64 { // the AI keeps what the game can show (US 16, JP 8); this only bounds the request
+		t.Credit = t.Credit[:64]
+	}
 	// The bench: a five-vivosaur roster holding the fielded three and two others (else none: PickTeam borrows two).
 	if len(pe.RosterRows) == 5 && (len(pe.RosterKaseki) == 0 || len(pe.RosterKaseki) == 5) {
 		var bench []Extra

@@ -780,3 +780,23 @@ func TestBattleBotRoundLimit(t *testing.T) {
 	ds.sendReliable(gt2.TypeClose, nil)
 	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
 }
+
+// Batch 91: when the AI reports the bot as stalled, the bot gives up (the host wins) instead of playing on.
+func TestBattleBotStalledGivesUp(t *testing.T) {
+	setBotTimingForTest(t)
+	botConfigForTest(t, 1, "FAKE_MODE=stalled")
+	r, m, ds := startBotMatch(t, 600000105)
+	defer r.Close()
+	defer ds.conn.Close()
+	ds.dwcHandshake()
+	ds.lobby(true)
+	ds.sendApp(dsf("turnReady"))
+	ds.expect(idTurnReady)
+	ds.sendApp(dsf("menuOpen"))
+	ds.sendApp(dsf("endTurn"))
+	if f := ds.expectEventually(idEnd); u32at(f.body, 4) != 0 {
+		t.Fatalf("bot give-up %x: want the host as the winner", f.body)
+	}
+	ds.sendReliable(gt2.TypeClose, nil)
+	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
+}
