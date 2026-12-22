@@ -115,13 +115,16 @@ const (
 	// Another save on the same console is a candidate in its own right; the per-console limit is a speed limit now
 	// (SelfServiceRestore), not an exclusion. A row recorded before new_gsbrcd existed and not backfilled ('') is
 	// "that save" only while the profile it restored still has this gsbrcd on this console.
+	//
+	// Batch 110: the names are compared in their NFKC form. The Japanese game stores Latin letters full-width and a
+	// player types them on the page as usual, so an exact comparison found nothing.
 	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at,
 	EXISTS (SELECT 1 FROM ffc_restore_requests r WHERE r.status = 'success' AND NOT r.undone AND (
 		r.old_profile_id = users.profile_id
 		OR (r.new_user_id = users.user_id AND (r.new_gsbrcd = users.gsbrcd OR (r.new_gsbrcd = '' AND EXISTS (
 			SELECT 1 FROM users u WHERE u.profile_id = r.old_profile_id AND u.user_id = r.new_user_id AND u.gsbrcd = users.gsbrcd))))))
 FROM users
-WHERE last_ingamesn = $1 AND created_at >= $2
+WHERE normalize(last_ingamesn, NFKC) = normalize($1, NFKC) AND created_at >= $2
 AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)
 ORDER BY profile_id FOR UPDATE OF users`
 
