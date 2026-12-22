@@ -441,7 +441,7 @@ game is offline; at the next GPCM login the DWC friend sync sends `addbuddy` (`n
 for every roster entry the server doesn't list as a buddy, and this server lists none (WiiLink keeps no buddy table,
 `gpcm/friend.go` rebuilds each session's list from these). So the add is seen one-sided, at every login, whether
 the other id exists or not (`Add friend: <id> ... Destination is not online` in the log for each roster entry). The
-/link flow above relies on the same path (REVIEW.md 2026-12-06: inferred from those log lines, not yet seen on a
+/link flow above relies on the same path (note of 2026-12-06: inferred from those log lines, not yet seen on a
 real DS by this batch).
 - The "friend bot" is a one-time id per check from the /link challenge range (999100000..999199999; one allocator,
   one 30-day reuse rule for both). It is never a `users` row and nobody can become one: since batch 14 no login,
@@ -546,8 +546,7 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - Error 60000 (batch 97): the DS compares the profile id with the one in its save by itself and hangs up right after the
   login, so the server sees a login without any status: log line `LOGIN-NO-STATUS`, event `ffc_login_no_status` (profile_id,
   created). `ffc_profile_id_mismatch` is only for a login that asks for another id, which a stock DS never does.
-- Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, `page_jp` = GETs of /ffc/jp,
-  item `<file name>` = complete (200)
+- Patch funnel: `ffc_downloads` kind `patch`: item `page` = GETs of /ffc/patch, item `<file name>` = complete (200)
   downloads of the patch file (HEAD, 304 and rate-limited requests not counted), per server day; `unique_players` =
   distinct addresses (IPv6 by /64), counted in memory with the day's random salt; no address is stored.
 - Login RTT: the `logged_in` event has `rtt_bucket` (`<50`, `50-100`, `100-200`, `200+` ms: the kernel's smoothed

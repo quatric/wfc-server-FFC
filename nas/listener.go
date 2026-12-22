@@ -8,9 +8,17 @@ import (
 	"net/http"
 	"strings"
 	"wwfc/common"
+	"wwfc/connlimit"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
+)
+
+// Open connections per port (HTTP, HTTPS), in total and per client address. Over a cap a connection is closed at once.
+// A console uses a few at a time and a browser about six; many players can share one address.
+const (
+	nasMaxConns      = 1024
+	nasMaxConnsPerIP = 64
 )
 
 // maxNASLineBytes bounds one HTTP request or header line read by filterDuplicateHost (NET-16).
@@ -73,7 +81,7 @@ func listenAndServe() {
 
 	l, err := net.Listen("tcp", server.Addr)
 	common.ShouldNotError(err)
-	listener := &httpListener{Listener: l}
+	listener := &httpListener{Listener: connlimit.NewListener(l, nasMaxConns, nasMaxConnsPerIP)}
 
 	// No deferred Close: Serve closes the listener itself on return, and a second Close errors
 	// (use of closed network connection), which ShouldNotError turned into a panic on shutdown (upstream 487c926).
@@ -126,7 +134,7 @@ func listenAndServeTLS() {
 
 	l, err := net.Listen("tcp", tlsServer.Addr)
 	common.ShouldNotError(err)
-	listener := &tlsListener{Listener: l}
+	listener := &tlsListener{Listener: connlimit.NewListener(l, nasMaxConns, nasMaxConnsPerIP)}
 
 	// No deferred Close: Serve closes the listener itself on return, and a second Close errors
 	// (use of closed network connection), which ShouldNotError turned into a panic on shutdown (upstream 487c926).

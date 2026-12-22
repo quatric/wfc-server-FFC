@@ -59,3 +59,36 @@ func TestMoveBetweenGroupsClearsOldIndex(t *testing.T) {
 		s.removeFromGroup(false)
 	}
 }
+
+// Batch 103: first heartbeats that arrive together all get the session's one challenge, also from the resends.
+func TestFirstHeartbeatsShareOneChallenge(t *testing.T) {
+	srv, console := udp97(t), udp97(t)
+	addr := *console.LocalAddr().(*net.UDPAddr)
+	key := makeLookupAddr(addr.String())
+	mutex.Lock()
+	s := session97("127.0.0.1", addr.Port, "9201", 7)
+	s.Authenticated = false
+	early := *s // both heartbeats saw the session before it had a challenge
+	mutex.Unlock()
+	drop97(t, s)
+	sendChallenge(srv, addr, early, key)
+	sendChallenge(srv, addr, early, key)
+	mutex.Lock()
+	want := string(challengeRequest(7, s.Challenge))
+	mutex.Unlock()
+	b := make([]byte, 512)
+	_ = console.SetReadDeadline(time.Now().Add(2500 * time.Millisecond))
+	got := 0
+	for {
+		n, _, err := console.ReadFrom(b)
+		if err != nil {
+			break
+		}
+		if got++; string(b[:n]) != want {
+			t.Fatalf("packet %d: %q, want %q", got, b[:n], want)
+		}
+	}
+	if got < 3 {
+		t.Fatalf("%d packets", got)
+	}
+}

@@ -1273,8 +1273,8 @@ func SetCard(t *Tournament, m *TMatch, nameA, nameB, mod, note string) (string, 
 	}
 	var rowA, rowB []discordgo.MessageComponent
 	for _, s := range SetScores(t.BestOf) {
-		rowA = append(rowA, btn(fmt.Sprintf("%s %d–%d", truncRunes(nameA, 30), s[0], s[1]), s[0], s[1], discordgo.SuccessButton))
-		rowB = append(rowB, btn(fmt.Sprintf("%s %d–%d", truncRunes(nameB, 30), s[0], s[1]), s[1], s[0], discordgo.PrimaryButton))
+		rowA = append(rowA, btn(fmt.Sprintf("%s %d–%d", truncRunes(plainLabel(nameA), 30), s[0], s[1]), s[0], s[1], discordgo.SuccessButton))
+		rowB = append(rowB, btn(fmt.Sprintf("%s %d–%d", truncRunes(plainLabel(nameB), 30), s[0], s[1]), s[1], s[0], discordgo.PrimaryButton))
 	}
 	var comps []discordgo.MessageComponent
 	if len(rowA) == 1 {

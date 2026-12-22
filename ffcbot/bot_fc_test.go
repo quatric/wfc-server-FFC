@@ -6,7 +6,7 @@ import (
 )
 
 func TestFmtFC(t *testing.T) {
-	for in, want := range map[string]string{"1513-2297-8669": "151322 978669", "151322978669": "151322 978669", "151322 978669": "151322 978669", "123": "123"} {
+	for in, want := range map[string]string{"4444-5555-6666": "444455 556666", "444455556666": "444455 556666", "444455 556666": "444455 556666", "123": "123"} {
 		if got := fmtFC(in); got != want {
 			t.Errorf("fmtFC(%q) = %q, want %q", in, got, want)
 		}
@@ -14,8 +14,8 @@ func TestFmtFC(t *testing.T) {
 }
 
 func TestCodeText(t *testing.T) {
-	ps := []Profile{{Name: "toto", FriendCode: "1111-2222-3333"}, {Name: "Toto2", FriendCode: "151322978669"}}
-	if s, ok := CodeText(ps, ""); !ok || s != "**toto**: `111122 223333`\n**Toto2**: `151322 978669`" {
+	ps := []Profile{{Name: "toto", FriendCode: "1111-2222-3333"}, {Name: "Toto2", FriendCode: "444455556666"}}
+	if s, ok := CodeText(ps, ""); !ok || s != "**toto**: `111122 223333`\n**Toto2**: `444455 556666`" {
 		t.Fatal(s)
 	}
 	if s, ok := CodeText(ps, "TOTO"); !ok || s != "**toto**: `111122 223333`" {

@@ -646,6 +646,7 @@ func frontendMain(noSignal, noBackend bool) {
 	if noSignal {
 		select {}
 	}
+	stopBackendOnPurpose()
 
 	// If we're waiting for the backend to connect, then don't try to lock the
 	// mutex because it's never going to unlock
@@ -701,6 +702,26 @@ func startFrontendServer() {
 	}()
 }
 
+// backendStopping belongs to the backend process started last: true once the frontend stops or reloads it on purpose.
+// Each process has its own, because at a reload the old one can still be ending when the new one has started.
+var backendStopping atomic.Pointer[atomic.Bool]
+
+func stopBackendOnPurpose() {
+	if s := backendStopping.Load(); s != nil {
+		s.Store(true)
+	}
+}
+
+// backendExit handles the end of a backend process: unless it was stopped on purpose, the frontend ends too, so that
+// the service manager starts both again (nobody can log in without a backend).
+func backendExit(stopping *atomic.Bool, err error, exit func(int)) {
+	if stopping.Load() {
+		return
+	}
+	logging.Error("FRONTEND", "The backend ended by itself:", err, "- stopping so that both start again")
+	exit(1)
+}
+
 // startBackendProcess starts the backend process and (optionally) waits for the RPC server to start.
 // If wait is true, expects the RPC mutex to be locked.
 func startBackendProcess(reload bool, wait bool) {
@@ -726,6 +747,9 @@ func startBackendProcess(reload bool, wait bool) {
 		logging.Error("FRONTEND", "Failed to start backend process")
 		panic(err)
 	}
+	stopping := new(atomic.Bool)
+	backendStopping.Store(stopping)
+	go func() { backendExit(stopping, cmd.Wait(), os.Exit) }()
 
 	if wait {
 		waitForBackend()
@@ -1019,6 +1043,7 @@ func (r *RPCFrontendPacket) ReloadBackend(_ struct{}, _ *struct{}) error {
 
 // RPCFrontendPacket.ShutdownBackend is called by the backend to prepare for shutdown
 func (r *RPCFrontendPacket) ShutdownBackend(_ struct{}, uuid *string) error {
+	stopBackendOnPurpose()
 	logging.Notice("FRONTEND", "Shutting down backend")
 
 	// Ops review S2: held server-browser answers (up to hold_empty_ms) and held RESERVATIONs would otherwise keep

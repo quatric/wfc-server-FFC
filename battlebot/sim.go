@@ -241,6 +241,9 @@ var (
 	aiQueueWait = 12 * time.Second
 )
 
+// AIQueueWait is the longest a request waits for its turn before its own time starts.
+func AIQueueWait() time.Duration { return aiQueueWait }
+
 func (p *simProc) Do(req map[string]any, timeout time.Duration) ([]Line, error) {
 	if op, _ := req["op"].(string); op != "msg" && !p.exempt {
 		select {

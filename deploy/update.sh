@@ -23,7 +23,13 @@ W git -C $DIR fetch -q origin "$BRANCH"
 W git -C $DIR checkout -q "${COMMIT:-FETCH_HEAD}"
 SHA=$(W git -C $DIR rev-parse HEAD)
 published "$SHA" || { echo "REFUSED: $SHA is not on the public fork ${PUBLIC_REPO:-totomam/wfc-server-FFC} (push it there first: AGPL source duty)"; W git -C $DIR checkout -q "$OLD"; exit 1; }
-(cd $DIR && W go build -o wwfc.new . && mv wwfc.new wwfc)
+(cd $DIR && W go build -o wwfc.new .)
+# REQUIRE_EMPTY=1: somebody may have logged in during the build; then change nothing and exit 75 (try again later).
+if [ "${REQUIRE_EMPTY:-0}" = 1 ] && ss -tnH state established '( sport = :29900 )' | grep -q .; then
+  rm -f $DIR/wwfc.new; W git -C $DIR checkout -q "$OLD"
+  echo "NOT UPDATED: somebody is online"; exit 75
+fi
+mv $DIR/wwfc.new $DIR/wwfc
 W mkdir -p $DIR/balance $DIR/boot $DIR/package $DIR/dlc $DIR/state $DIR/logs   # the sandboxed unit writes only these (NET-34)
 if [ -f $DIR/payload/private-key.pem ]; then chown wwfc:wwfc $DIR/payload/private-key.pem; chmod 600 $DIR/payload/private-key.pem; fi
 systemctl restart wwfc

@@ -486,12 +486,37 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 }
 
 func label(s string) string {
+	s = plainLabel(s)
 	r := []rune(s)
 	if len(r) > 80 {
 		return string(r[:79]) + "…"
 	}
 	return s
 }
+
+// plainLabel takes escapeName's backslashes out again: labels of buttons and menus show no markdown.
+func plainLabel(s string) string {
+	var b strings.Builder
+	esc := false
+	for _, r := range s {
+		if esc {
+			if !strings.ContainsRune(escapedRunes, r) {
+				b.WriteRune('\\')
+			}
+			esc = false
+		} else if r == '\\' {
+			esc = true
+			continue
+		}
+		b.WriteRune(r)
+	}
+	if esc {
+		b.WriteRune('\\')
+	}
+	return b.String()
+}
+
+const escapedRunes = "\\*_`~|>#-[]()<@:"
 
 // escapeName: a display name as plain text (no markdown, no mentions).
 func escapeName(s string) string {
@@ -506,7 +531,7 @@ func escapeName(s string) string {
 	}, s)
 	var b strings.Builder
 	for _, r := range s {
-		if strings.ContainsRune("\\*_`~|>#-[]()<@:", r) {
+		if strings.ContainsRune(escapedRunes, r) {
 			b.WriteRune('\\')
 		}
 		b.WriteRune(r)
