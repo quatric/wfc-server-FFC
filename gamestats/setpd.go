@@ -34,7 +34,7 @@ func (g *GameStatsSession) setpd(command common.GameSpyCommand) {
 	}
 
 	if command.OtherValues["pid"] != strconv.FormatUint(uint64(g.User.ProfileId), 10) {
-		logging.Error(g.ModuleName, "Invalid profile ID:", aurora.Cyan(command.OtherValues["pid"]))
+		logging.Error(g.ModuleName, "Invalid profile ID:", aurora.Cyan(logging.SafeValue(command.OtherValues["pid"])))
 		g.Write(errMsg)
 		return
 	}

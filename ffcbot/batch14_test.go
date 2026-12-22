@@ -209,8 +209,8 @@ func TestDNSText(t *testing.T) {
 
 func TestConfigBatch14(t *testing.T) {
 	dir := t.TempDir()
-	base := `{"app_id":"1579236768094617702","api_base":"http://127.0.0.1","database_url":"postgres:///x",
-	"guilds":[{"guild_id":"1579260158918533210","main":true}]%s}`
+	base := `{"app_id":"100000000000000100","api_base":"http://127.0.0.1","database_url":"postgres:///x",
+	"guilds":[{"guild_id":"100000000000000101","main":true}]%s}`
 	p := filepath.Join(dir, "c.json")
 	load := func(extra string) (*Config, error) {
 		os.WriteFile(p, []byte(strings.Replace(base, "%s", extra, 1)), 0o600) //nolint:errcheck
@@ -350,7 +350,7 @@ func TestIntegrity(t *testing.T) {
 	// Worst case still fits one mod-log message.
 	var big IntegrityReport
 	for k := 0; k < 40; k++ {
-		row := IntegrityRow{A: "157926015891853321" + string(rune('0'+k%10)), B: "1579260158918533210", N: 99, Of: 999}
+		row := IntegrityRow{A: "157926015891853321" + string(rune('0'+k%10)), B: "100000000000000101", N: 99, Of: 999}
 		big.Pairs, big.OneSided, big.Focus, big.Bursts = append(big.Pairs, row), append(big.OneSided, row), append(big.Focus, row), append(big.Bursts, row)
 		big.Disputes, big.LostDisputes = append(big.Disputes, row), append(big.LostDisputes, row) // batch 16
 	}

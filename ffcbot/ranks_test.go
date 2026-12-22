@@ -137,9 +137,9 @@ func TestSeasonEndText(t *testing.T) {
 }
 
 func TestConfigSeasons(t *testing.T) {
-	base := `{"app_id":"1579236768094617702","api_base":"http://127.0.0.1","database_url":"x",
-	"guilds":[{"guild_id":"1579260158918533210","links_channel":"1579261255921836132","battle_channel":"1579262046266990698",
-	"leaderboard_channel":"1579262434668060794","modqueue_channel":"1579262626985148606","mod_role":"1579260848072032417"}]`
+	base := `{"app_id":"100000000000000100","api_base":"http://127.0.0.1","database_url":"x",
+	"guilds":[{"guild_id":"100000000000000101","links_channel":"100000000000000105","battle_channel":"100000000000000106",
+	"leaderboard_channel":"100000000000000107","modqueue_channel":"100000000000000108","mod_role":"100000000000000103"}]`
 	p := filepath.Join(t.TempDir(), "c.json")
 	load := func(extra string) (*Config, error) {
 		os.WriteFile(p, []byte(base+extra+"}"), 0o600) //nolint:errcheck
@@ -159,9 +159,9 @@ func TestConfigSeasons(t *testing.T) {
 }
 
 func TestConfigRankXP(t *testing.T) {
-	base := `{"app_id":"1579236768094617702","api_base":"http://127.0.0.1","database_url":"x",
-	"guilds":[{"guild_id":"1579260158918533210","links_channel":"1579261255921836132","battle_channel":"1579262046266990698",
-	"leaderboard_channel":"1579262434668060794","modqueue_channel":"1579262626985148606","mod_role":"1579260848072032417"}]`
+	base := `{"app_id":"100000000000000100","api_base":"http://127.0.0.1","database_url":"x",
+	"guilds":[{"guild_id":"100000000000000101","links_channel":"100000000000000105","battle_channel":"100000000000000106",
+	"leaderboard_channel":"100000000000000107","modqueue_channel":"100000000000000108","mod_role":"100000000000000103"}]`
 	p := filepath.Join(t.TempDir(), "c.json")
 	load := func(extra string) (*Config, error) {
 		os.WriteFile(p, []byte(base+extra+"}"), 0o600) //nolint:errcheck

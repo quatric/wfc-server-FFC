@@ -29,14 +29,14 @@ const (
 func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 	// TODO: There are other command values that mean the same thing
 	if command.CommandValue != "1" {
-		logging.Error(g.ModuleName, "Received unknown bestie message type:", aurora.Cyan(command.CommandValue))
+		logging.Error(g.ModuleName, "Received unknown bestie message type:", aurora.Cyan(logging.SafeValue(command.CommandValue)))
 		return
 	}
 
 	strToProfileId := command.OtherValues["t"]
 	toProfileId, err := strconv.ParseUint(strToProfileId, 10, 32)
 	if err != nil {
-		logging.Error(g.ModuleName, "Invalid profile ID string:", aurora.Cyan(strToProfileId))
+		logging.Error(g.ModuleName, "Invalid profile ID string:", aurora.Cyan(logging.SafeValue(strToProfileId)))
 		g.replyError(ErrMessage)
 		return
 	}

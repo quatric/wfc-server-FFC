@@ -769,10 +769,6 @@ func (b *Bot) displayName(guildID, userID string) string {
 
 // cmdProfile: profile_card.go (batch 17a).
 
-func (b *Bot) boardText(ctx context.Context, guildID string, limit int) (string, error) {
-	return b.boardTextScope(ctx, guildID, ScopeGlobal, limit)
-}
-
 // boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer).
 func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit int) (string, error) {
 	board, err := b.visibleBoard(ctx, guildID, scope == ScopeServer)

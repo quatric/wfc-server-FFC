@@ -191,7 +191,7 @@ func TestLinkedRole(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Config: the name can't look like a mention.
-	bad := &Config{Guilds: []GuildConfig{{GuildID: "1579260158918533210", GuildUX: GuildUX{LinkedRole: "@everyone"}}}}
+	bad := &Config{Guilds: []GuildConfig{{GuildID: "100000000000000101", GuildUX: GuildUX{LinkedRole: "@everyone"}}}}
 	if errs := bad.validateBatch17A(); len(errs) != 1 {
 		t.Fatal(errs)
 	}

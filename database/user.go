@@ -177,21 +177,6 @@ func (c *Connection) GetProfile(profileId uint32) (User, bool) {
 	return user, true
 }
 
-func (c *Connection) ClearProfile(profileId uint32) (User, bool) {
-	ctx, cancel := c.callCtx()
-	defer cancel()
-	user := User{}
-	row := c.pool.QueryRow(ctx, ClearProfileQuery, profileId)
-	err := row.Scan(&user.UserId, &user.GsbrCode, &user.Email, &user.UniqueNick, &user.FirstName, &user.LastName, &user.OpenHost, &user.LastIPAddress, &user.LastInGameSn)
-
-	if err != nil {
-		return User{}, false
-	}
-
-	user.ProfileId = profileId
-	return user, true
-}
-
 // BanUser reports whether the profile exists and is now banned.
 func (c *Connection) BanUser(profileId uint32, tos bool, length time.Duration, reason string, reasonHidden string, moderator string) (found bool, err error) {
 	ctx, cancel := c.callCtx()
