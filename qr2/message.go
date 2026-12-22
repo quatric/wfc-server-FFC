@@ -111,6 +111,9 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 
 		natnegID := binary.LittleEndian.Uint32(message[0x6:0xA])
 		moduleName = "QR2/MSG:s" + strconv.FormatUint(uint64(natnegID), 10)
+		if senderIP != "" { // "" = the server's own
+			logging.Info(moduleName, "NN cookie link:", cookieLink(senderIP, receiver))
+		}
 	} else if len(message) >= 4 && (bytes.Equal(message[:4], []byte{0xbb, 0x49, 0xcc, 0x4d}) || bytes.Equal(message[:4], []byte("SBCM"))) {
 		// DWC match command
 		if len(message) < 0x14 || len(message) > 0x94 {
@@ -283,6 +286,34 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 
 	destSessionID, packetCount, destAddr := processClientMessage(moduleName, sender, receiver, message, isNatnegPacket, matchData)
 	sendClientMessageTo(moduleName, receiver, destSessionID, packetCount, destAddr, message, true)
+}
+
+// cookieLink says how the sender of a NATNEG cookie and its receiver are connected, for the log (statistics only):
+// "group" (also when there is a reservation too), "reservation", "session" (a console at the sender's address, neither of
+// the two) or "none".
+func cookieLink(senderAddr string, receiver *Session) string {
+	host, _, err := net.SplitHostPort(senderAddr)
+	if err != nil {
+		host = senderAddr
+	}
+	ip := net.ParseIP(host)
+	link := "none"
+	mutex.Lock()
+	defer mutex.Unlock()
+	for _, s := range sessions {
+		if s == receiver || !s.Authenticated || !s.Addr.IP.Equal(ip) {
+			continue
+		}
+		if s.groupPointer != nil && s.groupPointer == receiver.groupPointer {
+			return "group"
+		}
+		if s.ReservationID != 0 && s.ReservationID == receiver.SearchID || receiver.ReservationID != 0 && receiver.ReservationID == s.SearchID {
+			link = "reservation"
+		} else if link == "none" {
+			link = "session"
+		}
+	}
+	return link
 }
 
 // sendClientMessageTo sends one client message to receiver and resends it until acked or clientMessageTimeout; then,
