@@ -116,15 +116,14 @@ const (
 	// (SelfServiceRestore), not an exclusion. A row recorded before new_gsbrcd existed and not backfilled ('') is
 	// "that save" only while the profile it restored still has this gsbrcd on this console.
 	//
-	// Batch 110: the names are compared in their NFKC form. The Japanese game stores Latin letters full-width and a
-	// player types them on the page as usual, so an exact comparison found nothing.
+	// Batch 112: $1 = the stored names that the typed one stands for (restoreNames in restore_names.go).
 	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at,
 	EXISTS (SELECT 1 FROM ffc_restore_requests r WHERE r.status = 'success' AND NOT r.undone AND (
 		r.old_profile_id = users.profile_id
 		OR (r.new_user_id = users.user_id AND (r.new_gsbrcd = users.gsbrcd OR (r.new_gsbrcd = '' AND EXISTS (
 			SELECT 1 FROM users u WHERE u.profile_id = r.old_profile_id AND u.user_id = r.new_user_id AND u.gsbrcd = users.gsbrcd))))))
 FROM users
-WHERE normalize(last_ingamesn, NFKC) = normalize($1, NFKC) AND created_at >= $2
+WHERE last_ingamesn = ANY($1) AND created_at >= $2
 AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)
 ORDER BY profile_id FOR UPDATE OF users`
 
@@ -363,7 +362,11 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed; the error path already returns its own err
 
-	rows, err := tx.Query(ctx, queryFindAndLockRestorableProfile, name, since)
+	names, err := restoreNames(ctx, tx, name, since)
+	if err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+	rows, err := tx.Query(ctx, queryFindAndLockRestorableProfile, names, since)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
