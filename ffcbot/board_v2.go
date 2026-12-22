@@ -253,12 +253,6 @@ func (b *Bot) boardMessage(ctx context.Context, guildID string, q BoardQuery, vi
 	return text, BoardComponents(q, len(d.Board)), nil
 }
 
-// cmdLeaderboardScoped: /leaderboard [scope] [page]: global board with this server's names; scope "here" keeps only
-// this server's members. The buttons turn this message for the member who asked.
-func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int) {
-	b.cmdLeaderboardTier(i, g, scope, page, "")
-}
-
 // cmdLeaderboardTier is cmdLeaderboardScoped with the tier option (batch 44: "combined"/"" = the combined board).
 func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int, tier string) {
 	if tier == boardCombined {

@@ -31,7 +31,7 @@ if [ "${REQUIRE_EMPTY:-0}" = 1 ] && ss -tnH state established '( sport = :29900 
 fi
 mv $DIR/wwfc.new $DIR/wwfc
 W mkdir -p $DIR/balance $DIR/boot $DIR/package $DIR/dlc $DIR/state $DIR/logs   # the sandboxed unit writes only these (NET-34)
-if [ -f $DIR/payload/private-key.pem ]; then chown wwfc:wwfc $DIR/payload/private-key.pem; chmod 600 $DIR/payload/private-key.pem; fi
+if [ -f $DIR/payload/private-key.pem ]; then chown -h wwfc:wwfc $DIR/payload/private-key.pem; W chmod 600 $DIR/payload/private-key.pem; fi
 systemctl restart wwfc
 sleep 3
 echo "== updated $OLD -> $(W git -C $DIR log -1 --format='%h %s')"

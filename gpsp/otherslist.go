@@ -21,7 +21,7 @@ func handleOthersList(command common.GameSpyCommand) string {
 
 	profileId, err := strconv.ParseUint(strProfileId, 10, 32)
 	if err != nil {
-		logging.Error(moduleName, "Invalid profileid:", strProfileId)
+		logging.Error(moduleName, "Invalid profileid:", logging.SafeValue(strProfileId))
 		return gpcm.ErrSearch.GetMessage()
 	}
 
@@ -36,7 +36,7 @@ func handleOthersList(command common.GameSpyCommand) string {
 
 	sessionKey, err := strconv.ParseInt(strSessionKey, 10, 32)
 	if err != nil {
-		logging.Error(moduleName, "Invalid sesskey:", strSessionKey)
+		logging.Error(moduleName, "Invalid sesskey:", logging.SafeValue(strSessionKey))
 		return gpcm.ErrSearch.GetMessage()
 	}
 
@@ -60,7 +60,7 @@ func handleOthersList(command common.GameSpyCommand) string {
 
 	numOpidsValue, err := strconv.Atoi(numopids)
 	if err != nil {
-		logging.Error(moduleName, "Invalid numopids:", numopids)
+		logging.Error(moduleName, "Invalid numopids:", logging.SafeValue(numopids))
 		return gpcm.ErrSearch.GetMessage()
 	}
 

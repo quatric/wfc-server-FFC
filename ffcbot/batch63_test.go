@@ -27,7 +27,7 @@ func TestBatch63FeatureList(t *testing.T) {
 
 // The config accepts updates_channel as a Discord id only.
 func TestBatch63UpdatesChannelConfig(t *testing.T) {
-	c := &Config{Guilds: []GuildConfig{{GuildID: "1579260158918533210", UpdatesChannel: "not-an-id"}}}
+	c := &Config{Guilds: []GuildConfig{{GuildID: "100000000000000101", UpdatesChannel: "not-an-id"}}}
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "updates_channel") {
 		t.Fatal("bad updates_channel accepted")
 	}

@@ -69,6 +69,16 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
 - `GET /api/ffc/admin/dashboard?days=14`: online players (pid, name, GP status), match activity
   (per UTC hour + per day, queue split, status counts, peak hour), matches in 24 h, mismatch count per profile.
 
+## Other pages and routes
+- Public pages: `/ffc/errors` (error codes), `/ffc/bans` (ban lookup), `/ffc/privacy`, `/ffc/restore_fc`.
+- Public JSON: `/api/ffc/health` (up, database, online counts, running commit), `/api/stats`.
+- Admin (admin key), under `/api/ffc/admin/`: `matches`, `bans`, `alts` (consoles that share a console or network),
+  `lockdown` (admit only known consoles until the next start), `table`, `ui` (read-only page),
+  `restore_fc/requests`, `restore_fc/rejections`.
+- `config.xml` keys that the example leaves out: `serverName` (name on the server's own error pages),
+  `lockdownNewConsoles` (the same switch as `lockdown`, read at start), and for Wii games only
+  `allowMultipleDeviceIDs` (`never`, `SameIPAddress` or `always`) and `allowConnectWithoutDeviceID`.
+
 ## Web presence widget (ffc-decomp ROADMAP #39)
 - `GET /ffc/widget[?top=N]` (N 1..50, default 10): static HTML (inline script/style, no external JS/CSS/fonts) that reads
   `/api/ffc/online` + `/api/ffc/leaderboard` from the same host every 60 s; names via textContent only. CSP

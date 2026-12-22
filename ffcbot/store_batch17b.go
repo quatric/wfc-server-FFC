@@ -136,24 +136,6 @@ func (s *Store) RemoveLFB(ctx context.Context, ids ...string) (int, error) {
 	return int(tag.RowsAffected()), nil
 }
 
-// RemoveLFBBefore drops the entries of the given members made before t; n = how many.
-func (s *Store) RemoveLFBBefore(ctx context.Context, t time.Time, ids ...string) (int, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM lfb_entries WHERE discord_id = ANY($1) AND since < $2`, ids, t)
-	if err != nil {
-		return 0, err
-	}
-	return int(tag.RowsAffected()), nil
-}
-
-// ExpireLFB drops entries that ran out at now; n = how many.
-func (s *Store) ExpireLFB(ctx context.Context, now time.Time) (int, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM lfb_entries WHERE expires_at <= $1`, now)
-	if err != nil {
-		return 0, err
-	}
-	return int(tag.RowsAffected()), nil
-}
-
 // LFBEntries: everyone looking at now, longest waiting first.
 func (s *Store) LFBEntries(ctx context.Context, now time.Time) ([]LFBEntry, error) {
 	rows, err := s.pool.Query(ctx, `SELECT discord_id, profile_id, name, friend_code, since, expires_at, tier FROM lfb_entries

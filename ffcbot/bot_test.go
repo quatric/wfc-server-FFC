@@ -635,32 +635,32 @@ func TestRender(t *testing.T) {
 
 func TestConfig(t *testing.T) {
 	dir := t.TempDir()
-	good := `{"app_id":"1579236768094617702","token_file":"/etc/ffc/discord-token","api_base":"http://127.0.0.1",
+	good := `{"app_id":"100000000000000100","token_file":"/etc/ffc/discord-token","api_base":"http://127.0.0.1",
 	"api_key_file":"/etc/ffc/bot-api-key","database_url":"postgres:///ffcbot?host=/var/run/postgresql","announce_links":true,
 	"weekly_post":{"enabled":true,"weekday":"Monday","hour_utc":18},
-	"guilds":[{"guild_id":"1579260158918533210","links_channel":"1579261255921836132","battle_channel":"1579262046266990698",
-	"leaderboard_channel":"1579262434668060794","modqueue_channel":"1579262626985148606","mod_role":"1579260848072032417"}]}`
+	"guilds":[{"guild_id":"100000000000000101","links_channel":"100000000000000105","battle_channel":"100000000000000106",
+	"leaderboard_channel":"100000000000000107","modqueue_channel":"100000000000000108","mod_role":"100000000000000103"}]}`
 	p := filepath.Join(dir, "c.json")
 	os.WriteFile(p, []byte(good), 0o600) //nolint:errcheck
 	c, err := LoadConfig(p)
-	if err != nil || c.Guild("1579260158918533210") == nil || c.Guild("1") != nil {
+	if err != nil || c.Guild("100000000000000101") == nil || c.Guild("1") != nil {
 		t.Fatal(err)
 	}
-	if m := c.MainGuild(); m == nil || m.GuildID != "1579260158918533210" {
+	if m := c.MainGuild(); m == nil || m.GuildID != "100000000000000101" {
 		t.Fatal("the only guild is the main server", m)
 	}
 	// Legacy main server (batch 21: optional, defaults only): "main" wins; else the first legacy "trusted" guild; two
 	// mains = error; none among several = fine (no legacy main server).
 	two := func(a, b string) string {
-		return strings.Replace(good, `"guilds":[{"guild_id":"1579260158918533210",`,
-			`"guilds":[{"guild_id":"1579260158918533211"`+a+`},{"guild_id":"1579260158918533210"`+b+`,`, 1)
+		return strings.Replace(good, `"guilds":[{"guild_id":"100000000000000101",`,
+			`"guilds":[{"guild_id":"100000000000000102"`+a+`},{"guild_id":"100000000000000101"`+b+`,`, 1)
 	}
 	for _, tc := range []struct {
 		json, main string
 	}{
-		{two(``, `,"main":true`), "1579260158918533210"},
-		{two(`,"trusted":true`, ``), "1579260158918533211"},
-		{two(``, `,"trusted":true`), "1579260158918533210"},
+		{two(``, `,"main":true`), "100000000000000101"},
+		{two(`,"trusted":true`, ``), "100000000000000102"},
+		{two(``, `,"trusted":true`), "100000000000000101"},
 		{two(`,"main":true`, `,"main":true`), ""},
 		{two(``, ``), "none"},
 	} {
@@ -684,7 +684,7 @@ func TestConfig(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(good, `"announce_links":true`, `"announce_links":true,"main_invite_url":"https://evil.example/x"`, 1),
-		strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","weekly_scope":"world"`, 1),
+		strings.Replace(good, `"mod_role":"100000000000000103"`, `"mod_role":"100000000000000103","weekly_scope":"world"`, 1),
 	} {
 		os.WriteFile(p, []byte(bad), 0o600) //nolint:errcheck
 		if _, err := LoadConfig(p); err == nil {
@@ -696,11 +696,11 @@ func TestConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Batch 21: head_mod_role per server (a role id). Batch 54: no head mods; the old field still loads, any value.
-	os.WriteFile(p, []byte(strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","head_mod_role":"1579260848072032418"`, 1)), 0o600) //nolint:errcheck
-	if c, err := LoadConfig(p); err != nil || c.Guilds[0].HeadModRole != "1579260848072032418" {
+	os.WriteFile(p, []byte(strings.Replace(good, `"mod_role":"100000000000000103"`, `"mod_role":"100000000000000103","head_mod_role":"100000000000000104"`, 1)), 0o600) //nolint:errcheck
+	if c, err := LoadConfig(p); err != nil || c.Guilds[0].HeadModRole != "100000000000000104" {
 		t.Fatal(err)
 	}
-	os.WriteFile(p, []byte(strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","head_mod_role":"x"`, 1)), 0o600) //nolint:errcheck
+	os.WriteFile(p, []byte(strings.Replace(good, `"mod_role":"100000000000000103"`, `"mod_role":"100000000000000103","head_mod_role":"x"`, 1)), 0o600) //nolint:errcheck
 	if _, err := LoadConfig(p); err != nil {
 		t.Fatal("old head_mod_role refused:", err)
 	}

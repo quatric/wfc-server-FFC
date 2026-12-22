@@ -168,15 +168,6 @@ func (b *Bot) isHeadMod(g *GuildConfig, member *discordgo.Member) bool {
 // batch 54: those checks are the mod check (IsHeadMod), so only a non-mod sees it.
 const HeadModActionText = "Only mods can do that." // batch 53 (owner: there are no head mods, just mods)
 
-// requireHeadMod: true when member is a mod (batch 54: no head mods); otherwise answers HeadModActionText privately and returns false.
-func (b *Bot) requireHeadMod(i *discordgo.InteractionCreate, g *GuildConfig) bool {
-	if b.isHeadMod(g, i.Member) {
-		return true
-	}
-	b.replyEphemeral(i, HeadModActionText)
-	return false
-}
-
 // headModDeferred is requireHeadMod after a private defer (batch 52, bot audit B17/M3): the refusal is an edit of the
 // deferred answer (batch 54: the check no longer reads Discord, but the callers defer first anyway).
 func (b *Bot) headModDeferred(i *discordgo.InteractionCreate, g *GuildConfig) bool {

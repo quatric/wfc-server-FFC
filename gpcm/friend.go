@@ -222,7 +222,7 @@ func (g *GameSpySession) authAddFriend(command common.GameSpyCommand) {
 	strFromProfileId := command.OtherValues["fromprofileid"]
 	fromProfileId, err := strconv.ParseUint(strFromProfileId, 10, 32)
 	if err != nil {
-		logging.Error(g.ModuleName, "Invalid profile ID string:", aurora.Cyan(strFromProfileId))
+		logging.Error(g.ModuleName, "Invalid profile ID string:", aurora.Cyan(logging.SafeValue(strFromProfileId)))
 		g.replyError(ErrAuthAddBadFrom)
 		return
 	}

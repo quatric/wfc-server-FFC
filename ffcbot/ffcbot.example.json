@@ -1,5 +1,5 @@
 {
-  "app_id": "1579236768094617702",
+  "app_id": "100000000000000100",
   "token_file": "/etc/ffc/discord-token",
   "api_base": "http://127.0.0.1",
   "api_key_file": "/etc/ffc/bot-api-key",
@@ -20,13 +20,13 @@
   "tier_labels": ["Nigo", "S+", "S", "A", "B", "C", "D", "D*", "E", "F"],
   "guilds": [
     {
-      "guild_id": "1579260158918533210",
+      "guild_id": "100000000000000101",
       "main": true,
-      "links_channel": "1579261255921836132",
-      "battle_channel": "1579262046266990698",
-      "leaderboard_channel": "1579262434668060794",
-      "modqueue_channel": "1579262626985148606",
-      "mod_role": "1579260848072032417"
+      "links_channel": "100000000000000105",
+      "battle_channel": "100000000000000106",
+      "leaderboard_channel": "100000000000000107",
+      "modqueue_channel": "100000000000000108",
+      "mod_role": "100000000000000103"
     }
   ]
 }

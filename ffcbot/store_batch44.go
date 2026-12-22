@@ -83,12 +83,6 @@ func (s *Store) loadTierRatings(ctx context.Context, out map[string]*PlayerRatin
 	return rows.Err()
 }
 
-// SetBoardTier stores the board prefill of a recorded session.
-func (s *Store) SetBoardTier(ctx context.Context, id int64, tier string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE matches SET board_tier = $2 WHERE id = $1`, id, tier)
-	return err
-}
-
 // LFBTiersAt: the board tier of each of ids whose entry was listed at t (made at or before t and not run out).
 func (s *Store) LFBTiersAt(ctx context.Context, t time.Time, ids ...string) (map[string]string, error) {
 	rows, err := s.pool.Query(ctx, `SELECT discord_id, tier FROM lfb_entries WHERE discord_id = ANY($1) AND since <= $2 AND expires_at > $2`,
