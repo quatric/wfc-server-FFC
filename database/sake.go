@@ -263,6 +263,9 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 
 	query := getSakeRecordsQuery
 	if filterExpr != "" {
+		if len(filterExpr) > maxSakeFilterLen {
+			return nil, fmt.Errorf("%w: %d characters, limit %d", ErrSakeFilterUnsupported, len(filterExpr), maxSakeFilterLen)
+		}
 		tree, err := filter.Parse(filterExpr)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrSakeFilterUnsupported, err)

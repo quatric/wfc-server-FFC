@@ -81,3 +81,22 @@ func TestSakeFilterQuoting(t *testing.T) {
 		t.Errorf("field access missing: %s", q)
 	}
 }
+
+// The longest filter the game sends must fit well under the cap; an oversized one must be refused before it is parsed
+// (a zero Connection has no pool, so reaching the database would panic).
+func TestSakeFilterLengthCap(t *testing.T) {
+	const m = 2147483647
+	game := fmt.Sprintf("team_rank>=%d AND team_rank<%d AND player_level>=%d AND player_level<=%d AND group1=%d AND group2=%d", m, m, m, m, m, m)
+	if len(game)*2 > maxSakeFilterLen {
+		t.Errorf("game filter is %d characters, too close to the cap %d", len(game), maxSakeFilterLen)
+	}
+	if _, err := sqlFor(t, game); err != nil {
+		t.Errorf("game filter refused: %v", err)
+	}
+
+	big := strings.Repeat("a=1 or ", 1<<17) + "a=1"
+	_, err := (&Connection{}).GetSakeRecords(3026, nil, "tbl_main_na", nil, nil, big)
+	if !errors.Is(err, ErrSakeFilterUnsupported) {
+		t.Errorf("oversized filter: want ErrSakeFilterUnsupported, got %v", err)
+	}
+}

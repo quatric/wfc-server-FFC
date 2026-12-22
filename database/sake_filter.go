@@ -9,9 +9,13 @@ import (
 	"github.com/jackc/pgconn"
 )
 
+// maxSakeFilterLen caps a client's filter text (SEC-181). Fossil Fighters: Champions' longest filter is about 130
+// characters; without a cap one 1 MiB filter kept a core and a database connection busy for minutes.
+const maxSakeFilterLen = 1024
+
 type expression struct {
 	ast   *filter.TreeNode
-	query string
+	query strings.Builder
 	conn  *pgconn.PgConn
 }
 
@@ -28,9 +32,9 @@ func createSqlFilter(conn *pgconn.PgConn, basenode *filter.TreeNode) (value stri
 		}
 	}()
 
-	e := &expression{basenode, "", conn}
+	e := &expression{ast: basenode, conn: conn}
 	e.filterAppendRoot(basenode)
-	return "(" + e.query + ")", nil
+	return "(" + e.query.String() + ")", nil
 }
 
 func (e *expression) filterAppendRoot(basenode *filter.TreeNode) {
@@ -100,21 +104,21 @@ func (e *expression) filterSwitchOperator(node *filter.TreeNode, val1 *filter.Op
 func (e *expression) filterAppendNode(node *filter.TreeNode) {
 	switch v := node.Value.(type) {
 	case *filter.NumberToken:
-		e.query += "'" + strconv.FormatInt(v.Value, 10) + "'"
+		e.query.WriteString("'" + strconv.FormatInt(v.Value, 10) + "'")
 	case *filter.IdentityToken:
 		e.filterAppendQueryValue(v)
 	case *filter.OperatorToken, *filter.FuncToken:
 		e.filterSwitchFunction(node)
 	case *filter.GroupToken:
 		if v.GroupType == "()" {
-			e.query += "("
+			e.query.WriteString("(")
 			e.filterAppendRoot(node)
-			e.query += ")"
+			e.query.WriteString(")")
 			return
 		}
 		panic("unexpected grouping type '" + v.GroupType + "': " + node.String())
 	case *filter.TextToken:
-		e.query += "(" + e.filterPushArg(v.Text) + ")::varchar"
+		e.query.WriteString("(" + e.filterPushArg(v.Text) + ")::varchar")
 
 	default:
 		panic("unexpected value: " + node.String())
@@ -127,11 +131,11 @@ func (e *expression) filterAppendAnd(args []*filter.TreeNode) {
 		panic("operator missing arguments")
 	}
 
-	e.query += "( "
+	e.query.WriteString("( ")
 	e.filterAppendNode(args[0])
-	e.query += " AND "
+	e.query.WriteString(" AND ")
 	e.filterAppendNode(args[1])
-	e.query += " )"
+	e.query.WriteString(" )")
 }
 
 func (e *expression) filterAppendOr(args []*filter.TreeNode) {
@@ -140,11 +144,11 @@ func (e *expression) filterAppendOr(args []*filter.TreeNode) {
 		panic("operator missing arguments")
 	}
 
-	e.query += "( "
+	e.query.WriteString("( ")
 	e.filterAppendNode(args[0])
-	e.query += " OR "
+	e.query.WriteString(" OR ")
 	e.filterAppendNode(args[1])
-	e.query += " )"
+	e.query.WriteString(" )")
 }
 
 func (e *expression) filterAppendOperator(operator string, args []*filter.TreeNode) {
@@ -152,11 +156,11 @@ func (e *expression) filterAppendOperator(operator string, args []*filter.TreeNo
 	if cnt != 2 {
 		panic("operator requires exactly 2 arguments")
 	}
-	e.query += "( "
+	e.query.WriteString("( ")
 	e.filterAppendNode(args[0])
-	e.query += " " + operator + " "
+	e.query.WriteString(" " + operator + " ")
 	e.filterAppendNode(args[1])
-	e.query += " )"
+	e.query.WriteString(" )")
 }
 
 func (e *expression) filterAppendMathOperator(operator string, args []*filter.TreeNode) {
@@ -170,11 +174,11 @@ func (e *expression) filterAppendMathOperator(operator string, args []*filter.Tr
 	if isAverageRating(args[0]) || isAverageRating(args[1]) {
 		cast = "numeric"
 	}
-	e.query += "( ("
+	e.query.WriteString("( (")
 	e.filterAppendNode(args[0])
-	e.query += ")::" + cast + " " + operator + " ("
+	e.query.WriteString(")::" + cast + " " + operator + " (")
 	e.filterAppendNode(args[1])
-	e.query += ")::" + cast + " )"
+	e.query.WriteString(")::" + cast + " )")
 }
 
 func (e *expression) filterAppendFuncSubstring(token *filter.FuncToken) {
@@ -182,31 +186,31 @@ func (e *expression) filterAppendFuncSubstring(token *filter.FuncToken) {
 		panic("substring requires exactly 3 arguments")
 	}
 
-	e.query += "SUBSTRING( "
+	e.query.WriteString("SUBSTRING( ")
 	e.filterAppendRoot(token.Arguments[0])
-	e.query += ", ("
+	e.query.WriteString(", (")
 	e.filterAppendRoot(token.Arguments[1])
-	e.query += ")::bigint, ("
+	e.query.WriteString(")::bigint, (")
 	e.filterAppendRoot(token.Arguments[2])
-	e.query += ")::bigint )"
+	e.query.WriteString(")::bigint )")
 }
 
 // Get a value from the record
 func (e *expression) filterAppendQueryValue(token *filter.IdentityToken) {
 	if token.Name == "ownerid" {
-		e.query += "(owner_id)"
+		e.query.WriteString("(owner_id)")
 		return
 	}
 	if token.Name == "recordid" {
-		e.query += "(record_id)"
+		e.query.WriteString("(record_id)")
 		return
 	}
 	if token.Name == "gameid" {
-		e.query += "(game_id)"
+		e.query.WriteString("(game_id)")
 		return
 	}
 	if token.Name == "tableid" {
-		e.query += "(table_id)"
+		e.query.WriteString("(table_id)")
 		return
 	}
 
@@ -215,13 +219,13 @@ func (e *expression) filterAppendQueryValue(token *filter.IdentityToken) {
 	const ratingsFrom = "FROM sake_ratings sr WHERE sr.game_id = sake_records.game_id AND sr.table_id = sake_records.table_id AND sr.record_id = sake_records.record_id"
 	switch token.Name {
 	case "num_ratings":
-		e.query += "(SELECT COUNT(*) " + ratingsFrom + ")"
+		e.query.WriteString("(SELECT COUNT(*) " + ratingsFrom + ")")
 		return
 	case "sum_ratings":
-		e.query += "(SELECT COALESCE(SUM(sr.rating), 0) " + ratingsFrom + ")"
+		e.query.WriteString("(SELECT COALESCE(SUM(sr.rating), 0) " + ratingsFrom + ")")
 		return
 	case "average_rating":
-		e.query += "(SELECT COALESCE(AVG(sr.rating), 0)::numeric " + ratingsFrom + ")"
+		e.query.WriteString("(SELECT COALESCE(AVG(sr.rating), 0)::numeric " + ratingsFrom + ")")
 		return
 	case "update_time", "my_rating":
 		// update_time has no filter representation here and my_rating depends on the requesting
@@ -229,7 +233,7 @@ func (e *expression) filterAppendQueryValue(token *filter.IdentityToken) {
 		panic(ErrSakeFilterUnsupported)
 	}
 
-	e.query += "COALESCE(fields->" + e.filterPushArg(token.Name) + "->>'value', '0')"
+	e.query.WriteString("COALESCE(fields->" + e.filterPushArg(token.Name) + "->>'value', '0')")
 }
 
 func (e *expression) filterPushArg(arg string) string {
