@@ -173,7 +173,7 @@ func TestBattleBotRealAI(t *testing.T) {
 	// The battle. The DS side asks its own AI only on its own turn: asked during the bot's turn, the AI would end that
 	// turn by itself (BOT.md: the game ends a side's turn when nothing is left), which the DS learns from the bot's
 	// 0x100e4 instead.
-	dsCmds, botCmds, botTurn := 0, 0, false
+	dsCmds, botCmds, botTurn, endTurns := 0, 0, false, 0
 	var over *aiAnswer
 	for step := 0; over == nil; step++ {
 		if step > 1000 || time.Now().After(deadline) {
@@ -197,6 +197,11 @@ func TestBattleBotRealAI(t *testing.T) {
 			}
 			switch fs[0].id {
 			case idEnd:
+				if endTurns >= 2*ffcmatch.GetConfig().BattleBotRoundLimit() {
+					// Batch 90: the round-limit backstop (battle_bot_max_rounds), not a failure.
+					t.Logf("the bot gave up at the round limit after %d end turns", endTurns)
+					return
+				}
 				t.Fatalf("the bot gave up mid-battle after %d DS / %d bot commands", dsCmds, botCmds)
 			case idAction, idAction2:
 				if len(fs) != 1 {
@@ -206,6 +211,7 @@ func TestBattleBotRealAI(t *testing.T) {
 				if len(fs) != 2 || fs[1].id != idMenu {
 					t.Fatalf("bot end turn %x", data)
 				}
+				endTurns++
 				ds.sendApp(dsf("menuClose"))
 				botTurn = false
 			default:
@@ -237,6 +243,7 @@ func TestBattleBotRealAI(t *testing.T) {
 				feed(0, w)
 				dsCmds++
 				if binary.LittleEndian.Uint32(w) == idEndTurn {
+					endTurns++
 					if f := expect(idMenu); f[0].body[4] != 0 {
 						t.Fatalf("after the DS's end turn: %x", f[0].body)
 					}

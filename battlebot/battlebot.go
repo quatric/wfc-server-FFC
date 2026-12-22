@@ -250,6 +250,9 @@ func begin(host, bot uint32, anyone bool) (*Match, error) {
 			return nil, ErrNotHost
 		}
 	}
+	if ok, _ := AIReady(); !ok {
+		return nil, ErrAINotReady // batch 90: a bot whose AI cannot start never takes a player's reservation
+	}
 	limit := ffcmatch.GetConfig().BattleBotLimit()
 	now := Now()
 	mu.Lock()
@@ -395,6 +398,7 @@ func endLocked(m *Match, why string, now time.Time) {
 
 // ResetForTest clears every match (tests only).
 func ResetForTest() {
+	SelfTestStateForTest(true)
 	mu.Lock()
 	byHost, byCookie, lastEnd = map[uint32]*Match{}, map[uint32]*Match{}, map[uint32]time.Time{}
 	mu.Unlock()
