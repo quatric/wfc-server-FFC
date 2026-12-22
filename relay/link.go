@@ -623,7 +623,11 @@ func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]out
 	now := time.Now()
 	l.rec().messageHeld(l.idx, reliable, kind, msg, now, l.curHold)
 	if kind == 1 && l.pr != nil && l.idx >= 0 && l.idx <= 1 {
-		l.pr.checkGameMessage(l.idx, l.region, reliable, msg) // batch 92
+		if l.pr.checkGameMessage(l.idx, l.region, reliable, msg) && !l.dead { // batch 92, 121
+			l.sendUnreliable(out, gt2.TypeClosed, nil)
+			l.closedWhy(out, "invalid_message")
+			return
+		}
 	}
 	if !reliable && !isMatchCommand(msg) {
 		return // batch 92: not from the game. A lost unreliable packet is normal, so the match goes on

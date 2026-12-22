@@ -202,7 +202,7 @@ func TestRelayEndToEnd(t *testing.T) {
 
 	// US console sends a team packet (to be transcoded to JP) and a non-team frame (to pass through).
 	other := frame(0, []byte{0x00, 0x02, 0x00, 0x00, 0xde, 0xad}) // id 0x200, not a transcoded message
-	payload := append(frame(0, usTeamPacket(3, 0xA1B2C3D4)), other...)
+	payload := append(frame(0, usTeamPacket(1, 0xA1B2C3D4)), other...)
 	us.sendApp(payload)
 
 	_, got := jp.recvApp()
@@ -219,7 +219,7 @@ func TestRelayEndToEnd(t *testing.T) {
 	if binary.LittleEndian.Uint32(body[0:]) != xplay.TeamPacketID {
 		t.Fatalf("not a team packet after transcode")
 	}
-	if binary.LittleEndian.Uint32(body[4:]) != 3 {
+	if binary.LittleEndian.Uint32(body[4:]) != 1 {
 		t.Fatalf("idx not preserved: %d", binary.LittleEndian.Uint32(body[4:]))
 	}
 	if got := binary.LittleEndian.Uint32(body[8+0x0c:]); got != 0xA1B2C3D4 {

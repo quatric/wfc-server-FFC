@@ -22,7 +22,7 @@ func TestOutOfOrderHeldAndNacked(t *testing.T) {
 	us.handshake()
 	jp.handshake()
 
-	game := gm(0x100b9, 7)
+	game := gm(0x100b9, 1)
 	hdr := make([]byte, 8)
 	binary.LittleEndian.PutUint32(hdr[0:4], uint32(len(game)))
 	binary.LittleEndian.PutUint16(hdr[4:6], 1)

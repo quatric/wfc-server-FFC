@@ -294,6 +294,9 @@ Every game message of a relayed match is checked against what a stock DS sends (
 - **Enforced:** the framing, and the sizes and fixed values of the messages the relay re-lays (`relay/xplay`). The match
   ends for both consoles with `end_reason` `invalid_message`. Unreliable packets other than DWC's match commands are
   dropped and the match goes on. Batch 93: DWC messages of kinds 1-4 only, within the DS's own sizes.
+- **Enforced since batch 121** (`relay_value_rules_off` = log only, read live): values the game doesn't have, such as a
+  side, vivosaur, zone or skill number out of range (`valueRules`). The match ends in the same way. For now only for
+  consoles with the US game; the Japanese one is log only until more of its matches are recorded.
 - Other checks compare the messages with what the game sends: the first difference per rule, console and match is logged
   ("message check: ...") and all are counted in the record's `check_hits`.
 - Before enforcing a rule, run it over fresh records:
