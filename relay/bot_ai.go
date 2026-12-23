@@ -306,6 +306,17 @@ func (d *aiDriver) do(op aiOp) error {
 			return err
 		}
 		a, err := parseChoose(lines, botSide)
+		// Batch 122: on a busy host even the AI's quick move can come too late, and it answers an error. The process is
+		// fine and keeps no state between questions, so ask again, for an easy move with all the time there is.
+		for try := 1; errors.Is(err, errAI) && try <= aiRetries; try++ {
+			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for an easy move")
+			d.askedAgain()
+			if lines, err = d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": "easy",
+				"time_ms": thinkTime(d.timeout, 1).Milliseconds()}, d.timeout); err != nil {
+				return err
+			}
+			a, err = parseChoose(lines, botSide)
+		}
 		if err != nil {
 			return err
 		}
@@ -414,6 +425,12 @@ func aiTrouble(lines []Line) string {
 	return ""
 }
 
+// errAI: the AI process answered, but with an error instead of a move.
+var errAI = errors.New("AI error")
+
+// aiRetries: how often a choose that ended in errAI is asked again before the bot gives up.
+const aiRetries = 2
+
 // wireIDs are the messages a choose answer may tell the bot to send.
 var wireIDs = map[uint32]int{idAction2: 0x1c, idAction: 0x18, idEndTurn: 0x04}
 
@@ -423,7 +440,7 @@ func parseChoose(lines []Line, side int) (*aiAnswer, error) {
 	for _, l := range lines {
 		switch l.Type() {
 		case "error":
-			return nil, errors.New("AI error: " + l.Str("error"))
+			return nil, fmt.Errorf("%w: %s", errAI, l.Str("error"))
 		case "wire":
 			b, err := hex.DecodeString(l.Str("hex"))
 			if err != nil || len(b) < 4 {
@@ -526,6 +543,15 @@ func (d *aiDriver) choose() {
 	d.askedAt = time.Now()
 	d.mu.Unlock()
 	d.queue(aiOp{kind: aiChoose, seq: seq})
+}
+
+// askedAgain starts the waiting time of the outstanding choose again.
+func (d *aiDriver) askedAgain() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.askedAt.IsZero() {
+		d.askedAt = time.Now()
+	}
 }
 
 // pending reports whether a choose is outstanding, and since when.
