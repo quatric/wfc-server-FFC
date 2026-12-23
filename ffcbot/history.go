@@ -30,6 +30,8 @@ func HistoryLine(m *Match, who string) string {
 	r := m.Report
 	var what string
 	switch r.State {
+	case StateSkipped: // only casual ones are listed
+		what = CasualLine(m, who)
 	case StatePending:
 		what = "waiting for scores"
 	case StateWaiting:
@@ -97,7 +99,13 @@ func (b *Bot) historyBlock(ctx context.Context, target string) (string, bool) {
 		log.Printf("history %s: %v", target, err)
 		return "", false
 	}
-	return HistoryText("**Last matches**", ms, target), total > historyFirst
+	head := "**Last matches**"
+	if r, err := b.store.CasualRecord(ctx, target); err != nil {
+		log.Printf("casual record %s: %v", target, err)
+	} else if l := CasualRecordLine(r); l != "" {
+		head = l + "\n" + head
+	}
+	return HistoryText(head, ms, target), total > historyFirst
 }
 
 // onHistoryButton: the next page of a player's matches, privately; only that player or a mod.

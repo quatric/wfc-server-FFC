@@ -121,7 +121,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124+schema125); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -162,7 +162,7 @@ type Match struct {
 	TKey               int    // that set's key
 	TRated             bool   // the tournament's rated setting (true for ordinary sessions)
 	Posted             bool   // the battle post was made (pollBattles retries until it is)
-	SkipReason         string // why a skipped session isn't posted: "short" (default) or "banned"
+	SkipReason         string // why a skipped session isn't posted: "short" (default), "banned" or "casual" (modes.go)
 	Frozen             bool   // rated/capped status fixed (elo.go)
 	Reminder           string // reminder shown on the post (report.go Reminder*)
 	ReminderNamed      bool   // the reminder line names the silent player (their /settings)
@@ -472,11 +472,11 @@ func (s *Store) MatchesOf(ctx context.Context, id string) ([]*Match, error) {
 // there are in all (/profile's match list, batch 16).
 func (s *Store) HistoryPage(ctx context.Context, discordID string, offset, limit int) ([]*Match, int, error) {
 	var total int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE (a_discord = $1 OR b_discord = $1) AND state <> 'skipped'`,
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE (a_discord = $1 OR b_discord = $1) AND (state <> 'skipped' OR skip_reason = 'casual')`,
 		discordID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND state <> 'skipped' ORDER BY started_at DESC, id DESC
+	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND (state <> 'skipped' OR skip_reason = 'casual') ORDER BY started_at DESC, id DESC
 		OFFSET $2 LIMIT $3`, discordID, offset, limit)
 	return ms, total, err
 }

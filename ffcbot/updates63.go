@@ -67,8 +67,8 @@ const FeatureListTitle = "What FFC BOT can do"
 // updatesEvery: how often the post is checked (a deleted post comes back within this time).
 const updatesEvery = 30 * time.Minute
 
-func featureListHash() string {
-	h := sha256.Sum256([]byte(FeatureListTitle + "\x00" + FeatureListText))
+func featureListHash(text string) string {
+	h := sha256.Sum256([]byte(FeatureListTitle + "\x00" + text))
 	return hex.EncodeToString(h[:8])
 }
 
@@ -98,7 +98,8 @@ func (b *Bot) syncUpdatesPost(ctx context.Context, guild, channel string) {
 	if err != nil {
 		return
 	}
-	want := featureListHash()
+	text := FeatureList(b.cfg().RatingModes)
+	want := featureListHash(text)
 	if id != "" && strings.HasPrefix(id, channel+"/") {
 		msgID := strings.TrimPrefix(id, channel+"/")
 		if hash == want {
@@ -106,7 +107,7 @@ func (b *Bot) syncUpdatesPost(ctx context.Context, guild, channel string) {
 				return // still there (or a passing error)
 			}
 		} else {
-			empty, embeds := "", []*discordgo.MessageEmbed{featureListEmbed()}
+			empty, embeds := "", []*discordgo.MessageEmbed{featureListEmbed(text)}
 			if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: channel, Content: &empty,
 				Embeds: &embeds, AllowedMentions: noMentions()}); err == nil {
 				_ = b.store.SetMeta(ctx, hashKey, want)
@@ -118,7 +119,7 @@ func (b *Bot) syncUpdatesPost(ctx context.Context, guild, channel string) {
 			}
 		}
 	}
-	m, err := b.s.ChannelMessageSendComplex(channel, silent(&discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{featureListEmbed()},
+	m, err := b.s.ChannelMessageSendComplex(channel, silent(&discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{featureListEmbed(text)},
 		AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("feature list post in %s: %v", guild, err)
@@ -132,8 +133,8 @@ func (b *Bot) syncUpdatesPost(ctx context.Context, guild, channel string) {
 }
 
 // featureListEmbed: the card.
-func featureListEmbed() *discordgo.MessageEmbed {
-	return &discordgo.MessageEmbed{Title: FeatureListTitle, Description: FeatureListText, Color: resultCardColor}
+func featureListEmbed(text string) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{Title: FeatureListTitle, Description: text, Color: resultCardColor}
 }
 
 // isUnknownMessage: Discord says the message (or channel) is gone.

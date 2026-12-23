@@ -489,6 +489,8 @@ type settingsView struct {
 	ServersErr bool
 	NewsHere   bool // batch 59 (P2): this server runs tournaments: the Tournament news button
 	NewsOn     bool // … and the player has the role
+	Modes      bool // batch 125: Ranked or Casual is on (modes.go)
+	Ranked     bool
 }
 
 // settingsID: a settings card component id.
@@ -504,6 +506,9 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 		head = "**Your settings**"
 	}
 	lines := []string{head}
+	if v.Modes {
+		lines = append(lines, ModeLine(v.Ranked))
+	}
 	board := "Leaderboards: shown"
 	if v.Hidden {
 		board = "Leaderboards: hidden (your rating stays; others can't see your playtime)"
@@ -548,6 +553,9 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 		row1 = append(row1, discordgo.Button{Label: "Get tournament news", Style: discordgo.SecondaryButton, CustomID: settingsID("tnon", v.User)})
 	}
 	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: row1}}
+	if v.Modes {
+		comps = append([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{modeButton(v.Ranked, v.User)}}}, comps...)
+	}
 	if len(v.Servers) > 0 {
 		var opts []discordgo.SelectMenuOption
 		for k, c := range v.Servers {
@@ -589,6 +597,11 @@ func (b *Bot) loadSettingsView(ctx context.Context, user, head string) (settings
 		return v, "Couldn't read your settings. Try again.", false
 	}
 	v.Hidden = st.HideBoard
+	if v.Modes = b.cfg().RatingModes; v.Modes {
+		if v.Ranked, err = b.store.RankedAt(ctx, user, b.now()); err != nil {
+			return v, "Couldn't read your settings. Try again.", false
+		}
+	}
 	v.RankOn, _ = b.store.TierOptIn(ctx, user)
 	for _, g := range b.guildList() {
 		v.RankUsed = v.RankUsed || b.cfg().TiersIn(g.GuildID)
@@ -650,7 +663,7 @@ func ForgetPrompt(user string) *discordgo.InteractionResponseData {
 func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	parts := strings.Split(rest, ":")
 	user := i.Member.User.ID
-	want := map[string]int{"hide": 2, "show": 2, "rron": 2, "rroff": 2, "home": 2, "ul": 2, "uy": 3, "un": 2, "del": 2, "tnon": 2, "tnoff": 2}[parts[0]]
+	want := map[string]int{"hide": 2, "show": 2, "rron": 2, "rroff": 2, "home": 2, "ul": 2, "uy": 3, "un": 2, "del": 2, "tnon": 2, "tnoff": 2, "ranked": 2, "casual": 2}[parts[0]]
 	if want == 0 || len(parts) != want || parts[1] == "" {
 		b.replyEphemeral(i, StaleButtonText)
 		return
@@ -725,6 +738,8 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 		if msg := b.setNews(ctx, i.GuildID, i.Member, parts[0] == "tnon"); msg != "" {
 			head = msg
 		}
+	case "ranked", "casual": // batch 125: modes.go
+		head = b.setMode(ctx, i.GuildID, i.Member, parts[0] == "ranked")
 	case "un":
 		head = ""
 	case "uy":

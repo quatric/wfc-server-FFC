@@ -141,6 +141,9 @@ func BattleText(m *Match) string {
 		if m.SkipReason == "banned" {
 			return vs + " · not posted (a player is banned)" + ref
 		}
+		if m.SkipReason == SkipCasual {
+			return vs + " · casual, not posted" + ref
+		}
 		return vs + " · under 2 minutes, not posted" + ref
 	case StateFinal:
 		if r.Outcome == ClaimDNF {

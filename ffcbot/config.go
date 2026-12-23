@@ -35,6 +35,7 @@ type Config struct {
 	Batch17C             // tournament_role, tournament_threads, ... (config_batch17c.go)
 	Batch22              // tier_labels, vivosaur_names (config_batch22.go)
 	Batch27              // owner_contact_name (config_batch27.go)
+	Batch125             // rating_modes (modes.go)
 	Batch42              // pair_weekly_rated, established_* (rules42.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
