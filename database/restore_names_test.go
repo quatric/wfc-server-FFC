@@ -6,15 +6,15 @@ import (
 )
 
 func TestMatchRestoreNames(t *testing.T) {
-	stored := []string{"ＳｉＬ", "Sam", "SAM", "Mr.G", "CBT ;)", "Max/Icy", "Mega S", "りゅうか", "か\u3099く", "O'Neil", "A-B", "Dino\ue015", "\ue016\ue017", "Rex"}
+	stored := []string{"ＴｅＯ", "Sam", "SAM", "Dr.Q", "ABC :)", "Ann/Bob", "Giga T", "りゅうか", "か\u3099く", "O'Neil", "A-B", "Dino\ue015", "\ue016\ue017", "Rex"}
 	for _, c := range []struct {
 		typed string
 		want  []string
 	}{
-		{"ＳｉＬ", []string{"ＳｉＬ"}}, {"SiL", []string{"ＳｉＬ"}}, {"sil", []string{"ＳｉＬ"}},
+		{"ＴｅＯ", []string{"ＴｅＯ"}}, {"TeO", []string{"ＴｅＯ"}}, {"teo", []string{"ＴｅＯ"}},
 		{"Sam", []string{"Sam"}}, {"SAM", []string{"SAM"}}, {"sam", []string{"Sam", "SAM"}}, // the exact name wins; else both (a mod reviews)
-		{"Mr.G", []string{"Mr.G"}}, {"CBT ;)", []string{"CBT ;)"}}, {"Max/Icy", []string{"Max/Icy"}},
-		{"MegaS", []string{"Mega S"}}, {"Mega\u3000S", []string{"Mega S"}},
+		{"Dr.Q", []string{"Dr.Q"}}, {"ABC :)", []string{"ABC :)"}}, {"Ann/Bob", []string{"Ann/Bob"}},
+		{"GigaT", []string{"Giga T"}}, {"Giga\u3000T", []string{"Giga T"}},
 		{"りゅうか", []string{"りゅうか"}}, {"がく", []string{"か\u3099く"}},
 		{"O\u2019Neil", []string{"O'Neil"}}, {"A\u2013B", []string{"A-B"}}, {"AーB", []string{"A-B"}},
 		{"Dino", []string{"Dino\ue015"}}, {"Dino\u2665", []string{"Dino\ue015"}},
