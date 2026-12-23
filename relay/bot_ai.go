@@ -484,9 +484,21 @@ func (d *aiDriver) queue(op aiOp) {
 	}
 }
 
+// simRotation: ffc_replay takes turns of 1-3 steps only. A console may turn 4 or 5 the long way round; the short way the
+// other way round ends in the same position, and the cost word stays (batch 121).
+func simRotation(body []byte) []byte {
+	if len(body) != 28 || word(body, 0) != idAction2 || word(body, 0x0c) > 1 || word(body, 0x14) < 4 || word(body, 0x14) > 5 {
+		return body
+	}
+	b := append([]byte(nil), body...)
+	binary.LittleEndian.PutUint32(b[0x0c:], 1-word(body, 0x0c))
+	binary.LittleEndian.PutUint32(b[0x14:], 6-word(body, 0x14))
+	return b
+}
+
 // msg adds one game message (body from the id on) to the AI's battle log. side: 0 = host, 1 = bot.
 func (d *aiDriver) msg(side int, body []byte) {
-	d.queue(aiOp{kind: aiMsg, side: side, hex: hex.EncodeToString(body)})
+	d.queue(aiOp{kind: aiMsg, side: side, hex: hex.EncodeToString(simRotation(body))})
 }
 
 // newTeam makes the driver build another team, for the next battle; teamReady waits for it.

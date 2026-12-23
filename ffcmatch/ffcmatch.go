@@ -110,6 +110,10 @@ type Config struct {
 	// Read live.
 	RelayFallback string `json:"relay_fallback"`
 
+	// RelayValueRulesOff (batch 121): the relay only logs game messages with values the game doesn't have, instead of
+	// ending the match (relay/msgcheck.go, valueRules; US consoles only so far). Read live.
+	RelayValueRulesOff bool `json:"relay_value_rules_off"`
+
 	// Battle bot (batch 83, proof of concept, package battlebot): a player who adds a bot profile's friend code and
 	// hosts a friend battle gets the server as the opponent. The server joins as the guest through the relay; since
 	// batch 84 it fields a random pool team and plays with the ffc_replay AI (serve mode). Off unless battle_bot is true AND

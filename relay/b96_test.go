@@ -164,19 +164,33 @@ func TestLobbyRowsOnRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		var rows [2][5]int
+		var regs [2]xplay.Region
 		sc := bufio.NewScanner(zr)
 		sc.Buffer(nil, 16<<20)
 		for sc.Scan() {
 			var l struct {
-				From int    `json:"from"`
-				Kind int    `json:"kind"`
-				Rel  bool   `json:"rel"`
-				Hex  string `json:"hex"`
+				Summary *Summary `json:"summary"`
+				From    int      `json:"from"`
+				Kind    int      `json:"kind"`
+				Rel     bool     `json:"rel"`
+				Hex     string   `json:"hex"`
 			}
-			if json.Unmarshal(sc.Bytes(), &l) != nil || l.Kind != 1 || !l.Rel || strings.Contains(f, "_999") && l.From == 1 {
+			bad := json.Unmarshal(sc.Bytes(), &l) != nil
+			if !bad && l.Summary != nil {
+				for i := range regs {
+					if l.Summary.Legs[i].Region == "JP" {
+						regs[i] = xplay.JP
+					}
+				}
+			}
+			if bad || l.Kind != 1 || !l.Rel || strings.Contains(f, "_999") && l.From == 1 {
 				continue
 			}
 			b, _ := hex.DecodeString(l.Hex)
+			b, bad = transcodeAppPayload(b, true, regs[l.From], xplay.US) // as the bot reads it
+			if bad {
+				t.Error("a message could not be converted")
+			}
 			for _, g := range gameFrames(b) {
 				switch g.id {
 				case idTeam:

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 	"wwfc/relay/xplay"
 )
@@ -14,8 +15,10 @@ import (
 // ENFORCED (the match ends with invalid_message for both consoles): the framing (splitFrames), the checks of
 // xplay.TranscodeMessage. An unreliable packet that is not a match command is dropped; the match goes on.
 //
+// Batch 121: also valueRules, unless relay_value_rules_off (ffc_match.json) is set.
+//
 // The other rules only record: the first hit of each per console and match is logged and all are counted in the match
-// record (check_hits). They were first run over the relay records of 2026-12-20..22: no hit.
+// record (check_hits). No rule had a hit in the relay records of 2026-12-20..22 (64 matches, 57,650 messages).
 
 // liveGameIDs are the battle message types stock consoles send (relay records; lobby, battle and post-battle).
 var liveGameIDs = map[uint32]bool{
@@ -36,6 +39,20 @@ const (
 	sideTimeout = 999 // 0x100e5's side when the round limit ended the battle (decomp)
 )
 
+// valueRules: values outside what the game has (sides 0-1, vivosaurs 1-219, zones 0-5, skills 0-4, ...). The rest stays
+// log only: a type or a rank not recorded yet, whose turn it is, and team skills, where the check is an approximation.
+var valueRules = map[string]bool{
+	"size": true, "side_range": true, "species": true, "zone": true, "too_many_vivosaurs": true, "flag_range": true,
+	"rotation": true, "actor": true, "target": true, "skill_slot": true,
+}
+
+// endsMatch: a hit of this value rule ends the match. Only for the US version until more matches of Japanese consoles are
+// recorded (105 messages so far). 0x100e5 (the result) stays log only: its side field has special
+// values, and not all may have been recorded.
+func endsMatch(reg xplay.Region, rule string, id uint32) bool {
+	return reg == xplay.US && valueRules[rule] && id != 0x100e5 && !ffcmatch.GetConfig().RelayValueRulesOff
+}
+
 // matchChecks is what the checks remember of one match. Zero values mean "not known yet".
 type matchChecks struct {
 	side  [2]int  // 1 + the battle side the console of leg i plays (fixed for a session)
@@ -53,8 +70,9 @@ func word(b []byte, off int) uint32 {
 	return binary.LittleEndian.Uint32(b[off:])
 }
 
-// checkGameMessage runs the checks on one complete payload from leg idx. Under the relay lock.
-func (p *pair) checkGameMessage(idx int, reg xplay.Region, reliable bool, payload []byte) {
+// checkGameMessage runs the checks on one complete payload from leg idx; refuse = the message must not be passed on and
+// the match ends (batch 121; the older enforced rules end it where they are found). Under the relay lock.
+func (p *pair) checkGameMessage(idx int, reg xplay.Region, reliable bool, payload []byte) (refuse bool) {
 	frames, verbatim, ok := splitFrames(payload, reliable)
 	switch {
 	case !ok && !reliable:
@@ -72,9 +90,12 @@ func (p *pair) checkGameMessage(idx int, reg xplay.Region, reliable bool, payloa
 			continue
 		}
 		for _, rule := range p.checks.message(idx, reg, f.body, p.bot != nil) {
-			p.checkHit(idx, rule, word(f.body, 0))
+			ends := endsMatch(reg, rule, word(f.body, 0))
+			p.noteHit(idx, rule, word(f.body, 0), ends)
+			refuse = refuse || ends
 		}
 	}
+	return refuse
 }
 
 // checkDWCRole (log only) notes a console that sends DWC messages of the other role: the host sends kinds 2 and 4, the
@@ -89,7 +110,10 @@ func (p *pair) checkDWCRole(idx int, kind uint16) {
 	}
 }
 
-func (p *pair) checkHit(idx int, rule string, id uint32) {
+func (p *pair) checkHit(idx int, rule string, id uint32) { p.noteHit(idx, rule, id, false) }
+
+// noteHit counts and logs a hit; ends = it ends the match (only for the log line).
+func (p *pair) noteHit(idx int, rule string, id uint32, ends bool) {
 	c := &p.checks
 	key := fmt.Sprintf("leg%d %s %#x", idx, rule, id)
 	if c.hits == nil {
@@ -113,11 +137,15 @@ func (p *pair) checkHit(idx int, rule string, id uint32) {
 		how = "(ends the match)"
 	case ruleUnreliable:
 		how = "(dropped)"
+	default:
+		if ends {
+			how = "(ends the match)"
+		}
 	}
 	logging.Warn("RELAY", "message check:", rule, fmt.Sprintf("%#x", id), "from", pid, how)
 }
 
-// The rules that are enforced (elsewhere); the others are log only.
+// The rules that are enforced elsewhere.
 const (
 	ruleFixed      = "fixed_word"
 	ruleFraming    = "framing"
@@ -214,7 +242,9 @@ func (c *matchChecks) message(idx int, reg xplay.Region, b []byte, withBot bool)
 		ownSide(word(b, 8))
 		if id == 0x100c9 {
 			steps := word(b, 0x14)
-			hit("rotation", word(b, 0x0c) > 1 || steps < 1 || steps > 3)
+			// Turning back towards the turn's start gives FP back, so a console can turn 4 or 5 steps the long way round
+			// (decomp). The cost word (+0x10) can be 0 or negative for the same reason: no rule on it.
+			hit("rotation", word(b, 0x0c) > 1 || steps < 1 || steps > 5)
 			break
 		}
 		actor, target, slot := word(b, 0x0c), word(b, 0x10), word(b, 0x14)

@@ -34,7 +34,7 @@ func TestRelayRecordsMatch(t *testing.T) {
 	us.handshake()
 	jp.handshake()
 
-	payload := frame(0, usTeamPacket(3, 0xA1B2C3D4))
+	payload := frame(0, usTeamPacket(1, 0xA1B2C3D4))
 	us.sendApp(payload)
 	jp.recvApp()
 	back := frame(0, []byte{0x00, 0x02, 0x00, 0x00, 0xbe, 0xef})

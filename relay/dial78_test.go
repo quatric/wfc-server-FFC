@@ -57,8 +57,8 @@ func TestDialFallbackReachesListeningHost(t *testing.T) {
 	if _, got := host.recvApp(); !bytes.Equal(got, gm(0x100b9, 1)) {
 		t.Fatalf("host got %x", got)
 	}
-	host.sendApp(gm(0x100b6, 2))
-	if _, got := client.recvApp(); !bytes.Equal(got, gm(0x100b6, 2)) {
+	host.sendApp(gm(0x100b6, 0))
+	if _, got := client.recvApp(); !bytes.Equal(got, gm(0x100b6, 0)) {
 		t.Fatalf("client got %x", got)
 	}
 }
