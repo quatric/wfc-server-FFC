@@ -203,6 +203,16 @@ func TestBattleBotRealAI(t *testing.T) {
 		// 0x100e4 instead.
 		dsCmds, botCmds, botTurn, endTurns := 0, 0, false, 0
 		var over *aiAnswer
+		// ended asks whether the battle is over on the bot's turn. Not with "state": that plays on by itself when the side to
+		// move can do nothing, so it can report an end that comes only after an end turn nobody sent yet.
+		ended := func() *aiAnswer {
+			for _, l := range do(map[string]any{"op": "choose", "side": 1, "level": "easy"}) {
+				if l.Type() == "end" && (l.Str("reason") == "ko" || l.Str("reason") == "draw") {
+					return &aiAnswer{end: l.Str("reason"), winner: l.Int("winner")}
+				}
+			}
+			return nil
+		}
 		for step := 0; over == nil; step++ {
 			if step > 1000 || time.Now().After(deadline) {
 				// Batch 87: say why (seen once: 1000 steps with no knockout), with the battle's state from the DS side's AI.
@@ -248,11 +258,7 @@ func TestBattleBotRealAI(t *testing.T) {
 				feed(1, fs[0].body)
 				botCmds++
 				if botTurn {
-					for _, l := range do(map[string]any{"op": "state"}) {
-						if l.Type() == "end" && (l.Str("reason") == "ko" || l.Str("reason") == "draw") {
-							over = &aiAnswer{end: l.Str("reason"), winner: l.Int("winner")}
-						}
-					}
+					over = ended()
 				}
 				continue
 			}
@@ -276,6 +282,7 @@ func TestBattleBotRealAI(t *testing.T) {
 							t.Fatalf("after the DS's end turn: %x", f[0].body)
 						}
 						botTurn = true
+						over = ended() // the damage at the end of a turn can knock out the last vivosaur
 					}
 				}
 			case a.end == "turn":
