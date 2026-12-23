@@ -582,6 +582,13 @@ points to it, so it stays within one embed. Every period is one the code has: th
 the game server's `purge` (personalDataRetentionDays, default 365) and its 30-day ownership-check sweep; 15-minute
 link codes. Change the text when one of those changes.
 
+### Ranked or Casual (batch 125, `modes.go`)
+Off until `"rating_modes": true` in `ffcbot.json` (SIGHUP is enough; setting it back turns it off). Each player picks Ranked or
+Casual on the `/settings` card; Casual until they do. A match counts only if both were Ranked when it started
+(`member_modes` keeps every choice with its time). Any other match is casual: stored as skipped (`skip_reason` "casual"),
+not posted, no score asked, no rating or match XP. It is in the players' match list with what the game server saw, and the
+profile counts its battles with a sure winner. Sets of a running tournament always count. The **Ranked** role only shows the choice.
+
 ### Server results (batch 124, `serverresults.go`)
 The game server replays each recorded battle about 15 minutes after a match. Every 2 minutes the bot copies the results of
 its own matches (both players linked) into `server_games` and their sum into `matches.server_saw`. On a score disagreement

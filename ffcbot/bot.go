@@ -1014,6 +1014,15 @@ func NewMatch(sb ServerBattle) *Match {
 // recordBattle stores a battle (idempotent) and posts it if it still needs a post.
 func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	m := NewMatch(sb)
+	if m.Report.State != StateSkipped { // batch 125 (modes.go)
+		casual, err := b.isCasual(ctx, m)
+		if err != nil {
+			return err
+		}
+		if casual {
+			m.Report.State, m.SkipReason = StateSkipped, SkipCasual
+		}
+	}
 	if m.Report.State != StateSkipped {
 		m.BoardTier = b.boardTierAt(ctx, m) // batch 44: before lfbBattle takes them off the board (tiers44.go)
 	}

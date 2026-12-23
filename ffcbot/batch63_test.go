@@ -7,7 +7,7 @@ import (
 
 // Batch 63: the feature-list card for the updates channel.
 func TestBatch63FeatureList(t *testing.T) {
-	e := featureListEmbed()
+	e := featureListEmbed(FeatureListText)
 	if !strings.HasPrefix(e.Description, "Here is everything the FFC BOT can do.") || len(e.Description) > 4096 || len(e.Title) > 256 {
 		t.Fatal(len(e.Description), e.Title)
 	}
@@ -20,8 +20,8 @@ func TestBatch63FeatureList(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if featureListHash() == "" || len(featureListHash()) != 16 {
-		t.Fatal(featureListHash())
+	if featureListHash(FeatureListText) == "" || len(featureListHash(FeatureListText)) != 16 {
+		t.Fatal(featureListHash(FeatureListText))
 	}
 }
 
@@ -35,7 +35,7 @@ func TestBatch63UpdatesChannelConfig(t *testing.T) {
 
 // The JP ROM patch is retired: the feature card must no longer mention it or the /ffc/jp page.
 func TestFeatureCardNoRetiredPatch(t *testing.T) {
-	d := featureListEmbed().Description
+	d := featureListEmbed(FeatureListText).Description
 	if strings.Contains(d, "/ffc/jp") || strings.Contains(d, "cross-play patch") {
 		t.Fatal("feature card still mentions the retired JP cross-play patch")
 	}
