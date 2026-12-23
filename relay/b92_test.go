@@ -155,16 +155,17 @@ func TestRefusedMessageEndsMatch(t *testing.T) {
 	for q := range r.active {
 		p = q
 	}
+	links, rec := p.links, p.rec // the relay clears both soon after the end
 	r.mu.Unlock()
 	a.sendApp(vivoBody(xplay.US, 0, 0, 53, 7))
 	waitFor(t, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return p.links[0] != nil && p.links[0].dead && p.links[1] != nil && p.links[1].dead
+		return links[0].dead && links[1].dead
 	})
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := p.rec.summary(time.Now())
+	s := rec.summary(time.Now())
 	if s.EndReason != "invalid_message" {
 		t.Fatalf("end reason %q", s.EndReason)
 	}
