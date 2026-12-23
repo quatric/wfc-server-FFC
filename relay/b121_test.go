@@ -95,6 +95,7 @@ func TestValueRuleEndsMatch(t *testing.T) {
 		for q := range r.active {
 			p = q
 		}
+		links, rec := p.links, p.rec // the relay clears both soon after the end
 		r.mu.Unlock()
 		a.sendApp(bad)
 		if off {
@@ -106,10 +107,10 @@ func TestValueRuleEndsMatch(t *testing.T) {
 		waitFor(t, func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			return p.links[0] != nil && p.links[0].dead && p.links[1] != nil && p.links[1].dead
+			return links[0].dead && links[1].dead
 		})
 		r.mu.Lock()
-		s := p.rec.summary(time.Now())
+		s := rec.summary(time.Now())
 		r.mu.Unlock()
 		if s.EndReason != "invalid_message" || s.CheckHits["leg0 side_range 0x100b9"] != 1 {
 			t.Fatalf("end reason %q, hits %v", s.EndReason, s.CheckHits)

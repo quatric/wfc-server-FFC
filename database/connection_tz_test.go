@@ -3,7 +3,7 @@ package database
 import (
 	"testing"
 
-	"github.com/jackc/pgx/v4/pgxpool"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // DST audit 2026-12-15: wwfc's sessions are pinned to UTC (pinSessionUTC), independent of the server's TimeZone.

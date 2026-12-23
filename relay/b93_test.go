@@ -74,6 +74,7 @@ func TestRefusedDWCHeaderEndsMatch(t *testing.T) {
 			for q := range r.active {
 				p = q
 			}
+			rec := p.rec // the relay clears it soon after the end
 			r.mu.Unlock()
 			a.sendReliable(gt2.TypeAppReliable, hdr)
 			a.sendReliable(gt2.TypeAppReliable, make([]byte, dwcChunk))
@@ -87,7 +88,7 @@ func TestRefusedDWCHeaderEndsMatch(t *testing.T) {
 			})
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			if why := p.rec.summary(p.created).EndReason; why != "invalid_message" {
+			if why := rec.summary(p.created).EndReason; why != "invalid_message" {
 				t.Fatalf("end reason %q", why)
 			}
 		})

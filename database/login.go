@@ -7,7 +7,7 @@ import (
 	"wwfc/common"
 	"wwfc/logging"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 	"github.com/logrusorgru/aurora/v3"
 )
 
@@ -46,7 +46,7 @@ const (
 		WITH RECURSIVE device_tree AS (
 			SELECT unnest(ng_device_id) AS device_id
 			FROM users
-			WHERE allow_default_keys = FALSE AND $1 != 0 AND ng_device_id && array[$1]::bigint[]
+			WHERE allow_default_keys = FALSE AND $1::bigint != 0 AND ng_device_id && array[$1::bigint]
 			UNION
 			SELECT unnest(ng_device_id)
 			FROM users

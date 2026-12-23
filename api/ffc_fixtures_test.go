@@ -5,7 +5,7 @@ import (
 	"testing"
 	"wwfc/database"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Profile ids of the api live tests' own match rows (900000800-899: no other test uses this range).

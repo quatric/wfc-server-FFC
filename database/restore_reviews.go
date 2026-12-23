@@ -7,7 +7,7 @@ import (
 
 	"wwfc/common"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Mod review of ambiguous self-service restores (batch 12, audit item A). When more than one fresh profile matches the

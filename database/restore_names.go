@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/text/unicode/norm"
 
 	"wwfc/common"
