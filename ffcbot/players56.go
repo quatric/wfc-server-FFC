@@ -469,7 +469,7 @@ func (b *Bot) onLinkStatus(i *discordgo.InteractionCreate, g *GuildConfig, rest 
 				}
 			}
 		}
-		b.editReplyComps(i, b.modesText(LinkedText(name)), LinkedNextButtons(b.cfg().RatingModes))
+		b.editReplyComps(i, b.linkedText(ctx, user, name), LinkedNextButtons(b.cfg().RatingModes))
 	case st.State == "pending" && b.now().Before(expires):
 		b.editReplyComps(i, LinkWaitingText(code, expires.Sub(b.now()), expires), LinkStepsButtons(user, req, expires, code, fc))
 	default:
@@ -650,6 +650,9 @@ func (b *Bot) fillSettingsCard(i *discordgo.InteractionCreate, head string) {
 	}
 	text, comps := SettingsCard(v)
 	b.editReplyComps(i, text, comps)
+	if head == "" && v.Modes && v.Ranked && b.guild(i.GuildID) != nil { // batch 127: modes.go
+		b.giveMissingRankedRole(ctx, i.GuildID, i.Member)
+	}
 }
 
 // ForgetPrompt: the "Delete your FFC BOT data?" prompt of user (batch 31; batch 55: Keep my data).

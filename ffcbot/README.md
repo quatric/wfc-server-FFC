@@ -591,7 +591,8 @@ profile counts its battles with a sure winner. Sets of a running tournament alwa
 Batch 126: the role is given and taken in every server of the bot the player is in, and taken by `/settings forget_me`.
 Within 10 minutes after the switch is turned on, every Ranked player has the role and the Get started panels say how to choose;
 after it is turned off, the bot deletes its Ranked roles (don't hang permissions on them) and the choices stay saved. The help
-texts, the answer after linking and the panel follow the switch (`modeTexts`). A pinned rules post keeps its text until
+texts, the answer after linking and the panel follow the switch (`modeTexts`). The bot isn't told when somebody joins a server, so a
+Ranked player who joins another one later gets the role there when they open `/settings` in it. A pinned rules post keeps its text until
 `/mod setup` posts it again.
 
 ### Server results (batch 124, `serverresults.go`)

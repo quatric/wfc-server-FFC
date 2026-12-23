@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -308,7 +309,7 @@ func (s *Store) RankedPlayers(ctx context.Context) ([]string, error) {
 // checked by a test, so a reworded help text can't lose its other half.
 var modeTexts = []string{
 	"• Only **2+ minute** battles between **linked** players count.",
-	"• Only **2+ minute** battles between **linked** players count, and both must be **Ranked** (`/settings`) when the match starts. Any other match is casual: no post, no score to report.",
+	"• Only **2+ minute** battles between **linked** players count, and both must be **Ranked** (`/settings`) when the match starts. Any other match is casual (never a tournament set): no post, no score to report.",
 	"• One rating per Discord account, from **1000**.",
 	"• Only matches where both players are **Ranked** (`/settings`) are rated. One rating per Discord account, from **1000**.",
 	"Battles between linked players post by themselves. Select ",
@@ -316,9 +317,59 @@ var modeTexts = []string{
 	"(or `/settings`): leaderboards, home server,",
 	"(or `/settings`): Ranked or Casual, leaderboards, home server,",
 	"Next: find a battle or challenge someone, then report who won.",
-	"You start as **Casual**. Want rated matches? Select **My settings** and switch to **Ranked**. Then find a battle or challenge someone.",
+	casualNowText + " Then find a battle or challenge someone.",
 	"3. Battle a linked player and report who won",
 	"3. Want rated matches? Select **My settings** and switch to **Ranked**\n4. Battle a linked player and report who won",
+}
+
+// casualNowText, rankedNowText: a player's choice after linking a game. A player can link more than one, so this says what
+// they are now, not that they are new (batch 127).
+const (
+	casualNowText = "You're **Casual** now. Want rated matches? Select **My settings** and switch to **Ranked**."
+	rankedNowText = "You're **Ranked**: matches against other Ranked players are rated."
+)
+
+// isRanked: user's choice now; false while the modes are off or when it can't be read.
+func (b *Bot) isRanked(ctx context.Context, user string) bool {
+	if !b.cfg().RatingModes || b.store == nil {
+		return false
+	}
+	ranked, err := b.store.RankedAt(ctx, user, b.now())
+	if err != nil {
+		log.Printf("mode of %s: %v", user, err)
+	}
+	return ranked
+}
+
+// linkedText: the private "linked" answer for user, with their choice while the modes are on.
+func (b *Bot) linkedText(ctx context.Context, user, name string) string {
+	if b.isRanked(ctx, user) {
+		return LinkedText(name) + "\n" + rankedNowText
+	}
+	return b.modesText(LinkedText(name))
+}
+
+// linkedModeLine: the same for the public post about a linked game ("" while the modes are off).
+func (b *Bot) linkedModeLine(ctx context.Context, user string) string {
+	switch {
+	case !b.cfg().RatingModes:
+		return ""
+	case b.isRanked(ctx, user):
+		return " " + rankedNowText
+	}
+	return " " + casualNowText
+}
+
+// giveMissingRankedRole: a Ranked player opened their settings in a server where they don't have the role, usually one they
+// joined after choosing (the bot isn't told about joins: that needs a privileged intent).
+func (b *Bot) giveMissingRankedRole(ctx context.Context, gid string, member *discordgo.Member) {
+	id, err := b.rankedRole(ctx, gid, true)
+	if err == nil && !slices.Contains(member.Roles, id) {
+		err = b.s.GuildMemberRoleAdd(gid, member.User.ID, id)
+	}
+	if err != nil {
+		log.Printf("ranked role %s %s: %v", gid, member.User.ID, err)
+	}
 }
 
 // modesText is text as players should see it: changed by modeTexts while the modes are on.
