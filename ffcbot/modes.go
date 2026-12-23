@@ -164,8 +164,8 @@ func modeButton(ranked bool, user string) discordgo.MessageComponent {
 	return discordgo.Button{Label: "Switch to Ranked", Style: discordgo.SuccessButton, CustomID: settingsID("ranked", user)}
 }
 
-// setMode saves the choice and gives or takes the Ranked role in server gid: the settings card's first line.
-func (b *Bot) setMode(ctx context.Context, gid string, member *discordgo.Member, ranked bool) string {
+// setMode saves the choice and gives or takes the Ranked role: the settings card's first line.
+func (b *Bot) setMode(ctx context.Context, member *discordgo.Member, ranked bool) string {
 	if !b.cfg().RatingModes {
 		return StaleButtonText
 	}
@@ -174,55 +174,159 @@ func (b *Bot) setMode(ctx context.Context, gid string, member *discordgo.Member,
 		return "Couldn't save that. Try again."
 	}
 	head := "**Saved.** It counts from your next match."
-	if !b.setRankedRole(ctx, gid, member.User.ID, ranked) {
-		head += " The bot couldn't change your Ranked role here (it needs Manage Roles); your choice counts anyway."
+	if !b.setRankedRoles(ctx, member.User.ID, ranked) {
+		head += " The bot couldn't change your Ranked role (it needs Manage Roles); your choice counts anyway."
 	}
 	return head
 }
 
-// setRankedRole: the Ranked role only shows the choice; the saved one decides. false = the role couldn't be changed.
-func (b *Bot) setRankedRole(ctx context.Context, gid, user string, on bool) bool {
-	key := "ranked_role:" + gid
+// setRankedRoles gives or takes the Ranked role of user in every server of the bot they are in (batch 126; was: the server
+// the button was pressed in). The role only shows the choice; the saved one decides. false = one couldn't be changed.
+func (b *Bot) setRankedRoles(ctx context.Context, user string, on bool) bool {
+	ok := true
+	for _, g := range b.guildList() {
+		if on && !b.isMember(g.GuildID, user) {
+			continue
+		}
+		id, err := b.rankedRole(ctx, g.GuildID, on)
+		if err == nil && id != "" && (on || b.isMember(g.GuildID, user)) {
+			if on {
+				err = b.s.GuildMemberRoleAdd(g.GuildID, user, id)
+			} else {
+				err = b.s.GuildMemberRoleRemove(g.GuildID, user, id)
+			}
+		}
+		if err != nil {
+			log.Printf("ranked role %s %s: %v", g.GuildID, user, err)
+			ok = false
+		}
+	}
+	return ok
+}
+
+// rankedRole: server gid's Ranked role ("" = none; made when create is set).
+func (b *Bot) rankedRole(ctx context.Context, gid string, create bool) (string, error) {
+	key := rankedRoleKey + gid
 	id, err := b.store.Meta(ctx, key)
 	if err != nil {
-		log.Printf("ranked role in %s: %v", gid, err)
-		return false
+		return "", err
 	}
 	if id != "" {
-		if roles, err := b.s.GuildRoles(gid); err == nil {
-			found := false
-			for _, r := range roles {
-				found = found || r.ID == id
-			}
-			if !found { // deleted by hand
-				id = ""
-			}
-		}
-	}
-	if id == "" {
-		if !on {
-			return true
-		}
-		no, none := false, int64(0)
-		r, err := b.s.GuildRoleCreate(gid, &discordgo.RoleParams{Name: RankedRoleName, Hoist: &no, Mentionable: &no, Permissions: &none})
+		roles, err := b.s.GuildRoles(gid)
 		if err != nil {
-			b.modLogOnce(ctx, gid, "ranked:role", fmt.Sprintf("Couldn't create the \"%s\" role (%s). Give the bot **Manage Roles**.", RankedRoleName, discordReason(err)))
-			return false
+			return id, nil // can't check now: keep using it
 		}
-		if err := b.store.SetMeta(ctx, key, r.ID); err != nil {
-			log.Printf("ranked role id: %v", err)
+		for _, r := range roles {
+			if r.ID == id {
+				return id, nil
+			}
 		}
-		id = r.ID
 	}
-	if on {
-		err = b.s.GuildMemberRoleAdd(gid, user, id)
-	} else {
-		err = b.s.GuildMemberRoleRemove(gid, user, id)
+	if !create {
+		return "", nil // none, or deleted by hand
 	}
+	no, none := false, int64(0)
+	r, err := b.s.GuildRoleCreate(gid, &discordgo.RoleParams{Name: RankedRoleName, Hoist: &no, Mentionable: &no, Permissions: &none})
 	if err != nil {
-		log.Printf("ranked role %s %s: %v", gid, user, err)
+		b.modLogOnce(ctx, gid, "ranked:role", fmt.Sprintf("Couldn't create the \"%s\" role (%s). Give the bot **Manage Roles**.", RankedRoleName, discordReason(err)))
+		return "", err
 	}
-	return err == nil
+	if err := b.store.SetMeta(ctx, key, r.ID); err != nil {
+		log.Printf("ranked role id: %v", err)
+	}
+	return r.ID, nil
+}
+
+const (
+	rankedRoleKey  = "ranked_role:"
+	modesShownKey  = "modes_shown" // "1" while the panels and roles are those of the modes being on
+	modesTickEvery = 10 * time.Minute
+)
+
+// modesTick brings the panels and the Ranked roles in line after rating_modes was switched (a config change is read on
+// SIGHUP; this follows within modesTickEvery). On: every player who is Ranked gets the role. Off: the bot deletes its
+// Ranked roles; the choices stay saved. A step that fails is tried again on the next tick.
+func (b *Bot) modesTick() {
+	if b.store == nil || b.s == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	was, err := b.store.Meta(ctx, modesShownKey)
+	on := b.cfg().RatingModes
+	want := map[bool]string{true: "1"}[on]
+	if err != nil || was == want {
+		return
+	}
+	done := true
+	if on {
+		ids, err := b.store.RankedPlayers(ctx)
+		if err != nil {
+			log.Printf("modes: %v", err)
+			return
+		}
+		for _, id := range ids {
+			done = b.setRankedRoles(ctx, id, true) && done
+		}
+	} else {
+		for _, g := range b.guildList() {
+			id, err := b.rankedRole(ctx, g.GuildID, false)
+			if err == nil && id != "" {
+				err = b.s.GuildRoleDelete(g.GuildID, id)
+			}
+			if err == nil {
+				err = b.store.SetMeta(ctx, rankedRoleKey+g.GuildID, "")
+			}
+			if err != nil {
+				log.Printf("modes: ranked role in %s: %v", g.GuildID, err)
+				done = false
+			}
+		}
+	}
+	b.refreshPanels(ctx, b.panelStatusLine())
+	if !done {
+		return
+	}
+	if err := b.store.SetMeta(ctx, modesShownKey, want); err != nil {
+		log.Printf("modes: %v", err)
+		return
+	}
+	log.Printf("Ranked or Casual is now %s", map[bool]string{true: "on", false: "off"}[on])
+}
+
+// RankedPlayers: everybody whose last choice is Ranked.
+func (s *Store) RankedPlayers(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id FROM (SELECT DISTINCT ON (discord_id) discord_id, ranked FROM member_modes
+		ORDER BY discord_id, at DESC) l WHERE ranked ORDER BY discord_id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// modeTexts: what the help texts, the link answer and the panel say while the modes are on (old, new). Each old text is
+// checked by a test, so a reworded help text can't lose its other half.
+var modeTexts = []string{
+	"• Only **2+ minute** battles between **linked** players count.",
+	"• Only **2+ minute** battles between **linked** players count, and both must be **Ranked** (`/settings`) when the match starts. Any other match is casual: no post, no score to report.",
+	"• One rating per Discord account, from **1000**.",
+	"• Only matches where both players are **Ranked** (`/settings`) are rated. One rating per Discord account, from **1000**.",
+	"Battles between linked players post by themselves. Select ",
+	"When both players are **Ranked** (`/settings`), the match posts by itself. Select ",
+	"(or `/settings`): leaderboards, home server,",
+	"(or `/settings`): Ranked or Casual, leaderboards, home server,",
+	"Next: find a battle or challenge someone, then report who won.",
+	"You start as **Casual**. Want rated matches? Select **My settings** and switch to **Ranked**. Then find a battle or challenge someone.",
+	"3. Battle a linked player and report who won",
+	"3. Want rated matches? Select **My settings** and switch to **Ranked**\n4. Battle a linked player and report who won",
+}
+
+// modesText is text as players should see it: changed by modeTexts while the modes are on.
+func (b *Bot) modesText(text string) string {
+	if !b.cfg().RatingModes {
+		return text
+	}
+	return strings.NewReplacer(modeTexts...).Replace(text)
 }
 
 // FeatureList is the pinned feature list; with the modes on, its first Playing line says what is posted.

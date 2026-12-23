@@ -2060,9 +2060,12 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 				text += " Find a battle on the board in <#" + lfb + ">."
 			}
 		}
+		if b.cfg().RatingModes { // batch 126: modes.go
+			text += " You start as **Casual**. Want rated matches? Select **My settings** and switch to **Ranked**."
+		}
 		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
-			Components: LinkedNextButtons(), // batch 56 (P46): what next, for the new player (anyone's press is private)
+			Components: LinkedNextButtons(b.cfg().RatingModes), // batch 56 (P46): what next, for the new player (anyone's press is private)
 		}); err != nil {
 			log.Printf("link announce: %v", err)
 		}

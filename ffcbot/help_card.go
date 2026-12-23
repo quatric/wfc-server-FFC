@@ -106,7 +106,7 @@ func (b *Bot) helpText(g *GuildConfig, topic string) string {
 		return "**Connection help**\n" + DNSText(b.cfg().DNSIP) + "\n" +
 			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	}
-	return HelpTopic(g, topic)
+	return b.modesText(HelpTopic(g, topic))
 }
 
 // helpCard: the private help card for member: the steps (topic ""), or one topic, with its buttons and the select.

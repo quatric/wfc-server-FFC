@@ -80,7 +80,9 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 
 // panelMessage: the panel as it is now (status line and season).
 func (b *Bot) panelMessage(statusLine string) *discordgo.MessageSend {
-	return PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
+	m := PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
+	m.Embeds[0].Description = b.modesText(m.Embeds[0].Description)
+	return m
 }
 
 // panelStatusLine: the status line the panel shows now ("" before the first status round).

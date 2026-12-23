@@ -218,7 +218,7 @@ func TestBatch60ScoreReminderText(t *testing.T) {
 
 // P46: [Challenge someone] after linking, in a row of 3; the help mentions challenges and the stay choice.
 func TestBatch60LinkedNext(t *testing.T) {
-	btns := b60Row(t, LinkedNextButtons()[0])
+	btns := b60Row(t, LinkedNextButtons(false)[0])
 	if len(btns) != 3 || btns[1].(discordgo.Button).CustomID != "x60:cp" || btns[1].(discordgo.Button).Label != "Challenge someone" {
 		t.Fatal(btns)
 	}

@@ -588,6 +588,11 @@ Casual on the `/settings` card; Casual until they do. A match counts only if bot
 (`member_modes` keeps every choice with its time). Any other match is casual: stored as skipped (`skip_reason` "casual"),
 not posted, no score asked, no rating or match XP. It is in the players' match list with what the game server saw, and the
 profile counts its battles with a sure winner. Sets of a running tournament always count. The **Ranked** role only shows the choice.
+Batch 126: the role is given and taken in every server of the bot the player is in, and taken by `/settings forget_me`.
+Within 10 minutes after the switch is turned on, every Ranked player has the role and the Get started panels say how to choose;
+after it is turned off, the bot deletes its Ranked roles (don't hang permissions on them) and the choices stay saved. The help
+texts, the answer after linking and the panel follow the switch (`modeTexts`). A pinned rules post keeps its text until
+`/mod setup` posts it again.
 
 ### Server results (batch 124, `serverresults.go`)
 The game server replays each recorded battle about 15 minutes after a match. Every 2 minutes the bot copies the results of

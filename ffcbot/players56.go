@@ -163,7 +163,9 @@ func (b *Bot) onWhatElse(i *discordgo.InteractionCreate) {
 	if vs := i.MessageComponentData().Values; len(vs) == 1 {
 		v = vs[0]
 	}
-	if err := b.respondPrivate(i, WhatElsePage(v)); err != nil {
+	data := WhatElsePage(v)
+	data.Content = b.modesText(data.Content)
+	if err := b.respondPrivate(i, data); err != nil {
 		log.Printf("what else: %v", err)
 	}
 }
@@ -373,12 +375,16 @@ func newCodeButton(user, fc string) discordgo.MessageComponent {
 
 // LinkedNextButtons: what next after linking (P46): [Find a battle] [Challenge someone] (batch 60) [How battles work]. Anyone may select them
 // (each answer is the presser's own, privately), so they also go under the public link post.
-func LinkedNextButtons() []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+func LinkedNextButtons(modes bool) []discordgo.MessageComponent {
+	row := []discordgo.MessageComponent{
 		discordgo.Button{Label: "Find a battle", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:lfb"},
 		ChallengeSomeoneButton(), // batch 60 (P46, P8): find60.go
 		discordgo.Button{Label: "How battles work", Style: discordgo.SecondaryButton, CustomID: uxPrefix + helpBtnKind + ":" + HelpBattles},
-	}}}
+	}
+	if modes { // batch 126: Ranked or Casual (modes.go)
+		row = append(row, discordgo.Button{Label: "My settings", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:set"})
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
 // LinkedText: the private "linked" answer (name = the game's in-game name).
@@ -463,7 +469,7 @@ func (b *Bot) onLinkStatus(i *discordgo.InteractionCreate, g *GuildConfig, rest 
 				}
 			}
 		}
-		b.editReplyComps(i, LinkedText(name), LinkedNextButtons())
+		b.editReplyComps(i, b.modesText(LinkedText(name)), LinkedNextButtons(b.cfg().RatingModes))
 	case st.State == "pending" && b.now().Before(expires):
 		b.editReplyComps(i, LinkWaitingText(code, expires.Sub(b.now()), expires), LinkStepsButtons(user, req, expires, code, fc))
 	default:
@@ -739,7 +745,7 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 			head = msg
 		}
 	case "ranked", "casual": // batch 125: modes.go
-		head = b.setMode(ctx, i.GuildID, i.Member, parts[0] == "ranked")
+		head = b.setMode(ctx, i.Member, parts[0] == "ranked")
 	case "un":
 		head = ""
 	case "uy":
