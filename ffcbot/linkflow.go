@@ -134,7 +134,7 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code str
 		if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
 			text += "\n" + w
 		}
-		b.editReplyComps(i, text, LinkedNextButtons()) // batch 56 (P46): what next
+		b.editReplyComps(i, text, LinkedNextButtons(b.cfg().RatingModes)) // batch 56 (P46): what next
 		return
 	}
 	if b.store != nil { // nil in tests without a database

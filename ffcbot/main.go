@@ -89,6 +89,7 @@ func main() {
 	go b.loop(dashEvery, b.dashboardTick)              // batch 17c: mod_dashboard.go
 	go b.loop(stickyPollEvery, b.stickyLoop)           // batch 19: sticky.go
 	go b.loop(updatesEvery, b.updatesTick)             // batch 63: updates63.go
+	go b.loop(modesTickEvery, b.modesTick)             // batch 126: modes.go
 	go b.loop(serverResultsEvery, b.pollServerResults) // batch 124: serverresults.go
 	go b.watchdog(cfg.Watchdog())                      // batch 14: watchdog.go
 

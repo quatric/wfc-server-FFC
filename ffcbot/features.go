@@ -528,6 +528,15 @@ func RulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
 	return append(out, topicEmbed(rulesMore()))
 }
 
+// rulesEmbeds: RulesEmbeds as the modes are now (batch 126; the pinned post keeps its text until it is posted again).
+func (b *Bot) rulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
+	es := RulesEmbeds(g)
+	for _, e := range es {
+		e.Description = b.modesText(e.Description)
+	}
+	return es
+}
+
 // RulesButtons: the rules post's buttons (batch 56, WR-W113): More help (the /help card, privately) and What else
 // can I do? (the menu).
 func RulesButtons() []discordgo.MessageComponent {
@@ -554,7 +563,7 @@ func (b *Bot) postRules(g *GuildConfig) string {
 		}
 		seen[ch] = true
 		msg, err := b.postMessage(ch, &discordgo.MessageSend{
-			Embeds: RulesEmbeds(g), Components: RulesButtons(), AllowedMentions: noMentions()}) // batch 20: one short embed per topic
+			Embeds: b.rulesEmbeds(g), Components: RulesButtons(), AllowedMentions: noMentions()}) // batch 20: one short embed per topic
 		if err != nil {
 			out = append(out, "couldn't post in <#"+ch+">")
 			continue
@@ -1091,9 +1100,10 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, gs.ChampionRole)
 		}
 	}
-	b.dropLinkedRole(ctx, user)      // batch 17a: linkedrole.go
-	b.dropTournamentRoles(ctx, user) // batch 17c: tournament_threads.go
-	b.dropNewsRoles(ctx, user)       // batch 59: the Tournament news role (tourn59.go)
+	b.dropLinkedRole(ctx, user)        // batch 17a: linkedrole.go
+	b.dropTournamentRoles(ctx, user)   // batch 17c: tournament_threads.go
+	b.dropNewsRoles(ctx, user)         // batch 59: the Tournament news role (tourn59.go)
+	b.setRankedRoles(ctx, user, false) // batch 126: modes.go
 	b.reloadGuilds(ctx)
 }
 
@@ -1234,6 +1244,11 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		}
 	}
 	b.removeMemberRoles(ctx, oldID)
+	if b.cfg().RatingModes { // batch 126: the choice moved, so the Ranked role follows
+		if ranked, err := b.store.RankedAt(ctx, newID, b.now()); err == nil && ranked {
+			b.setRankedRoles(ctx, newID, true)
+		}
+	}
 	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
 	undo := fmt.Sprintf("Undo: `/mod bot transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
 	if !clean {
