@@ -121,7 +121,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -177,6 +177,7 @@ type Match struct {
 	TierDeltaB         int
 	TierAfterA         float64 // batch 44: the tier ratings after it
 	TierAfterB         float64
+	ServerSaw          string // batch 124: what the game server saw (serverresults.go), "" = nothing
 }
 
 // Tier: the tier of the match's final outcome ("" = none; batch 44, tiers44.go).
@@ -185,7 +186,7 @@ func (m *Match) Tier() string { return ClaimTier(m.Report.Outcome) }
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
 	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind, decided_in,
-	same_origin, new_side, new_opps, new_need, board_tier, tier_delta_a, tier_delta_b, tier_after_a, tier_after_b`
+	same_origin, new_side, new_opps, new_need, board_tier, tier_delta_a, tier_delta_b, tier_after_a, tier_after_b, server_saw`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -196,7 +197,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
 		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind, &m.DecidedIn,
-		&m.SameOrigin, &m.NewSide, &m.NewOpps, &m.NewNeed, &m.BoardTier, &m.TierDeltaA, &m.TierDeltaB, &m.TierAfterA, &m.TierAfterB)
+		&m.SameOrigin, &m.NewSide, &m.NewOpps, &m.NewNeed, &m.BoardTier, &m.TierDeltaA, &m.TierDeltaB, &m.TierAfterA, &m.TierAfterB, &m.ServerSaw)
 	if err != nil {
 		return nil, err
 	}
@@ -643,7 +644,7 @@ const (
 
 // EventKinds in display order.
 var EventKinds = []string{EventLinkStarted, EventLinkDone, EventLinkExpired, EventReportPosted, EventReportAnswered, EventFinal,
-	EventAutoFinal, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore}
+	EventAutoFinal, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore, EventServerAgree, EventServerDiffer}
 
 // AddEvent records one event (matchID 0 = none).
 func (s *Store) AddEvent(ctx context.Context, kind string, matchID int64, guildID string) error {

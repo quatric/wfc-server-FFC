@@ -28,6 +28,8 @@ type Bot struct {
 	store   *Store
 	now     func() time.Time
 
+	battlesRead atomic.Pointer[time.Time] // batch 124: battlesReadAt (serverresults.go)
+
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
 	postMu sync.Mutex // battle posts one at a time (the poll loop and the retry in tick)
 	rankMu sync.Mutex // rank role syncs one at a time (the 15-min loop and a season rollover)
@@ -938,6 +940,7 @@ func (b *Bot) pollBattles() {
 		return
 	}
 	after, _ := strconv.ParseInt(cur, 10, 64)
+	start := b.now()
 	bs, err := b.api.Battles(ctx, after, 100)
 	if err != nil {
 		log.Printf("battles: %v", err)
@@ -949,6 +952,9 @@ func (b *Bot) pollBattles() {
 		if !b.pollBattle(sb) {
 			return
 		}
+	}
+	if len(bs) < 100 {
+		b.battlesRead.Store(&start)
 	}
 }
 

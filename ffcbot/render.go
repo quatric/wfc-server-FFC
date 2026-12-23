@@ -401,6 +401,7 @@ func ModQueueTextIn(m *Match, where string) string {
 		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The modded ROM reported %s\n• %s says it's wrong.",
 			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
 	}
+	base += ServerSawLine(m)
 	in := ""
 	if where != "" {
 		in = " in " + where
@@ -663,6 +664,7 @@ var eventLabels = map[string]string{
 	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Matches made final",
 	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (no reports)", EventVoided: "Cancelled by mods",
 	EventAutoFinal: "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
+	EventServerAgree: "Final scores the game server saw too", EventServerDiffer: "Final scores the game server saw differently",
 }
 
 // StatsText renders /stats: every event kind, zeros included, in a fixed order.

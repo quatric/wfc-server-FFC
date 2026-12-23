@@ -84,12 +84,13 @@ func main() {
 	go b.loop(tickEvery, b.tick)
 	go b.watchLock(lockStuckAfter)
 	go b.loop(rankSyncEvery, b.syncRanks)
-	go b.loop(statusEvery, b.statusTick)     // batch 14: status.go
-	go b.loop(time.Minute, b.uxTick)         // batch 17a: ux.go
-	go b.loop(dashEvery, b.dashboardTick)    // batch 17c: mod_dashboard.go
-	go b.loop(stickyPollEvery, b.stickyLoop) // batch 19: sticky.go
-	go b.loop(updatesEvery, b.updatesTick)   // batch 63: updates63.go
-	go b.watchdog(cfg.Watchdog())            // batch 14: watchdog.go
+	go b.loop(statusEvery, b.statusTick)               // batch 14: status.go
+	go b.loop(time.Minute, b.uxTick)                   // batch 17a: ux.go
+	go b.loop(dashEvery, b.dashboardTick)              // batch 17c: mod_dashboard.go
+	go b.loop(stickyPollEvery, b.stickyLoop)           // batch 19: sticky.go
+	go b.loop(updatesEvery, b.updatesTick)             // batch 63: updates63.go
+	go b.loop(serverResultsEvery, b.pollServerResults) // batch 124: serverresults.go
+	go b.watchdog(cfg.Watchdog())                      // batch 14: watchdog.go
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
