@@ -582,12 +582,21 @@ points to it, so it stays within one embed. Every period is one the code has: th
 the game server's `purge` (personalDataRetentionDays, default 365) and its 30-day ownership-check sweep; 15-minute
 link codes. Change the text when one of those changes.
 
+### Server results (batch 124, `serverresults.go`)
+The game server replays each recorded battle about 15 minutes after a match. Every 2 minutes the bot copies the results of
+its own matches (both players linked) into `server_games` and their sum into `matches.server_saw`. On a score disagreement
+mods see "The game server saw A 3–2 B". Battles that ended by giving up are named apart: who gave up is the replay's guess.
+`/stats` counts final scores the server saw too, and ones it saw differently (also in the journal); a match with a guess or
+an unclear battle isn't counted. A match is compared 5 minutes after its newest result, after a poll that read everything.
+Nothing is decided or rated from it yet.
+
 ### What the bot keeps (for the owner to paste into the rules post)
 > **What FFC BOT keeps, and for how long**
 > - **Links**: which game profile is yours (friend code, in-game name). Kept until you `/unlink` it or use
 >   `/forget-me`. A `/link` code works for 15 minutes.
 > - **Matches**: who played whom, when, for how long, the scores you both reported and the result, and the rating
 >   change. Kept with no end date so ratings stay right. After `/forget-me` you show as "(deleted player)".
+>   Also what the game server recorded of each battle in them: who won, how it ended, its turns and the vivosaurs used.
 > - **Rating, levels, season results and settings** (also badges, the tier-role choice and your home server): kept until
 >   `/forget-me`, which deletes them.
 > - **Looking for battle**: your entry (name and friend code on the board) lasts 30 minutes at most.
