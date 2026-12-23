@@ -7,7 +7,7 @@
 // the turn until its 0x100e4; who starts alternates per battle, from FAKE_FIRST) and answers move + attack
 // (0x100c9 + 0x100d7) for the first command of a turn, then end turn (0x100e4); after FAKE_KO_TURNS end turns the
 // battle is a knockout; FAKE_KO_ATTACK=1: the first 0x100d7 is one. FAKE_MODE makes it misbehave: stalled, die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
-// bad_wire. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
+// bad_wire. FAKE_BUSY=N: the first N "choose" of a process answer an error, as ffc_replay on a busy host. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
 package fakesim
 
 import (
@@ -67,6 +67,7 @@ func Main() {
 	out.Flush()
 	var log []entry
 	battles := 0
+	busy, _ := strconv.Atoi(os.Getenv("FAKE_BUSY"))
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<20)
 	for in.Scan() {
@@ -143,6 +144,11 @@ func Main() {
 				out.WriteString("this is not json\n")
 				out.Flush()
 				continue
+			}
+			if busy > 0 {
+				busy--
+				emit(map[string]any{"type": "error", "error": "worker time limit"})
+				break
 			}
 			side := int(req["side"].(float64))
 			setups, ends := 0, 0
