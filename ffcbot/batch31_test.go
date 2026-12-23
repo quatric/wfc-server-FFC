@@ -20,7 +20,7 @@ import (
 // failed unlink was dropped without a trace. These tests send the interaction exactly as Discord sends it (JSON,
 // decoded by discordgo) through onInteraction, against a fake game-server bot API that can fail single profiles.
 
-const b31Owner = "328660793195495436"
+const b31Owner = "100000000000000031"
 
 // b31API: GET profiles answers profiles; POST unlink answers unlinkStatus/unlinkBody per profile id (default 200
 // {"unlinked":true}).

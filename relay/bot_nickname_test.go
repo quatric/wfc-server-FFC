@@ -22,7 +22,7 @@ func TestTeamRequestNickname(t *testing.T) {
 	for _, tc := range []struct {
 		credit string
 		jp     bool
-	}{{"Chris | Sparrow", false}, {"Bucket of Rainbows", true}, {"", false}} {
+	}{{"Name | Other", false}, {"Three Word Name", true}, {"", false}} {
 		sim := &recordingSim{}
 		d := &aiDriver{team: battlebot.Team{Rows: [3]int{2, 138, 159}, Credit: tc.credit}, jp: tc.jp, name: "FFC Bot",
 			timeout: time.Second, sim: sim}

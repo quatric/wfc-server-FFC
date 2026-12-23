@@ -8,7 +8,7 @@ func FuzzParse(f *testing.F) {
 	for _, s := range []string{
 		"",
 		"dwc_mver = 90 and dwc_pid != 1000000001 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_hoststate = 2",
-		"dwc_pid = 603729309",
+		"dwc_pid = 600000001",
 		"(a = 1 or b = 'x') and c like 'y%'",
 		"maxplayers > foo",
 		"a << -1",
