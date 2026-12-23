@@ -7,7 +7,7 @@ import (
 	"time"
 	"wwfc/common"
 
-	"github.com/jackc/pgx/v4/pgxpool"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Connection struct {
@@ -86,7 +86,10 @@ func StartBounded(config common.Config, b Bounds) Connection {
 
 	ctx, cancel := context.WithTimeout(conn.ctx, 15*time.Second)
 	defer cancel()
-	conn.pool, err = pgxpool.ConnectConfig(ctx, dbConf)
+	conn.pool, err = pgxpool.NewWithConfig(ctx, dbConf)
+	if err == nil {
+		err = conn.pool.Ping(ctx) // v5 connects at the first use: a wrong password must still show at the start
+	}
 	if err != nil {
 		panic(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"time"
 	"wwfc/common"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // FFC battle records, active playtime and Discord links (package ffcplay records them; api/ffc_bot.go serves

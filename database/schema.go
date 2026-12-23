@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"wwfc/logging"
 
-	"github.com/jackc/pgconn"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // usersUserIDGsbrcdUnique (code audit of release 2dcfbc3, tier 2 item 7): whether the UNIQUE (user_id, gsbrcd)

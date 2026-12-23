@@ -17,7 +17,7 @@ import (
 	"wwfc/database"
 	"wwfc/ffcbonus"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Nd time limits (owner 2026-12-02, FFC-DECOMP SEC-144): every Nd action answers or closes within ndAnswerDeadline /

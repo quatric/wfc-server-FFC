@@ -8,7 +8,7 @@ import (
 	"time"
 	"wwfc/common"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Ownership checks for the Discord bot (batch 14; owner: prove console ownership without DMs, idea from Retro

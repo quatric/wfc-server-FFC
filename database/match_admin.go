@@ -6,7 +6,7 @@ import (
 
 	"wwfc/ffcstats"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Admin view + void of match_results rows (ffc-decomp s138-online; tools/online/online_admin.py "Matches" tab).

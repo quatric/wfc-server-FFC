@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Abandoned matches (ffc-decomp s137-online, NET-35 follow-up; qr2/leave.go, nas/dls_abandon.go). When one console

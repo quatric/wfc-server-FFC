@@ -8,8 +8,8 @@ import (
 	"wwfc/database"
 	"wwfc/logging"
 
-	"github.com/jackc/pgconn"
 	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/logrusorgru/aurora/v3"
 )
 

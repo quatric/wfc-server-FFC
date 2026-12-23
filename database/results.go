@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // PvP match results (FFC, ffc-decomp ROADMAP #20). Both consoles of a match report (nas/dls_result.go, Nd action

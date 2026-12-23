@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // Batch 89 (bot overhaul phase 1, shadow data): per-battle results the replay job worked out from a relay record (the

@@ -12,7 +12,7 @@ import (
 	"wwfc/database"
 	"wwfc/ffcstats"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // clearGoldenPair deletes the golden pair's rows, so reruns stay under database.MatchPairCapPerHour (NET-11), and

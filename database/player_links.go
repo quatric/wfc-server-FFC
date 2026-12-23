@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v4"
+	"github.com/jackc/pgx/v5"
 )
 
 // FFC persistent player identity (ffc-decomp ROADMAP #53). The server keys a player on profile_id, which is
