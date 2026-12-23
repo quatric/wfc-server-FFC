@@ -323,6 +323,9 @@ func (d *aiDriver) do(op aiOp) error {
 		if note := aiTrouble(lines); note != "" {
 			logging.Warn("RELAY", "battle bot AI:", note)
 		}
+		if a.how == onlyEndTurn {
+			logging.Info("RELAY", "battle bot AI: no command left, it ends its turn")
+		}
 		if a, err = d.keepClause(a, lines); err != nil {
 			return err
 		}
@@ -431,14 +434,22 @@ var errAI = errors.New("AI error")
 // aiRetries: how often a choose that ended in errAI is asked again before the bot gives up.
 const aiRetries = 2
 
+// onlyEndTurn is the how of an answer in which the AI named no command because none was left.
+const onlyEndTurn = "only_end_turn"
+
 // wireIDs are the messages a choose answer may tell the bot to send.
 var wireIDs = map[uint32]int{idAction2: 0x1c, idAction: 0x18, idEndTurn: 0x04}
 
 // parseChoose reads a choose answer for side.
 func parseChoose(lines []Line, side int) (*aiAnswer, error) {
 	a := &aiAnswer{waiting: -1, winner: -1}
+	canOnlyPass := false
 	for _, l := range lines {
 		switch l.Type() {
+		case "legal":
+			cs, ok := l["commands"].([]any)
+			pass, _ := l["pass"].(bool)
+			canOnlyPass = ok && len(cs) == 0 && pass && l.Int("side") == side
 		case "error":
 			return nil, fmt.Errorf("%w: %s", errAI, l.Str("error"))
 		case "wire":
@@ -482,6 +493,11 @@ func parseChoose(lines []Line, side int) (*aiAnswer, error) {
 			}
 		}
 		return a, nil
+	case a.end == "turn" && a.waiting == side && canOnlyPass:
+		// Batch 128: side is to move, has no command left and the AI names none (ffc_replay 1.13 and 1.14, seen once in a test
+		// battle after the last attack it could pay for). All it can do is end its turn.
+		return &aiAnswer{wires: [][]byte{binary.LittleEndian.AppendUint32(nil, idEndTurn)}, waiting: -1, winner: -1,
+			how: onlyEndTurn, stalled: a.stalled}, nil
 	case a.end == "turn" && (a.waiting != 1-side):
 		return nil, fmt.Errorf("the AI says side %d is to move but gives no command", a.waiting)
 	case a.end == "":
